@@ -24,7 +24,7 @@ Production settings fail during startup for missing or unsafe required values. N
 Build the existing application image from the repository root:
 
 ```sh
-docker build -t codealpha-restaurant-management:<release> .
+docker build -t rms:<release> .
 ```
 
 The image's default command starts `config.wsgi:application` with Gunicorn on port `8000`. It runs as UID 100, exposes port 8000, and checks `/health/live`. No development server, test suite, `.env`, or Git metadata is copied into the image. The application currently has no user-upload/media serving requirement; do not treat Gunicorn as a static/media server.
@@ -33,7 +33,7 @@ The Compose file intentionally remains development-oriented. For a production re
 
 ```sh
 docker run --rm --env-file release.env \
-  codealpha-restaurant-management:<release> \
+  rms:<release> \
   python backend/manage.py migrate --noinput
 ```
 
