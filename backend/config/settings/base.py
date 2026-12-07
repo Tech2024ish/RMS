@@ -63,7 +63,7 @@ ASGI_APPLICATION = "config.asgi.application"
 DATABASES = {
     "default": {
         "ENGINE": os.environ.get("DB_ENGINE", "django.db.backends.postgresql"),
-        "NAME": os.environ.get("POSTGRES_DB", "restaurant_management"),
+        "NAME": os.environ.get("POSTGRES_DB", "rms"),
         "USER": os.environ.get("POSTGRES_USER", "restaurant"),
         "PASSWORD": os.environ.get("POSTGRES_PASSWORD", ""),
         "HOST": os.environ.get("POSTGRES_HOST", "localhost"),

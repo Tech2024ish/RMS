@@ -2,7 +2,7 @@ services:
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-restaurant_management}
+      POSTGRES_DB: ${POSTGRES_DB:-rms}
       POSTGRES_USER: ${POSTGRES_USER:-restaurant}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
