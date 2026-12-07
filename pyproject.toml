@@ -3,7 +3,7 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "restaurant-management-system"
+name = "rms"
 version = "0.1.0"
 description = "Django modular monolith foundation for restaurant management"
 requires-python = ">=3.12"

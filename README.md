@@ -1,4 +1,4 @@
-# Restaurant Management System
+# RMS (Restaurant Management System)
 
 A Django modular monolith for restaurant operations. It uses Django REST Framework, JWT authentication, PostgreSQL, and explicit domain boundaries. The API covers restaurant/menu management, membership-based access, tables, reservations, orders, internal payments, inventory, audit history, reporting, analytics, and CSV exports.
 
