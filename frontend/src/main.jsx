@@ -7,19 +7,22 @@ import './styles/components.css'
 import './styles/layouts.css'
 import App from './App'
 import { ThemeProvider } from './context/AppContexts'
+import { I18nProvider } from './i18n/I18nProvider'
 import { DataProvider } from './data/store'
 import { ToastProvider } from './components/ui'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>
-      <ThemeProvider>
-        <DataProvider>
-          <ToastProvider>
-            <App />
-          </ToastProvider>
-        </DataProvider>
-      </ThemeProvider>
+      <I18nProvider>
+        <ThemeProvider>
+          <DataProvider>
+            <ToastProvider>
+              <App />
+            </ToastProvider>
+          </DataProvider>
+        </ThemeProvider>
+      </I18nProvider>
     </BrowserRouter>
   </StrictMode>,
 )

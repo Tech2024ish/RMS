@@ -132,40 +132,49 @@
   color-scheme: light;
 }
 
-/* Dark theme: the app shell offers a toggle; it also follows the OS preference. */
+/*
+ * Dark theme: midnight navy. Surfaces step up in lightness from the canvas;
+ * ember stays the accent. The ink tones (sidebar, footer, dark sections) are
+ * remapped to deeper navy so they sit with the canvas instead of turning grey.
+ */
 :root[data-theme='dark'] {
-  --color-canvas: #0e1424;
-  --color-surface: #151d31;
-  --color-surface-muted: #1b2540;
-  --color-surface-sunken: #0b1020;
-  --color-line: #27324f;
-  --color-line-strong: #3a4769;
-  --color-fg: #eef0f6;
-  --color-fg-muted: #aab2c5;
-  --color-fg-subtle: #8a93a9;
+  --ink-950: #050b1f;
+  --ink-900: #08112b;
+  --ink-800: #122048;
+  --ink-700: #1c2e60;
+
+  --color-canvas: #0a1330;
+  --color-surface: #0f1b3d;
+  --color-surface-muted: #16244d;
+  --color-surface-sunken: #070f27;
+  --color-line: #1f3160;
+  --color-line-strong: #2e4479;
+  --color-fg: #edf1fa;
+  --color-fg-muted: #a7b4d1;
+  --color-fg-subtle: #8594b6;
   --color-primary: #f39a45;
   --color-primary-hover: #f6ac63;
-  --color-primary-soft: #3a2413;
+  --color-primary-soft: #33241f;
   --color-primary-fg: #1a1007;
   --color-accent: #f39a45;
-  --color-accent-soft: #3a2413;
-  --color-focus: #6ea5e0;
+  --color-accent-soft: #33241f;
+  --color-focus: #7cb0ff;
   --color-success: #4cc28a;
-  --color-success-soft: #123326;
+  --color-success-soft: #0f3330;
   --color-warning: #e0a450;
-  --color-warning-soft: #3a2a12;
+  --color-warning-soft: #33291f;
   --color-danger: #ef6b60;
-  --color-danger-soft: #3d1a18;
-  --color-info: #6ea5e0;
-  --color-info-soft: #152a45;
-  --color-neutral-soft: #222c45;
+  --color-danger-soft: #3a1a2a;
+  --color-info: #7cb0ff;
+  --color-info-soft: #13295a;
+  --color-neutral-soft: #18285a;
   --chart-1: #f39a45;
-  --chart-2: #6ea5e0;
+  --chart-2: #7cb0ff;
   --chart-3: #4dbfae;
   --chart-4: #e8bd5a;
   --chart-5: #a493d0;
-  --chart-grid: #232d48;
-  --shadow-md: 0 6px 16px -4px rgb(0 0 0 / 0.4);
-  --shadow-lg: 0 24px 48px -12px rgb(0 0 0 / 0.6);
+  --chart-grid: #1b2a55;
+  --shadow-md: 0 6px 16px -4px rgb(2 6 23 / 0.55);
+  --shadow-lg: 0 24px 48px -12px rgb(2 6 23 / 0.75);
   color-scheme: dark;
 }

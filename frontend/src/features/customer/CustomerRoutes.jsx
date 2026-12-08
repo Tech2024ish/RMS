@@ -1,6 +1,7 @@
 import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { Logo } from '../../components/brand/Logo'
-import { Avatar, ButtonLink, DropdownMenu, Icon } from '../../components/ui'
+import { Avatar, ButtonLink, DropdownMenu, Icon, LanguageSwitcher, ThemeToggle } from '../../components/ui'
+import { useI18n } from '../../i18n/I18nProvider'
 import { useCart } from '../../context/AppContexts'
 import { useData } from '../../data/store'
 import { fullName } from '../../utils/format'
@@ -16,20 +17,21 @@ import { ReservationConfirmation, Reservations } from './pages/Reservations'
 import Favorites from './pages/Favorites'
 import Profile from './pages/Profile'
 
+// `key` names the label in the locale files (customer.nav.* / customer.tabs.*).
 const NAV = [
-  { to: '/eat', label: 'Home', icon: 'dashboard', end: true },
-  { to: '/eat/discover', label: 'Discover', icon: 'search' },
-  { to: '/eat/favorites', label: 'Favorites', icon: 'heart' },
-  { to: '/eat/orders', label: 'My orders', icon: 'bag' },
-  { to: '/eat/reservations', label: 'Reservations', icon: 'calendar' },
+  { to: '/eat', key: 'home', icon: 'dashboard', end: true },
+  { to: '/eat/discover', key: 'discover', icon: 'search' },
+  { to: '/eat/favorites', key: 'favorites', icon: 'heart' },
+  { to: '/eat/orders', key: 'orders', icon: 'bag' },
+  { to: '/eat/reservations', key: 'reservations', icon: 'calendar' },
 ]
 
 const TABS = [
-  { to: '/eat', label: 'Home', icon: 'dashboard', end: true },
-  { to: '/eat/discover', label: 'Discover', icon: 'search' },
-  { to: '/eat/orders', label: 'Orders', icon: 'bag' },
-  { to: '/eat/reservations', label: 'Bookings', icon: 'calendar' },
-  { to: '/eat/profile', label: 'Profile', icon: 'user' },
+  { to: '/eat', key: 'home', icon: 'dashboard', end: true },
+  { to: '/eat/discover', key: 'discover', icon: 'search' },
+  { to: '/eat/orders', key: 'orders', icon: 'bag' },
+  { to: '/eat/reservations', key: 'bookings', icon: 'calendar' },
+  { to: '/eat/profile', key: 'profile', icon: 'user' },
 ]
 
 /** Browsing is public; anything personal asks the guest to sign in first. */
@@ -45,45 +47,48 @@ function CustomerLayout() {
   const { user, session, actions } = useData()
   const cart = useCart()
   const navigate = useNavigate()
+  const { t } = useI18n()
   const isCustomer = session?.experience === 'customer'
   return (
     <div className="customer">
       <header className="customer-header">
         <div className="container customer-header__inner">
-          <Link to="/eat" aria-label="RMS guest home">
+          <Link to="/eat" aria-label="RMS">
             <Logo size={28} />
           </Link>
           <nav className="customer-nav" aria-label="Main">
             {NAV.map((n) => (
               <NavLink key={n.to} to={n.to} end={n.end}>
-                {n.label}
+                {t(`customer.nav.${n.key}`)}
               </NavLink>
             ))}
           </nav>
-          <div className="row" style={{ marginLeft: 'auto', '--gap': '8px' }}>
-            <Link to="/" className="btn btn--ghost btn--icon" aria-label="Go to RMS homepage" title="Go to RMS homepage">
+          <div className="row" style={{ marginLeft: 'auto', '--gap': '4px' }}>
+            <Link to="/" className="btn btn--ghost btn--icon hide-mobile" aria-label={t('common.goHome')} title={t('common.goHome')}>
               <Icon name="home" />
             </Link>
-            <Link to="/eat/cart" className="btn btn--ghost btn--icon cart-button" aria-label={`Cart, ${cart.count} items`}>
+            <LanguageSwitcher compact />
+            <ThemeToggle />
+            <Link to="/eat/cart" className="btn btn--ghost btn--icon cart-button" aria-label={t('customer.cart', { count: cart.count })}>
               <Icon name="bag" />
               {cart.count > 0 && <span className="cart-button__count">{cart.count}</span>}
             </Link>
             {isCustomer ? (
               <DropdownMenu
                 trigger={(p) => (
-                  <button type="button" className="user-chip" onClick={p.toggle} aria-expanded={p['aria-expanded']} aria-haspopup="menu" aria-label="Account menu">
+                  <button type="button" className="user-chip" onClick={p.toggle} aria-expanded={p['aria-expanded']} aria-haspopup="menu" aria-label={t('common.accountMenu')}>
                     <Avatar name={fullName(user)} size={32} />
                   </button>
                 )}
                 items={[
                   { heading: user.email },
-                  { label: 'Profile', icon: 'user', onClick: () => navigate('/eat/profile') },
-                  { label: 'My orders', icon: 'bag', onClick: () => navigate('/eat/orders') },
-                  { label: 'Reservations', icon: 'calendar', onClick: () => navigate('/eat/reservations') },
-                  { label: 'RMS website', icon: 'home', onClick: () => navigate('/') },
+                  { label: t('common.profile'), icon: 'user', onClick: () => navigate('/eat/profile') },
+                  { label: t('customer.nav.orders'), icon: 'bag', onClick: () => navigate('/eat/orders') },
+                  { label: t('customer.nav.reservations'), icon: 'calendar', onClick: () => navigate('/eat/reservations') },
+                  { label: t('common.website'), icon: 'home', onClick: () => navigate('/') },
                   { divider: true },
                   {
-                    label: 'Sign out',
+                    label: t('common.signOut'),
                     icon: 'logout',
                     danger: true,
                     onClick: () => {
@@ -95,7 +100,7 @@ function CustomerLayout() {
               />
             ) : (
               <ButtonLink to="/sign-in" size="sm" variant="secondary">
-                Sign in
+                {t('common.signIn')}
               </ButtonLink>
             )}
           </div>
@@ -105,10 +110,10 @@ function CustomerLayout() {
         <Outlet />
       </main>
       <nav className="tabbar" aria-label="Main">
-        {TABS.map((t) => (
-          <NavLink key={t.to} to={t.to} end={t.end}>
-            <Icon name={t.icon} size={22} />
-            {t.label}
+        {TABS.map((tab) => (
+          <NavLink key={tab.to} to={tab.to} end={tab.end}>
+            <Icon name={tab.icon} size={22} />
+            {t(`customer.tabs.${tab.key}`)}
           </NavLink>
         ))}
       </nav>

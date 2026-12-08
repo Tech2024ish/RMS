@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
 import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { AppShell } from '../../components/layout/AppShell'
-import { Button, DropdownMenu, EmptyState, ButtonLink, Icon } from '../../components/ui'
+import { Button, DropdownMenu, EmptyState, ButtonLink, Icon, PreferenceControls } from '../../components/ui'
 import { Logo } from '../../components/brand/Logo'
 import { useWorkspace } from '../../context/AppContexts'
+import { useI18n } from '../../i18n/I18nProvider'
 import { useData } from '../../data/store'
 import { inventoryFor, ordersFor } from '../../data/selectors'
 import { humanize, initials, today } from '../../utils/format'
@@ -49,6 +50,7 @@ function NoRestaurantYet() {
   const { user, actions } = useData()
   const navigate = useNavigate()
   const [copied, setCopied] = useState(false)
+  const { t } = useI18n()
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(user.email)
@@ -63,17 +65,20 @@ function NoRestaurantYet() {
         <Link to="/" aria-label="RMS website">
           <Logo size={28} />
         </Link>
-        <Button
-          variant="ghost"
-          size="sm"
-          icon="logout"
-          onClick={() => {
-            actions.logout()
-            navigate('/business/sign-in')
-          }}
-        >
-          Sign out
-        </Button>
+        <div className="row" style={{ '--gap': '4px' }}>
+          <PreferenceControls compactLanguage />
+          <Button
+            variant="ghost"
+            size="sm"
+            icon="logout"
+            onClick={() => {
+              actions.logout()
+              navigate('/business/sign-in')
+            }}
+          >
+            {t('common.signOut')}
+          </Button>
+        </div>
       </header>
       <main id="main" className="waiting__main container">
         <p className="eyebrow">Welcome{user?.first_name ? `, ${user.first_name}` : ''}</p>
@@ -86,7 +91,7 @@ function NoRestaurantYet() {
             <div className="waiting__email">
               <span className="truncate strong">{user?.email}</span>
               <Button variant="secondary" size="sm" icon={copied ? 'check' : 'copy'} onClick={copy}>
-                {copied ? 'Copied' : 'Copy'}
+                {copied ? t('common.copied') : t('common.copy')}
               </Button>
             </div>
             <Button variant="ghost" size="sm" icon="refresh" onClick={() => window.location.reload()}>
@@ -110,12 +115,13 @@ function NoRestaurantYet() {
 function WorkspaceSwitcher() {
   const { restaurants, restaurant, role, switchTo } = useWorkspace()
   const navigate = useNavigate()
+  const { t } = useI18n()
   if (!restaurant) return null
   return (
     <DropdownMenu
       align="left"
       trigger={(props) => (
-        <button type="button" className="workspace-switcher" onClick={props.toggle} aria-expanded={props['aria-expanded']} aria-haspopup="menu" aria-label="Switch restaurant">
+        <button type="button" className="workspace-switcher" onClick={props.toggle} aria-expanded={props['aria-expanded']} aria-haspopup="menu" aria-label={t('business.switchRestaurant')}>
           <span className="workspace-switcher__badge">{initials(restaurant.name)}</span>
           <span className="workspace-switcher__meta">
             <span className="workspace-switcher__name truncate" style={{ display: 'block' }}>
@@ -127,10 +133,10 @@ function WorkspaceSwitcher() {
         </button>
       )}
       items={[
-        { heading: 'Your restaurants' },
+        { heading: t('business.yourRestaurants') },
         ...restaurants.map((r) => ({ label: r.name, icon: r.id === restaurant.id ? 'check' : 'store', onClick: () => switchTo(r.id) })),
         { divider: true },
-        { label: 'Add a restaurant', icon: 'plus', onClick: () => navigate('/business/onboarding') },
+        { label: t('business.addRestaurant'), icon: 'plus', onClick: () => navigate('/business/onboarding') },
       ]}
     />
   )
@@ -139,6 +145,7 @@ function WorkspaceSwitcher() {
 export default function BusinessRoutes() {
   const { db, version } = useData()
   const { rid, restaurant, allowed } = useWorkspace()
+  const { t } = useI18n()
 
   const { groups, notifications } = useMemo(() => {
     if (!rid) return { groups: [], notifications: [] }
@@ -147,46 +154,46 @@ export default function BusinessRoutes() {
     const lowStock = inventoryFor(db, rid).filter((i) => i.status === 'low' || i.status === 'out')
     // Order follows the frontend spec (section 4.1); visibility follows config/permissions.js.
     const navGroups = [
-      { label: 'Overview', items: [{ to: '/app', label: 'Dashboard', icon: 'dashboard', end: true }] },
+      { label: t('business.groups.overview'), items: [{ to: '/app', label: t('business.nav.dashboard'), icon: 'dashboard', end: true }] },
       {
-        label: 'Operations',
+        label: t('business.groups.operations'),
         items: [
-          { to: '/app/orders', label: 'Orders', icon: 'receipt', count: activeOrders.length },
-          { to: '/app/reservations', label: 'Reservations', icon: 'calendar', count: pendingReservations.length },
-          { to: '/app/tables', label: 'Tables', icon: 'table' },
-          { to: '/app/menu', label: 'Menu', icon: 'book' },
+          { to: '/app/orders', label: t('business.nav.orders'), icon: 'receipt', count: activeOrders.length },
+          { to: '/app/reservations', label: t('business.nav.reservations'), icon: 'calendar', count: pendingReservations.length },
+          { to: '/app/tables', label: t('business.nav.tables'), icon: 'table' },
+          { to: '/app/menu', label: t('business.nav.menu'), icon: 'book' },
         ],
       },
       {
-        label: 'Stock & payments',
+        label: t('business.groups.stock'),
         items: [
-          { to: '/app/inventory', label: 'Inventory', icon: 'package', count: lowStock.length },
-          { to: '/app/payments', label: 'Payments', icon: 'card' },
+          { to: '/app/inventory', label: t('business.nav.inventory'), icon: 'package', count: lowStock.length },
+          { to: '/app/payments', label: t('business.nav.payments'), icon: 'card' },
         ],
       },
       {
-        label: 'Insights',
+        label: t('business.groups.insights'),
         items: [
-          allowed('viewReports') && { to: '/app/reports', label: 'Reports', icon: 'chart' },
-          allowed('viewReports') && { to: '/app/analytics', label: 'Analytics', icon: 'trend' },
-          allowed('viewAudit') && { to: '/app/audit', label: 'Audit history', icon: 'history' },
+          allowed('viewReports') && { to: '/app/reports', label: t('business.nav.reports'), icon: 'chart' },
+          allowed('viewReports') && { to: '/app/analytics', label: t('business.nav.analytics'), icon: 'trend' },
+          allowed('viewAudit') && { to: '/app/audit', label: t('business.nav.audit'), icon: 'history' },
         ],
       },
       {
-        label: 'Team',
+        label: t('business.groups.team'),
         items: [
-          allowed('viewMembers') && { to: '/app/team', label: 'Staff & members', icon: 'users' },
-          { to: '/app/roles', label: 'Roles & permissions', icon: 'shield' },
+          allowed('viewMembers') && { to: '/app/team', label: t('business.nav.team'), icon: 'users' },
+          { to: '/app/roles', label: t('business.nav.roles'), icon: 'shield' },
         ],
       },
       {
-        label: 'Settings',
+        label: t('business.groups.settings'),
         items: [
-          allowed('viewRestaurant') && { to: '/app/restaurant', label: 'Restaurant profile', icon: 'store' },
-          allowed('viewRestaurant') && { to: '/app/hours', label: 'Operating hours', icon: 'clock' },
-          allowed('viewRestaurant') && { to: '/app/settings', label: 'Restaurant settings', icon: 'settings' },
-          { to: '/app/account', label: 'Account', icon: 'user' },
-          { to: '/app/security', label: 'Security', icon: 'lock' },
+          allowed('viewRestaurant') && { to: '/app/restaurant', label: t('business.nav.restaurant'), icon: 'store' },
+          allowed('viewRestaurant') && { to: '/app/hours', label: t('business.nav.hours'), icon: 'clock' },
+          allowed('viewRestaurant') && { to: '/app/settings', label: t('business.nav.settings'), icon: 'settings' },
+          { to: '/app/account', label: t('business.nav.account'), icon: 'user' },
+          { to: '/app/security', label: t('business.nav.security'), icon: 'lock' },
         ],
       },
     ]
@@ -196,12 +203,12 @@ export default function BusinessRoutes() {
       ...activeOrders
         .filter((o) => o.status === 'pending')
         .slice(0, 3)
-        .map((o) => ({ id: `o${o.id}`, icon: 'receipt', tone: 'warning', title: `Order #${o.id} is waiting`, body: 'Confirm it so the kitchen can start.', to: `/app/orders/${o.id}`, at: o.created_at })),
-      ...pendingReservations.slice(0, 3).map((r) => ({ id: `r${r.id}`, icon: 'calendar', tone: 'info', title: 'Reservation awaiting confirmation', body: `Party of ${r.party_size} on ${r.reservation_date}`, to: '/app/reservations', at: r.created_at })),
-      ...lowStock.slice(0, 3).map((i) => ({ id: `i${i.id}`, icon: 'package', tone: 'danger', title: `${i.name} is ${i.status === 'out' ? 'out of stock' : 'running low'}`, body: 'Record a delivery or adjust the count.', to: `/app/inventory/${i.id}` })),
+        .map((o) => ({ id: `o${o.id}`, icon: 'receipt', tone: 'warning', title: t('business.notes.orderWaiting', { id: o.id }), body: t('business.notes.orderWaitingBody'), to: `/app/orders/${o.id}`, at: o.created_at })),
+      ...pendingReservations.slice(0, 3).map((r) => ({ id: `r${r.id}`, icon: 'calendar', tone: 'info', title: t('business.notes.reservationPending'), body: t('business.notes.reservationBody', { size: r.party_size, date: r.reservation_date }), to: '/app/reservations', at: r.created_at })),
+      ...lowStock.slice(0, 3).map((i) => ({ id: `i${i.id}`, icon: 'package', tone: 'danger', title: t(i.status === 'out' ? 'business.notes.outOfStock' : 'business.notes.runningLow', { name: i.name }), body: t('business.notes.stockBody'), to: `/app/inventory/${i.id}` })),
     ]
     return { groups: navGroups, notifications: notes }
-  }, [db, version, rid, allowed]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [db, version, rid, allowed, t]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!restaurant) return <NoRestaurantYet />
 
@@ -215,8 +222,8 @@ export default function BusinessRoutes() {
             sidebarTop={<WorkspaceSwitcher />}
             notifications={notifications}
             accountLinks={[
-              { label: 'Account settings', icon: 'user', to: '/app/account' },
-              { label: 'Security', icon: 'lock', to: '/app/security' },
+              { label: t('common.accountSettings'), icon: 'user', to: '/app/account' },
+              { label: t('common.security'), icon: 'lock', to: '/app/security' },
             ]}
           />
         }
