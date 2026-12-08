@@ -991,20 +991,37 @@
   position: relative;
 }
 
+/* Count badge on the cart's top-right corner, ringed in the header colour so it reads as a separate chip. */
 .cart-button__count {
   position: absolute;
   top: 2px;
-  right: 2px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
+  right: -2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
   border-radius: var(--radius-full);
   background: var(--color-primary);
-  color: #fff;
-  font-size: 11px;
+  box-shadow: 0 0 0 2px var(--color-surface);
+  color: var(--color-primary-fg, #fff);
+  font-size: 10px;
   font-weight: 700;
-  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
   text-align: center;
+  pointer-events: none;
+  animation: cart-bump 320ms var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1));
+}
+
+@keyframes cart-bump {
+  from {
+    transform: scale(0.4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cart-button__count {
+    animation: none;
+  }
 }
 
 .customer-main {
