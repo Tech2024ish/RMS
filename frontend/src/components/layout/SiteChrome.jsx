@@ -2,7 +2,8 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Logo } from '../brand/Logo'
-import { Button, ButtonLink, DropdownMenu, Icon } from '../ui'
+import { Button, ButtonLink, DropdownMenu, Icon, LanguageSwitcher, PreferenceControls, ThemeToggle } from '../ui'
+import { LANGUAGES, useI18n } from '../../i18n/I18nProvider'
 import { cx } from '../../utils/cx'
 
 /*
@@ -10,14 +11,7 @@ import { cx } from '../../utils/cx'
  * on the landing page they scroll, anywhere else they return to the landing
  * page first (App.jsx scrolls to the hash once the page has rendered).
  */
-export const SITE_NAV = [
-  ['Home', 'home'],
-  ['Features', 'features'],
-  ['How it works', 'how-it-works'],
-  ['About', 'about'],
-  ['FAQ', 'faq'],
-  ['Contact', 'contact'],
-]
+export const SITE_NAV = ['home', 'features', 'how-it-works', 'about', 'faq', 'contact']
 
 const sectionLink = (id) => ({ pathname: '/', hash: `#${id}` })
 
@@ -26,7 +20,7 @@ function useActiveSection(enabled) {
   const [active, setActive] = useState('home')
   useEffect(() => {
     if (!enabled) return undefined
-    const sections = SITE_NAV.map(([, id]) => document.getElementById(id)).filter(Boolean)
+    const sections = SITE_NAV.map((id) => document.getElementById(id)).filter(Boolean)
     if (!sections.length) return undefined
     const observer = new IntersectionObserver(
       (entries) => {
@@ -49,6 +43,7 @@ export function SiteHeader() {
   const [open, setOpen] = useState(false)
   const active = useActiveSection(onLanding)
   const navigate = useNavigate()
+  const { t } = useI18n()
 
   useEffect(() => {
     const onScroll = () => {
@@ -71,54 +66,60 @@ export function SiteHeader() {
   return (
     <header className={cx('site-header', scrolled && 'is-scrolled')}>
       <div className="container site-header__inner">
-        <Link to={sectionLink('home')} aria-label="RMS home">
+        <Link to={sectionLink('home')} aria-label="RMS">
           <Logo size={32} />
         </Link>
         <nav className="site-nav" aria-label="Main">
-          {SITE_NAV.map(([label, id]) => (
+          {SITE_NAV.map((id) => (
             <Link key={id} to={sectionLink(id)} className={cx(active === id && 'is-active')} aria-current={active === id ? 'location' : undefined}>
-              {label}
+              {t(`site.nav.${id}`)}
             </Link>
           ))}
         </nav>
         <div className="site-header__actions">
+          <PreferenceControls className="hide-mobile" />
+          <ThemeToggle className="show-mobile" />
           <span className="hide-mobile">
             <DropdownMenu
               trigger={(p) => (
                 <button type="button" className="btn btn--secondary btn--sm" onClick={p.toggle} aria-expanded={p['aria-expanded']} aria-haspopup="menu" aria-controls={p['aria-controls']}>
-                  Sign in <Icon name="chevronDown" size={14} />
+                  {t('common.signIn')} <Icon name="chevronDown" size={14} />
                 </button>
               )}
               items={[
-                { heading: 'Sign in as' },
-                { label: 'Restaurant team (owner, manager, staff)', icon: 'store', onClick: () => navigate('/business/sign-in') },
-                { label: 'Guest (book and order)', icon: 'user', onClick: () => navigate('/sign-in') },
+                { heading: t('site.signInAs') },
+                { label: t('site.teamOption'), icon: 'store', onClick: () => navigate('/business/sign-in') },
+                { label: t('site.guestOption'), icon: 'user', onClick: () => navigate('/sign-in') },
               ]}
             />
           </span>
           <ButtonLink to="/business/register" size="sm" trailingIcon="arrowRight">
-            Get started
+            {t('common.getStarted')}
           </ButtonLink>
-          <Button variant="ghost" iconOnly icon={open ? 'x' : 'menu'} label={open ? 'Close menu' : 'Open menu'} className="show-below-lg" aria-expanded={open} aria-controls="mobile-nav" onClick={() => setOpen((o) => !o)} />
+          <Button variant="ghost" iconOnly icon={open ? 'x' : 'menu'} label={open ? t('common.closeMenu') : t('common.openMenu')} className="show-below-lg" aria-expanded={open} aria-controls="mobile-nav" onClick={() => setOpen((o) => !o)} />
         </div>
       </div>
       {open && (
         <nav id="mobile-nav" className="container mobile-nav show-below-lg" aria-label="Mobile">
-          {SITE_NAV.map(([label, id]) => (
+          {SITE_NAV.map((id) => (
             <Link key={id} to={sectionLink(id)} onClick={() => setOpen(false)} className={cx(active === id && 'is-active')}>
-              {label}
+              {t(`site.nav.${id}`)}
             </Link>
           ))}
           <hr className="divider" />
           <Link to="/business/sign-in" onClick={() => setOpen(false)}>
-            Restaurant team sign in
+            {t('site.teamSignIn')}
           </Link>
           <Link to="/sign-in" onClick={() => setOpen(false)}>
-            Guest sign in
+            {t('site.guestSignIn')}
           </Link>
           <Link to="/eat" onClick={() => setOpen(false)}>
-            Find a restaurant
+            {t('site.findRestaurant')}
           </Link>
+          <div className="mobile-nav__prefs">
+            <span className="text-sm text-muted">{t('prefs.language')}</span>
+            <LanguageSwitcher align="right" />
+          </div>
         </nav>
       )}
       <span className="site-header__progress" style={{ transform: `scaleX(${progress})` }} aria-hidden="true" />
@@ -127,20 +128,21 @@ export function SiteHeader() {
 }
 
 export function SiteFooter() {
+  const { t, lang, setLang } = useI18n()
   const cols = [
-    ['Product', [['Features', sectionLink('features')], ['How it works', sectionLink('how-it-works')], ['FAQ', sectionLink('faq')], ['Design system', '/design-system']]],
-    ['For restaurants', [['Open a restaurant', '/business/register?as=owner'], ['Join your team', '/business/register?as=team'], ['Team sign in', '/business/sign-in'], ['Who RMS is for', sectionLink('about')]]],
-    ['For guests', [['Find a restaurant', '/eat/discover'], ['Guest sign in', '/sign-in'], ['Create an account', '/register']]],
+    [t('site.footer.product'), [[t('site.nav.features'), sectionLink('features')], [t('site.nav.how-it-works'), sectionLink('how-it-works')], [t('site.nav.faq'), sectionLink('faq')], [t('site.footer.designSystem'), '/design-system']]],
+    [t('site.footer.forRestaurants'), [[t('site.footer.openRestaurant'), '/business/register?as=owner'], [t('site.footer.joinTeam'), '/business/register?as=team'], [t('site.teamSignIn'), '/business/sign-in'], [t('site.footer.whoFor'), sectionLink('about')]]],
+    [t('site.footer.forGuests'), [[t('site.findRestaurant'), '/eat/discover'], [t('site.guestSignIn'), '/sign-in'], [t('site.footer.createAccount'), '/register']]],
   ]
   return (
     <footer className="site-footer">
       <div className="container">
         <div className="site-footer__top">
           <div className="site-footer__brand">
-            <Link to={sectionLink('home')} aria-label="RMS home">
-              <Logo size={34} inverted />
+            <Link to={sectionLink('home')} aria-label="RMS">
+              <Logo size={34} inverted tagline />
             </Link>
-            <p>Restaurant Management System. Orders, reservations, tables, menus, inventory, payments and reports in one place.</p>
+            <p>{t('site.footer.blurb')}</p>
             <a className="site-footer__mail" href="mailto:hello@rms.example">
               <Icon name="mail" size={16} /> hello@rms.example
             </a>
@@ -159,10 +161,19 @@ export function SiteFooter() {
           ))}
         </div>
         <div className="site-footer__bottom">
-          <p>© {new Date().getFullYear()} RMS. All rights reserved.</p>
-          <button type="button" className="site-footer__top-link" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
-            Back to top <Icon name="arrowUp" size={14} />
-          </button>
+          <p>© {new Date().getFullYear()} RMS. {t('site.footer.rights')}</p>
+          <div className="site-footer__bottom-actions">
+            <div className="site-footer__langs" role="group" aria-label={t('prefs.language')}>
+              {LANGUAGES.map((l) => (
+                <button key={l.code} type="button" lang={l.code} aria-pressed={l.code === lang} onClick={() => setLang(l.code)}>
+                  {l.label}
+                </button>
+              ))}
+            </div>
+            <button type="button" className="site-footer__top-link" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
+              {t('common.backToTop')} <Icon name="arrowUp" size={14} />
+            </button>
+          </div>
         </div>
       </div>
     </footer>

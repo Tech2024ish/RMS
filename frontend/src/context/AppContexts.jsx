@@ -27,19 +27,59 @@ function useStoredState(key, initial) {
 
 const ThemeContext = createContext(null)
 
+const DARK_QUERY = '(prefers-color-scheme: dark)'
+
+/**
+ * `preference` is what the person chose (light, dark or system); `theme` is
+ * what is on screen. index.html applies the stored theme before first paint,
+ * so there is no flash of the wrong theme on load.
+ */
 export function ThemeProvider({ children }) {
-  const [preference, setPreference] = useStoredState('ros.theme', 'light')
+  const [preference, setPreference] = useStoredState('ros.theme', 'system')
+  const [systemDark, setSystemDark] = useState(() => window.matchMedia(DARK_QUERY).matches)
+
   useEffect(() => {
-    const media = window.matchMedia('(prefers-color-scheme: dark)')
-    const apply = () => {
-      const theme = preference === 'system' ? (media.matches ? 'dark' : 'light') : preference
-      document.documentElement.dataset.theme = theme
-    }
-    apply()
-    media.addEventListener('change', apply)
-    return () => media.removeEventListener('change', apply)
-  }, [preference])
-  const value = useMemo(() => ({ preference, setPreference }), [preference, setPreference])
+    const media = window.matchMedia(DARK_QUERY)
+    const onChange = () => setSystemDark(media.matches)
+    media.addEventListener('change', onChange)
+    return () => media.removeEventListener('change', onChange)
+  }, [])
+
+  const theme = preference === 'system' ? (systemDark ? 'dark' : 'light') : preference
+
+  useEffect(() => {
+    const root = document.documentElement
+    root.dataset.theme = theme
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0e1424' : '#ffffff')
+  }, [theme])
+
+  /**
+   * Flips light/dark. Given the click event, the new theme grows as a circle
+   * from the pointer (View Transitions API); otherwise it simply swaps.
+   */
+  const toggle = useCallback(
+    (event) => {
+      const next = theme === 'dark' ? 'light' : 'dark'
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      if (!document.startViewTransition || reduced) {
+        setPreference(next)
+        return
+      }
+      const x = event?.clientX ?? window.innerWidth - 40
+      const y = event?.clientY ?? 32
+      const root = document.documentElement
+      root.style.setProperty('--vt-x', `${x}px`)
+      root.style.setProperty('--vt-y', `${y}px`)
+      root.style.setProperty('--vt-r', `${Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))}px`)
+      document.startViewTransition(() => {
+        root.dataset.theme = next // apply synchronously so the snapshot shows the new theme
+        setPreference(next)
+      })
+    },
+    [theme, setPreference],
+  )
+
+  const value = useMemo(() => ({ preference, setPreference, theme, toggle }), [preference, setPreference, theme, toggle])
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
 }
 

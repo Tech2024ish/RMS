@@ -1412,3 +1412,136 @@ a.list-row:hover .list-row__title {
   font-variant-numeric: tabular-nums;
 }
 
+
+/* ---------------------------------------------------------------- Preferences (theme + language) */
+
+.pref-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.theme-toggle__glyph {
+  overflow: visible;
+}
+
+.theme-toggle__core {
+  transform-origin: center;
+  transition: transform 480ms var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1));
+}
+
+.theme-toggle__bite {
+  transition: cx 480ms var(--ease), cy 480ms var(--ease);
+}
+
+.theme-toggle__rays {
+  transform-origin: 12px 12px;
+  transition: transform 480ms var(--ease), opacity 240ms var(--ease);
+}
+
+.theme-toggle.is-dark .theme-toggle__core {
+  transform: scale(1.75);
+}
+
+.theme-toggle.is-dark .theme-toggle__bite {
+  cx: 16.5;
+  cy: 8;
+}
+
+.theme-toggle.is-dark .theme-toggle__rays {
+  opacity: 0;
+  transform: rotate(-90deg) scale(0.4);
+}
+
+.theme-toggle:hover .theme-toggle__rays {
+  transform: rotate(45deg);
+}
+
+.theme-toggle.is-dark:hover .theme-toggle__core {
+  transform: scale(1.75) rotate(-12deg);
+}
+
+.lang-switcher__trigger {
+  gap: 6px;
+  padding: 0 10px;
+}
+
+.lang-switcher__code {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.lang-menu {
+  min-width: 200px;
+  animation: menu-pop 160ms var(--ease);
+  transform-origin: top right;
+}
+
+.lang-menu.menu--left {
+  transform-origin: top left;
+}
+
+.lang-menu__code {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 22px;
+  border-radius: var(--radius-sm, 6px);
+  background: var(--color-surface-muted);
+  color: var(--color-fg-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.lang-menu__item.is-active {
+  color: var(--color-fg);
+  font-weight: 600;
+}
+
+.lang-menu__item.is-active .lang-menu__code {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.lang-menu__item.is-active svg {
+  color: var(--color-primary);
+}
+
+@keyframes menu-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+
+/* Theme switch: the new theme grows as a circle from where the toggle was clicked. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-new(root) {
+  animation: theme-reveal 560ms var(--ease);
+}
+
+@keyframes theme-reveal {
+  from {
+    clip-path: circle(0 at var(--vt-x, 100%) var(--vt-y, 0));
+  }
+  to {
+    clip-path: circle(var(--vt-r, 150vmax) at var(--vt-x, 100%) var(--vt-y, 0));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-toggle__core,
+  .theme-toggle__bite,
+  .theme-toggle__rays,
+  .lang-menu {
+    transition: none;
+    animation: none;
+  }
+}

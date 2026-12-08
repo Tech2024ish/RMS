@@ -5,3 +5,4 @@ export { Badge, StatusBadge, Card, StatCard, Avatar, PageHeader, EmptyState, Ale
 export { Modal, Drawer, ConfirmDialog, DropdownMenu } from './Overlay'
 export { DataTable, Pagination, usePagination, Tabs } from './DataTable'
 export { ToastProvider, useToast } from './Toast'
+export { ThemeToggle, LanguageSwitcher, PreferenceControls, ThemePicker, LanguagePicker } from './Preferences'

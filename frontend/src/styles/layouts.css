@@ -852,6 +852,50 @@
   color: #fff;
 }
 
+.site-footer__bottom-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* Language pills in the footer: every option visible, one tap to switch. */
+.site-footer__langs {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: var(--radius-full);
+}
+
+.site-footer__langs button {
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: background var(--duration) var(--ease), color var(--duration) var(--ease);
+}
+
+.site-footer__langs button:hover {
+  color: #fff;
+}
+
+.site-footer__langs button[aria-pressed='true'] {
+  background: var(--ember-500);
+  color: var(--ink-950);
+  font-weight: 600;
+}
+
+.mobile-nav__prefs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: var(--space-3);
+}
+
 /* ======================================================== Customer */
 .customer {
   min-height: 100vh;
