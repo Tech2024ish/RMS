@@ -1,0 +1,101 @@
+import { lazy, Suspense, useEffect } from 'react'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { useData } from './data/store'
+import { CartProvider, WorkspaceProvider } from './context/AppContexts'
+import { PageLoader } from './components/ui'
+import { AUTH_PATHS, HOME, SIGN_IN } from './config/routes'
+
+// Each experience is its own bundle so customers never download the admin console.
+const Marketing = lazy(() => import('./features/marketing/LandingPage'))
+const Auth = lazy(() => import('./features/auth/AuthRoutes'))
+const Business = lazy(() => import('./features/business/BusinessRoutes'))
+const Customer = lazy(() => import('./features/customer/CustomerRoutes'))
+const Admin = lazy(() => import('./features/admin/AdminRoutes'))
+const DesignSystem = lazy(() => import('./features/design-system/DesignSystemPage'))
+const NotFound = lazy(() => import('./features/shared/NotFound'))
+
+/** Lets only a session of the right experience through; anyone else goes to the right door. */
+function RequireExperience({ experience, children }) {
+  const { session } = useData()
+  const location = useLocation()
+  if (!session) return <Navigate to={SIGN_IN[experience]} replace state={{ from: location.pathname }} />
+  if (session.experience !== experience) return <Navigate to={HOME[session.experience]} replace />
+  return children
+}
+
+/**
+ * New pages start at the top. A link with a hash (e.g. "/#features") scrolls to
+ * that section instead, waiting for lazily loaded pages to render it first.
+ * Depending on `key` means clicking the same section link twice still scrolls.
+ */
+function ScrollManager() {
+  const { pathname, hash, key } = useLocation()
+  useEffect(() => {
+    if (!hash) {
+      window.scrollTo(0, 0)
+      return undefined
+    }
+    const id = decodeURIComponent(hash.slice(1))
+    let frame
+    let tries = 0
+    const attempt = () => {
+      const el = document.getElementById(id)
+      if (el) {
+        const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        el.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' })
+      } else if (tries++ < 60) {
+        frame = requestAnimationFrame(attempt)
+      }
+    }
+    attempt()
+    return () => cancelAnimationFrame(frame)
+  }, [pathname, hash, key])
+  return null
+}
+
+export default function App() {
+  return (
+    <>
+      <a className="skip-link" href="#main">
+        Skip to content
+      </a>
+      <ScrollManager />
+      <Suspense fallback={<PageLoader />}>
+        <Routes>
+          <Route index element={<Marketing />} />
+          <Route path="/design-system" element={<DesignSystem />} />
+          {AUTH_PATHS.map((path) => (
+            <Route key={path} path={path} element={<Auth />} />
+          ))}
+          <Route
+            path="/app/*"
+            element={
+              <RequireExperience experience="business">
+                <WorkspaceProvider>
+                  <Business />
+                </WorkspaceProvider>
+              </RequireExperience>
+            }
+          />
+          <Route
+            path="/eat/*"
+            element={
+              <CartProvider>
+                <Customer />
+              </CartProvider>
+            }
+          />
+          <Route
+            path="/admin/*"
+            element={
+              <RequireExperience experience="admin">
+                <Admin />
+              </RequireExperience>
+            }
+          />
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </Suspense>
+    </>
+  )
+}

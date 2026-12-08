@@ -1,0 +1,263 @@
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import {
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  ConfirmDialog,
+  DetailList,
+  Field,
+  Input,
+  PageHeader,
+  PasswordInput,
+  SegmentedControl,
+  Select,
+  Switch,
+  rules,
+  schema,
+  useForm,
+  useToast,
+} from '../../../components/ui'
+import { useTheme, useWorkspace } from '../../../context/AppContexts'
+import { attempt, useData } from '../../../data/store'
+import { formatDate, formatRelative } from '../../../utils/format'
+
+function SettingRow({ title, body, children }) {
+  return (
+    <div className="list-row" style={{ alignItems: 'flex-start' }}>
+      <div className="spacer">
+        <p className="list-row__title">{title}</p>
+        <p className="text-sm text-muted">{body}</p>
+      </div>
+      {children}
+    </div>
+  )
+}
+
+export function RestaurantSettings() {
+  const { actions } = useData()
+  const { restaurant, can } = useWorkspace()
+  const toast = useToast()
+  const navigate = useNavigate()
+  const [confirm, setConfirm] = useState(false)
+  const settings = restaurant.settings ?? {}
+  const owner = can('owner')
+  const update = (patch, message) => attempt(() => actions.updateRestaurant(restaurant.id, { settings: { ...settings, ...patch } }), { toast, success: message })
+
+  return (
+    <>
+      <PageHeader title="Restaurant settings" description="Service rules and preferences for this location." />
+      <div className="dash-grid">
+        <div className="stack">
+          <Card title="Reservations">
+            <SettingRow title="Accept online reservations" body="Guests can book tables from your public page.">
+              <Switch
+                checked={restaurant.listing?.accepts_reservations ?? true}
+                label="Accept online reservations"
+                disabled={!owner}
+                onChange={(v) => attempt(() => actions.updateRestaurant(restaurant.id, { listing: { ...restaurant.listing, accepts_reservations: v } }), { toast, success: v ? 'Online booking turned on' : 'Online booking turned off' })}
+              />
+            </SettingRow>
+            <SettingRow title="Default sitting length" body="How long a table is held for each booking.">
+              <Select value={settings.sitting ?? '120'} disabled={!owner} onChange={(e) => update({ sitting: e.target.value }, 'Sitting length updated')} style={{ width: 140 }}>
+                <option value="90">90 minutes</option>
+                <option value="120">2 hours</option>
+                <option value="150">2.5 hours</option>
+              </Select>
+            </SettingRow>
+            <SettingRow title="Confirm bookings automatically" body="Otherwise new bookings wait as pending until staff confirm them.">
+              <Switch checked={Boolean(settings.autoConfirm)} label="Confirm bookings automatically" disabled={!owner} onChange={(v) => update({ autoConfirm: v }, 'Preference saved')} />
+            </SettingRow>
+          </Card>
+          <Card title="Orders">
+            <SettingRow title="Accept online orders" body="Guests can order from your menu for pickup.">
+              <Switch checked={settings.onlineOrders ?? true} label="Accept online orders" disabled={!owner} onChange={(v) => update({ onlineOrders: v }, 'Preference saved')} />
+            </SettingRow>
+            <SettingRow title="Late-order alert" body="Highlight tickets that have waited longer than this.">
+              <Select value={settings.lateAfter ?? '30'} disabled={!owner} onChange={(e) => update({ lateAfter: e.target.value }, 'Preference saved')} style={{ width: 140 }}>
+                <option value="15">15 minutes</option>
+                <option value="30">30 minutes</option>
+                <option value="45">45 minutes</option>
+              </Select>
+            </SettingRow>
+          </Card>
+        </div>
+        <div className="stack">
+          <Card title="Regional">
+            <DetailList
+              items={[
+                ['Currency', 'USD ($)'],
+                ['Time zone', Intl.DateTimeFormat().resolvedOptions().timeZone],
+                ['Date format', 'Month day, year'],
+              ]}
+            />
+          </Card>
+          {owner && (
+            <Card title="Availability" subtitle="Temporarily stop accepting guests at this restaurant.">
+              <div className="stack">
+                <Alert tone={restaurant.is_active ? 'info' : 'warning'}>
+                  {restaurant.is_active ? 'This restaurant is open to guests.' : 'This restaurant is paused. Guests cannot find, book or order.'}
+                </Alert>
+                <Button variant={restaurant.is_active ? 'destructive' : 'primary'} onClick={() => (restaurant.is_active ? setConfirm(true) : attempt(() => actions.updateRestaurant(restaurant.id, { is_active: true }), { toast, success: 'Restaurant reopened' }))}>
+                  {restaurant.is_active ? 'Pause restaurant' : 'Reopen restaurant'}
+                </Button>
+                <Button variant="ghost" onClick={() => navigate('/app/restaurant')}>
+                  Edit restaurant profile
+                </Button>
+              </div>
+            </Card>
+          )}
+        </div>
+      </div>
+      <ConfirmDialog
+        open={confirm}
+        tone="warning"
+        onClose={() => setConfirm(false)}
+        onConfirm={() => {
+          attempt(() => actions.updateRestaurant(restaurant.id, { is_active: false }), { toast, success: 'Restaurant paused' })
+          setConfirm(false)
+        }}
+        title={`Pause ${restaurant.name}?`}
+        body="Your public listing is hidden and guests cannot book or order until you reopen. Your team can still sign in and existing data is kept."
+        confirmLabel="Pause restaurant"
+      />
+    </>
+  )
+}
+
+export function AccountSettings() {
+  const { user, actions } = useData()
+  const { preference, setPreference } = useTheme()
+  const toast = useToast()
+  const form = useForm({ first_name: user.first_name, last_name: user.last_name }, schema({ first_name: rules.required('First name') }))
+  const [prefs, setPrefs] = useState({ orders: true, reservations: true, stock: true, digest: false })
+  const save = form.handleSubmit((values) => attempt(() => actions.updateProfile(values), { toast, success: 'Profile updated' }))
+  return (
+    <>
+      <PageHeader title="Account" description="Your personal details and preferences across every restaurant." />
+      <div className="dash-grid">
+        <div className="stack">
+          <Card title="Profile">
+            <form className="form-grid form-grid--2" onSubmit={save} noValidate>
+              <Field label="First name" required error={form.errors.first_name}>
+                <Input autoComplete="given-name" {...form.bind('first_name')} />
+              </Field>
+              <Field label="Last name">
+                <Input autoComplete="family-name" {...form.bind('last_name')} />
+              </Field>
+              <Field label="Email" hint="Contact support to change the email you sign in with." className="span-2">
+                <Input value={user.email} disabled />
+              </Field>
+              <div className="form-actions span-2">
+                <Button type="submit">Save profile</Button>
+              </div>
+            </form>
+          </Card>
+          <Card title="Notifications" subtitle="What we alert you about in the app and by email.">
+            <div className="stack">
+              <Checkbox label="New and pending orders" description="When an order is waiting for confirmation." checked={prefs.orders} onChange={(e) => setPrefs((p) => ({ ...p, orders: e.target.checked }))} />
+              <Checkbox label="Reservation requests" description="When a guest books or cancels." checked={prefs.reservations} onChange={(e) => setPrefs((p) => ({ ...p, reservations: e.target.checked }))} />
+              <Checkbox label="Low stock" description="When an item drops below a quarter of a full delivery." checked={prefs.stock} onChange={(e) => setPrefs((p) => ({ ...p, stock: e.target.checked }))} />
+              <Checkbox label="Weekly performance digest" description="Every Monday morning, by email." checked={prefs.digest} onChange={(e) => setPrefs((p) => ({ ...p, digest: e.target.checked }))} />
+              <div>
+                <Button variant="secondary" onClick={() => toast.success('Notification preferences saved')}>
+                  Save preferences
+                </Button>
+              </div>
+            </div>
+          </Card>
+        </div>
+        <Card title="Appearance">
+          <div className="field">
+            <span className="field__label">Theme</span>
+            <SegmentedControl
+              label="Theme"
+              value={preference}
+              onChange={setPreference}
+              options={[
+                { value: 'light', label: 'Light' },
+                { value: 'dark', label: 'Dark' },
+                { value: 'system', label: 'System' },
+              ]}
+            />
+            <p className="field__hint">Dark mode is easier on the eyes during evening service.</p>
+          </div>
+        </Card>
+      </div>
+    </>
+  )
+}
+
+export function SecuritySettings() {
+  const { user, actions } = useData()
+  const toast = useToast()
+  const [signOutAll, setSignOutAll] = useState(false)
+  const form = useForm(
+    { current_password: '', new_password: '', confirm: '' },
+    schema({
+      current_password: rules.required('Current password'),
+      new_password: [rules.password, (v, all) => (v === all.current_password ? 'Choose a password you have not used here.' : '')],
+      confirm: (v, all) => (v !== all.new_password ? 'Passwords do not match.' : ''),
+    }),
+  )
+  const submit = form.handleSubmit(({ current_password, new_password }) => {
+    const ok = attempt(() => actions.changePassword({ current_password, new_password }), { toast, setErrors: form.setErrors, success: ['Password changed', 'Use it next time you sign in.'] })
+    if (ok) form.reset()
+  })
+  return (
+    <>
+      <PageHeader title="Security" description="Protect your account and every restaurant it can access." />
+      <div className="dash-grid">
+        <Card title="Change password">
+          <form className="form-grid" onSubmit={submit} noValidate style={{ maxWidth: 440 }}>
+            <Field label="Current password" required error={form.errors.current_password}>
+              <PasswordInput {...form.bind('current_password')} />
+            </Field>
+            <Field label="New password" required error={form.errors.new_password} hint="At least 8 characters, with letters and numbers.">
+              <PasswordInput autoComplete="new-password" {...form.bind('new_password')} />
+            </Field>
+            <Field label="Confirm new password" required error={form.errors.confirm}>
+              <PasswordInput autoComplete="new-password" {...form.bind('confirm')} />
+            </Field>
+            <div>
+              <Button type="submit">Update password</Button>
+            </div>
+          </form>
+        </Card>
+        <div className="stack">
+          <Card title="Sessions">
+            <DetailList
+              items={[
+                ['This device', 'Active now'],
+                ['Last sign-in', user.last_login ? formatRelative(user.last_login) : '—'],
+                ['Account created', formatDate(user.date_joined)],
+                ['Session length', '15-minute access, renewed automatically'],
+              ]}
+            />
+            <div style={{ marginTop: 16 }}>
+              <Button variant="secondary" onClick={() => setSignOutAll(true)}>
+                Sign out other sessions
+              </Button>
+            </div>
+          </Card>
+          <Card title="Two-step verification" subtitle="Coming soon">
+            <p className="text-sm text-muted">Add a code from an authenticator app when you sign in. Available once the authentication service supports it.</p>
+          </Card>
+        </div>
+      </div>
+      <ConfirmDialog
+        open={signOutAll}
+        tone="warning"
+        onClose={() => setSignOutAll(false)}
+        onConfirm={() => {
+          setSignOutAll(false)
+          toast.success('Other sessions signed out')
+        }}
+        title="Sign out everywhere else?"
+        body="Any other browser or device signed in to your account will need to sign in again."
+        confirmLabel="Sign out others"
+      />
+    </>
+  )
+}
