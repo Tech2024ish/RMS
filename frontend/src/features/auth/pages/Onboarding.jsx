@@ -256,6 +256,11 @@ function Wizard({ path, signedIn }) {
           next()
         }}
       >
+        {errors.detail && (
+          <div style={{ marginBottom: 16 }}>
+            <Alert tone="danger" title="Something went wrong">{errors.detail}</Alert>
+          </div>
+        )}
         {current.key === 'account' && (
           <>
             <div className="form-grid form-grid--2">
@@ -269,7 +274,7 @@ function Wizard({ path, signedIn }) {
             <Field label="Work email" required error={errors.email}>
               <Input type="email" autoComplete="email" {...bind('email')} />
             </Field>
-            <Field label="Password" required error={errors.password} hint="At least 8 characters, with letters and numbers.">
+            <Field label="Password" required error={errors.password} hint="At least 8 characters with letters and numbers. Avoid common passwords and your name or email.">
               <PasswordInput autoComplete="new-password" {...bind('password')} />
             </Field>
             <div>

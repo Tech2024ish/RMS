@@ -1,6 +1,7 @@
 # mypy: ignore-errors
 
 from django.contrib.auth import password_validation
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.utils.encoding import force_str
 from django.utils.http import urlsafe_base64_decode
@@ -38,7 +39,11 @@ class RegistrationSerializer(serializers.Serializer):
             first_name=attrs.get("first_name", ""),
             last_name=attrs.get("last_name", ""),
         )
-        password_validation.validate_password(attrs["password"], user)
+        try:
+            password_validation.validate_password(attrs["password"], user)
+        except DjangoValidationError as exc:
+            # Report weak passwords on the field the user must change.
+            raise serializers.ValidationError({"password": list(exc.messages)}) from exc
         return attrs
 
 

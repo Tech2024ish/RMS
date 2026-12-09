@@ -53,6 +53,21 @@ class IdentityAPITests(TestCase):
             400,
         )
 
+    def test_weak_passwords_are_reported_on_the_password_field(self):
+        # Regression: these errors came back as non_field_errors, which forms did not show.
+        for password, message in (
+            ("password123", "This password is too common."),
+            ("12345678", "This password is entirely numeric."),
+        ):
+            with self.subTest(password=password):
+                response = self.client.post(
+                    reverse("register"), {"email": "new@example.com", "password": password}
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(message, response.json()["password"])
+                self.assertNotIn("non_field_errors", response.json())
+        self.assertEqual(User.objects.filter(email="new@example.com").count(), 0)
+
     def test_login_refresh_me_and_no_sensitive_data(self):
         self.create_user()
         response, tokens = self.tokens()
