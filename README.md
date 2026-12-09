@@ -14,6 +14,16 @@ The API is served at `http://localhost:8000/api/v1/`. Health probes are availabl
 
 For local development, install the `dev` extras and run `python backend/manage.py migrate` followed by `python backend/manage.py runserver`. PostgreSQL connection values are supplied exclusively by environment variables. The Compose setup is for development; use the production settings and Gunicorn image runtime for a deployment.
 
+### Sample data
+
+To fill an empty database with three restaurants, their menus, tables, opening hours and stock, run:
+
+```bash
+docker compose exec web python backend/manage.py seed_demo_data --password <password>
+```
+
+This creates `owner@rms.demo` (who owns the restaurants), `manager@rms.demo`, `staff@rms.demo` and `customer@rms.demo`, all with that password and already verified. To own the restaurants with your own account instead, pass `--owner-email you@example.com`, and add `--no-team` to skip the extra accounts. You can run the command again safely: it only adds what is missing and never changes your edits, unless you pass `--reset-menus`, which puts the seeded dishes' prices and descriptions back.
+
 ## Verification
 
 ```bash
