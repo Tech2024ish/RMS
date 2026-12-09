@@ -16,6 +16,7 @@ from .selectors import (
     restaurant_for_owner,
     restaurant_for_table_access,
     restaurants_for_owner,
+    restaurants_for_workspace,
     table_for_restaurant,
     tables_for_restaurant,
 )
@@ -25,6 +26,7 @@ from .serializers import (
     RestaurantSerializer,
     RestaurantTableSerializer,
     UpdateRestaurantMemberSerializer,
+    WorkspaceRestaurantSerializer,
 )
 from .services import (
     add_member,
@@ -51,6 +53,19 @@ class RestaurantViewSet(viewsets.ModelViewSet):
 
     def perform_destroy(self, instance):
         delete_restaurant(restaurant=instance)
+
+    @action(detail=False, methods=["get"], url_path="workspaces")
+    def workspaces(self, request):
+        """Read-only list of restaurants the caller owns or is a member of, with their role.
+
+        The owner-scoped CRUD routes above are unchanged; managers and staff use this list to
+        find the restaurants whose role-checked operational endpoints they may call.
+        """
+        queryset = restaurants_for_workspace(user=request.user)
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            return self.get_paginated_response(WorkspaceRestaurantSerializer(page, many=True).data)
+        return Response(WorkspaceRestaurantSerializer(queryset, many=True).data)
 
     @action(detail=True, methods=["get"], permission_classes=[AllowAny], url_path="menu")
     def public_menu(self, request, pk=None):
