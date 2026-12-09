@@ -905,18 +905,6 @@
   text-decoration-color: rgb(255 255 255 / 0.25);
 }
 
-.site-footer__theme {
-  border: 1px solid rgb(255 255 255 / 0.14);
-  border-radius: var(--radius-full);
-  color: inherit;
-}
-
-.site-footer__theme:hover {
-  border-color: var(--ember-500);
-  color: #fff;
-  background: transparent;
-}
-
 .site-footer h3 {
   margin-bottom: var(--space-4);
   color: #fff;
@@ -940,61 +928,6 @@
   margin-top: var(--space-12);
   padding-top: var(--space-6);
   border-top: 1px solid rgb(255 255 255 / 0.08);
-}
-
-.site-footer__top-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border: 1px solid rgb(255 255 255 / 0.14);
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.site-footer__top-link:hover {
-  border-color: var(--ember-500);
-  color: #fff;
-}
-
-.site-footer__bottom-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-/* Language pills in the footer: every option visible, one tap to switch. */
-.site-footer__langs {
-  display: inline-flex;
-  padding: 3px;
-  border: 1px solid rgb(255 255 255 / 0.14);
-  border-radius: var(--radius-full);
-}
-
-.site-footer__langs button {
-  padding: 4px 12px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: var(--text-sm);
-  cursor: pointer;
-  transition: background var(--duration) var(--ease), color var(--duration) var(--ease);
-}
-
-.site-footer__langs button:hover {
-  color: #fff;
-}
-
-.site-footer__langs button[aria-pressed='true'] {
-  background: var(--ember-500);
-  color: var(--ink-950);
-  font-weight: 600;
 }
 
 .mobile-nav__prefs {

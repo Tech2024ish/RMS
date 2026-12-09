@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Logo } from '../brand/Logo'
 import { Button, ButtonLink, DropdownMenu, Icon, LanguageSwitcher, PreferenceControls, ThemeToggle } from '../ui'
-import { LANGUAGES, useI18n } from '../../i18n/I18nProvider'
+import { useI18n } from '../../i18n/I18nProvider'
 import { cx } from '../../utils/cx'
 
 /*
@@ -128,7 +128,7 @@ export function SiteHeader() {
 }
 
 export function SiteFooter() {
-  const { t, lang, setLang } = useI18n()
+  const { t } = useI18n()
   const cols = [
     [t('site.footer.forRestaurants'), [[t('site.footer.openRestaurant'), '/business/register?as=owner'], [t('site.footer.joinTeam'), '/business/register?as=team'], [t('site.teamSignIn'), '/business/sign-in']]],
     [t('site.footer.forGuests'), [[t('site.findRestaurant'), '/eat/discover'], [t('site.guestSignIn'), '/sign-in'], [t('site.footer.createAccount'), '/register']]],
@@ -174,19 +174,6 @@ export function SiteFooter() {
               {t('site.footer.designSystem')}
             </Link>
           </p>
-          <div className="site-footer__bottom-actions">
-            <ThemeToggle className="site-footer__theme" />
-            <div className="site-footer__langs" role="group" aria-label={t('prefs.language')}>
-              {LANGUAGES.map((l) => (
-                <button key={l.code} type="button" lang={l.code} aria-pressed={l.code === lang} onClick={() => setLang(l.code)}>
-                  {l.label}
-                </button>
-              ))}
-            </div>
-            <button type="button" className="site-footer__top-link" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
-              {t('common.backToTop')} <Icon name="arrowUp" size={14} />
-            </button>
-          </div>
         </div>
       </div>
     </footer>
