@@ -49,6 +49,9 @@ function reservationNotes({ guest_name, guest_phone, notes }) {
   return `Guest: ${guest_name}${guest_phone ? ` (${guest_phone})` : ''}${notes ? ` — ${notes}` : ''}`
 }
 
+/** Customers who booked or ordered, so screens can show their name (API field `customer`). */
+const customersOf = (rows) => rows.filter((r) => r.customer).map((r) => ({ id: r.customer_id, email: r.customer.email, first_name: r.customer.name }))
+
 function upsertUsers(db, users) {
   for (const u of users) {
     if (!u?.id) continue
@@ -108,6 +111,7 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
   async function loadReservations(rid) {
     const rows = await api.getAll(`/restaurants/${rid}/reservations/`)
     db().reservations = replaceFor(db().reservations, rid, 'restaurant_id', rows.map(mapReservation))
+    upsertUsers(db(), customersOf(rows))
   }
 
   async function loadOrderPayments(rid, orderId) {
@@ -118,6 +122,7 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
   async function loadOrders(rid) {
     const orders = await api.getAll(`/restaurants/${rid}/orders/`)
     db().orders = replaceFor(db().orders, rid, 'restaurant_id', orders)
+    upsertUsers(db(), customersOf(orders))
     // Payment records are readable by owners and managers only.
     if (!leader(rid)) return
     // Payments are exposed per order; the API has no restaurant-wide payment list.
@@ -200,12 +205,12 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
       setApiSession(user, experience)
       return user
     },
-    register: async ({ email, password, first_name = '', last_name = '' }) => {
+    register: async ({ email, password, first_name = '', last_name = '', kind = 'business' }) => {
       await request('POST', '/auth/register/', { body: { email, password, first_name, last_name }, auth: false })
       const tokens = await request('POST', '/auth/token/', { body: { email, password }, auth: false })
       setTokens(tokens, false)
       const user = await api.get('/auth/me/')
-      setApiSession(user, 'business')
+      setApiSession(user, kind === 'customer' ? 'customer' : 'business')
       return user
     },
     updateProfile: async () => {

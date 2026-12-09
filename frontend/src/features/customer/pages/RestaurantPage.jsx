@@ -64,8 +64,12 @@ function DishModal({ dish, restaurant, onClose }) {
 export default function RestaurantPage() {
   const { restaurantId } = useParams()
   const { hash } = useLocation()
-  const { db, version } = useData()
+  const { db, version, actions } = useData()
   const cart = useCart()
+  const { loadMenu } = actions
+  useEffect(() => {
+    loadMenu?.(Number(restaurantId)).catch(() => {})
+  }, [loadMenu, restaurantId])
   const [dish, setDish] = useState(null)
   const rid = Number(restaurantId)
 

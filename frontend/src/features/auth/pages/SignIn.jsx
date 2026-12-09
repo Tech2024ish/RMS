@@ -53,8 +53,8 @@ export function SignIn({ experience }) {
     if (user) navigate(location.state?.from ?? HOME[experience], { replace: true })
   })
 
-  // Restaurant teams authenticate against the API. Customer and admin areas are previews on demo data.
-  const demo = experience === 'business' ? null : DEMO_ACCOUNTS[experience]
+  // Teams and customers authenticate against the API. Only the admin console is a demo preview.
+  const demo = experience === 'admin' ? DEMO_ACCOUNTS.admin : null
   const fillDemo = () => {
     form.setValues((v) => ({ ...v, ...demo }))
     setError('')
@@ -65,7 +65,7 @@ export function SignIn({ experience }) {
       <h1 className="auth__title">{copy.title}</h1>
       <p className="auth__subtitle">{copy.subtitle}</p>
       <form className="stack" style={{ '--gap': '18px', marginTop: 32 }} onSubmit={submit} noValidate>
-        {!error && sessionNotice && experience === 'business' && <Alert tone="warning" title="Signed out">{sessionNotice}</Alert>}
+        {!error && sessionNotice && experience !== 'admin' && <Alert tone="warning" title="Signed out">{sessionNotice}</Alert>}
         {error && <Alert tone="danger" title="Sign-in failed">{error}</Alert>}
         <Field label="Email" required error={form.errors.email}>
           <Input type="email" autoComplete="email" {...form.bind('email')} />

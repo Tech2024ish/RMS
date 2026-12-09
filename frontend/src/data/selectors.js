@@ -206,15 +206,17 @@ export const inventoryFor = (db, rid) => db.inventory.filter((i) => i.restaurant
 
 // -- customer ------------------------------------------------------------------
 
-/** Proposed: GET /public/restaurants/ */
+/** GET /public/restaurants/ */
 export function publicRestaurants(db) {
   return db.restaurants
     .filter((r) => r.is_active && r.review_state === 'approved')
     .map((r) => ({ ...r, ...r.listing, listing: undefined }))
 }
 
-/** Proposed: GET /public/restaurants/:rid/availability/?date&party_size */
+/** GET /public/restaurants/:rid/availability/?date&party_size (demo fallback below) */
 export function availability(db, rid, date, partySize) {
+  // Live customer area: slots come from GET /public/restaurants/:rid/availability/.
+  if (db.availability) return db.availability[`${rid}|${date}|${partySize}`] ?? []
   const slots = ['12:00', '12:30', '13:00', '13:30', '18:30', '19:00', '19:30', '20:00', '20:30', '21:00', '21:30']
   const fits = db.tables.filter((t) => t.restaurant_id === rid && t.status !== 'inactive' && t.capacity >= partySize)
   const isToday = date === toISODate(new Date())

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Alert, Button, ButtonLink, Card, DetailList, EmptyState, Field, Input, PageHeader, Textarea, useToast } from '../../../components/ui'
 import { attempt, useData } from '../../../data/store'
@@ -43,6 +43,10 @@ export default function Book() {
 
   const restaurant = useMemo(() => publicRestaurants(db).find((r) => r.id === rid), [db, version, rid]) // eslint-disable-line react-hooks/exhaustive-deps
   const slots = useMemo(() => availability(db, rid, date, party), [db, version, rid, date, party]) // eslint-disable-line react-hooks/exhaustive-deps
+  const { loadAvailability } = actions
+  useEffect(() => {
+    loadAvailability?.(rid, date, party).catch(() => setError('Could not load availability. Please try again.'))
+  }, [loadAvailability, rid, date, party])
 
   if (!restaurant) return <EmptyState icon="store" title="Restaurant not found" action={<ButtonLink to="/eat/discover" variant="secondary">Discover</ButtonLink>} />
   if (!restaurant.accepts_reservations) {
@@ -54,9 +58,9 @@ export default function Book() {
   const dinner = slots.filter((s) => s.time >= '16:00')
   const none = slots.every((s) => !s.available)
 
-  const book = () => {
+  const book = async () => {
     if (!time) return setError('Choose a time to continue.')
-    const res = attempt(() => actions.bookTable(rid, { reservation_date: date, start_time: time, party_size: party, notes }), {
+    const res = await attempt(() => actions.bookTable(rid, { reservation_date: date, start_time: time, party_size: party, notes }), {
       toast,
       setErrors: (e) => setError(Object.values(e)[0]),
     })

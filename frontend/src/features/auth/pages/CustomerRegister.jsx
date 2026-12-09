@@ -16,10 +16,11 @@ export function CustomerRegister() {
       terms: (v) => (!v ? 'Please accept the terms to continue.' : ''),
     }),
   )
-  const submit = form.handleSubmit(({ first_name, last_name, email, password }) => {
+  const submit = form.handleSubmit(async ({ first_name, last_name, email, password }) => {
     const values = { first_name, last_name, email, password }
-    const ok = attempt(() => actions.register({ ...values, kind: 'customer' }), { setErrors: form.setErrors })
-    if (ok) navigate('/verify-email?next=/welcome', { state: { email: values.email } })
+    const ok = await attempt(() => actions.register({ ...values, kind: 'customer' }), { setErrors: form.setErrors })
+    // The API has no email verification step: the account is active immediately.
+    if (ok) navigate('/welcome', { replace: true })
   })
   return (
     <AuthLayout variant="customer">

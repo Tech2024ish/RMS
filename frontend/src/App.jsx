@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useData } from './data/store'
 import { CartProvider, WorkspaceProvider } from './context/AppContexts'
+import { CustomerDataScope } from './data/store'
 import { PageLoader } from './components/ui'
 import { AUTH_PATHS, HOME, SIGN_IN } from './config/routes'
 
@@ -82,7 +83,9 @@ export default function App() {
             path="/eat/*"
             element={
               <CartProvider>
-                <Customer />
+                <CustomerDataScope>
+                  <Customer />
+                </CustomerDataScope>
               </CartProvider>
             }
           />

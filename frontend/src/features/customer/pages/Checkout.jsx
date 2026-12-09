@@ -24,12 +24,12 @@ export default function Checkout() {
   const restaurant = db.restaurants.find((r) => r.id === cart.restaurantId)
   if (!cart.count) return <Navigate to="/eat/cart" replace />
 
-  const place = form.handleSubmit((values) => {
+  const place = form.handleSubmit(async (values) => {
     setPlacing(true)
     setError('')
-    setTimeout(() => {
+    {
       const pickup = when === 'asap' ? 'ASAP' : values.time
-      const order = attempt(
+      const order = await attempt(
         () =>
           actions.placeOrder(cart.restaurantId, {
             notes: [cart.notes, `Pickup: ${pickup}`, `Contact: ${values.name}, ${values.phone}`].filter(Boolean).join(' · '),
@@ -43,7 +43,7 @@ export default function Checkout() {
         toast.success('Order placed', `${restaurant.name} has received your order.`)
         navigate(`/eat/orders/${order.id}?placed=1`, { replace: true })
       }
-    }, 700)
+    }
   })
 
   return (

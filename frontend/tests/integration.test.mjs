@@ -23,6 +23,7 @@ globalThis.localStorage = memoryStorage()
 
 const client = await import('../src/data/api.js')
 const { createRemoteActions, createRemoteDb } = await import('../src/data/remote.js')
+const { createCustomerActions, createCustomerDb } = await import('../src/data/customer.js')
 
 const PASSWORD = 'Rms-Integration-2026!'
 const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
@@ -198,6 +199,53 @@ describe('RMS frontend ↔ backend integration', { concurrency: false }, () => {
     assert.deepEqual(manager.db.status[rid].errors, {}, 'managers load tables, orders, members and audit')
     assert.equal((await manager.actions.transitionOrder(o.id, 'cancelled')).status, 'cancelled')
     await assert.rejects(manager.actions.addMember(rid, { email: email('owner'), role: 'staff' }), (err) => err.status === 404)
+  })
+
+  test('customer browses publicly, books and orders; the restaurant team sees and confirms both', async () => {
+    client.clearTokens()
+    // Anonymous browsing: public restaurant list, menu and availability.
+    const guest = { db: createCustomerDb(), user: null }
+    guest.actions = createCustomerActions(() => guest.db, () => guest.user, () => {})
+    await guest.actions.loadRestaurants()
+    assert.ok(guest.db.restaurants.some((r) => r.id === rid))
+    await guest.actions.loadMenu(rid)
+    assert.ok(guest.db.items.some((i) => i.id === dish.id))
+    const day = future(5)
+    const slots = await guest.actions.loadAvailability(rid, day, 2)
+    assert.ok(slots.find((x) => x.time === '19:00').available)
+    await assert.rejects(guest.actions.bookTable(rid, { reservation_date: day, start_time: '19:00', party_size: 2 }), (err) => err.status === 401)
+
+    // Customer account through the same registration endpoint.
+    const customer = session()
+    await customer.actions.register({ email: email('customer'), password: PASSWORD, first_name: 'Claire', kind: 'customer' })
+    guest.user = customer.user
+    const booking = await guest.actions.bookTable(rid, { reservation_date: day, start_time: '19:00', party_size: 2, notes: 'Anniversary' })
+    assert.equal(booking.status, 'pending')
+    const order = await guest.actions.placeOrder(rid, { notes: 'Pickup: ASAP', items: [{ menu_item_id: dish.id, quantity: 3 }] })
+    assert.equal(order.total, '37.50')
+    assert.deepEqual(guest.db.orders.map((o) => o.id), [order.id])
+    await assert.rejects(client.api.get(`/restaurants/${rid}/orders/`), (err) => err.status === 404)
+
+    // The owner's workspace now lists both, with the customer's name, and confirms them.
+    const team = await signIn('owner')
+    await team.actions.loadRestaurant(rid)
+    const seenBooking = team.db.reservations.find((r) => r.id === booking.id)
+    const seenOrder = team.db.orders.find((o) => o.id === order.id)
+    assert.equal(seenBooking.status, 'pending')
+    assert.equal(seenOrder.customer.email, email('customer'))
+    assert.equal(team.db.users.find((u) => u.id === seenOrder.customer_id).first_name, 'Claire')
+    await team.actions.updateReservation(booking.id, { status: 'confirmed' })
+    await team.actions.transitionOrder(order.id, 'confirmed')
+
+    // The customer sees the updated statuses, then cancels the booking.
+    client.clearTokens()
+    await customer.actions.login(email('customer'), PASSWORD, 'customer')
+    await guest.actions.loadMine()
+    assert.equal(guest.db.reservations.find((r) => r.id === booking.id).status, 'confirmed')
+    assert.equal(guest.db.orders.find((o) => o.id === order.id).status, 'confirmed')
+    await guest.actions.cancelMyReservation(booking.id)
+    assert.equal(guest.db.reservations.find((r) => r.id === booking.id).status, 'cancelled')
+    assert.ok((await guest.actions.loadAvailability(rid, day, 2)).find((x) => x.time === '19:00').available)
   })
 
   test('logout blacklists the refresh token', async () => {

@@ -4,15 +4,16 @@
  * All reads go through `useData()` + the pure functions in selectors.js, and
  * all writes go through the actions below.
  *
- * The business workspace (/app) is connected to the Django API: signing in as
- * a restaurant team member uses JWT auth, `db` is the API cache from remote.js
- * and the business actions call the API. The customer (/eat) and platform
- * admin (/admin) previews have no backend endpoints yet; they still run on the
- * local demo database below and are labelled as demo data in the interface.
+ * The business workspace (/app) and the customer area (/eat) are connected to
+ * the Django API with JWT auth: the business `db` is the API cache from
+ * remote.js, and CustomerDataScope swaps in the customer cache from customer.js.
+ * Only the platform admin (/admin) preview has no backend endpoints yet; it
+ * still runs on the local demo database below and is labelled as demo data.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, clearTokens, hasStoredSession, onSessionExpired, refreshAccessToken, request, api } from './api'
 import { createRemoteActions, createRemoteDb } from './remote'
+import { createCustomerActions, createCustomerDb, readPrefs } from './customer'
 import { toNumber } from '../utils/format'
 import { createSeed, DB_VERSION } from './seed'
 import { availability, balanceOf, categoryRestaurant, ORDER_TRANSITIONS, paymentSummary, roleIn } from './selectors'
@@ -65,11 +66,14 @@ const getDb = () => (database ??= loadDb())
 
 // The API cache is never persisted: it is re-read from the server on load.
 let remote = createRemoteDb()
+let customerDb = createCustomerDb()
 
-/** Demo sessions are only for the customer and admin previews; the business app always uses the API. */
+const EXPERIENCE_KEY = 'rms.experience'
+
+/** Demo sessions remain only for the admin preview; teams and customers use the API. */
 function readDemoSession() {
   const saved = read(SESSION_KEY)
-  return saved && saved.experience !== 'business' ? saved : null
+  return saved && saved.experience === 'admin' ? saved : null
 }
 
 export function DataProvider({ children }) {
@@ -92,12 +96,15 @@ export function DataProvider({ children }) {
     apiUserRef.current = user ? { ...user, kind: 'business', is_active: true } : null
     if (!user) {
       remote = createRemoteDb()
+      customerDb = createCustomerDb()
+      write(EXPERIENCE_KEY, null)
       setApiUser(null)
       setSession((s) => (s?.mode === 'api' ? null : s))
       return
     }
     remote.users = [apiUserRef.current, ...remote.users.filter((u) => u.id !== user.id)]
     write(SESSION_KEY, null)
+    write(EXPERIENCE_KEY, experience)
     setApiUser(apiUserRef.current)
     setSession({ userId: user.id, experience, mode: 'api' })
     setSessionNotice('')
@@ -117,8 +124,9 @@ export function DataProvider({ children }) {
         await refreshAccessToken()
         const user = await api.get('/auth/me/')
         if (cancelled) return
-        setApiSession(user)
-        await remoteActions.loadWorkspaces()
+        const experience = read(EXPERIENCE_KEY) === 'customer' ? 'customer' : 'business'
+        setApiSession(user, experience)
+        if (experience === 'business') await remoteActions.loadWorkspaces()
       } catch {
         /* expired or revoked: the sign-in page is shown */
       } finally {
@@ -563,20 +571,21 @@ export function DataProvider({ children }) {
     }
     const remoteWrapped = Object.fromEntries(Object.entries(remoteActions).map(([k, fn]) => [k, viaApi(fn)]))
     const isApi = session?.mode === 'api'
+    const customerProfile = viaApi(createCustomerActions(() => customerDb, () => apiUserRef.current, refresh).updateProfile)
 
     return {
       ...demo,
       ...remoteWrapped,
-      // Restaurant teams sign in against the API; customer/admin previews stay on demo accounts.
+      // Restaurant teams and customers sign in against the API; the admin preview stays on demo accounts.
       login: (email, password, experience, remember) =>
-        experience === 'business'
-          ? remoteWrapped.login(email, password, experience, remember).then(async (user) => {
-              await remoteActions.loadWorkspaces()
+        experience === 'admin'
+          ? demo.login(email, password, experience)
+          : remoteWrapped.login(email, password, experience, remember).then(async (user) => {
+              if (experience === 'business') await remoteActions.loadWorkspaces()
               return user
-            })
-          : demo.login(email, password, experience),
-      register: (fields) => (fields.kind === 'business' ? remoteWrapped.register(fields) : demo.register(fields)),
-      updateProfile: isApi ? remoteWrapped.updateProfile : demo.updateProfile,
+            }),
+      register: (fields) => remoteWrapped.register(fields),
+      updateProfile: !isApi ? demo.updateProfile : session.experience === 'customer' ? customerProfile : remoteWrapped.updateProfile,
       changePassword: isApi ? remoteWrapped.changePassword : demo.changePassword,
       logout: () => {
         if (!isApi) return demo.logout()
@@ -599,11 +608,52 @@ export function DataProvider({ children }) {
       const live = session?.mode === 'api'
       const db = live ? remote : getDb()
       const user = live ? apiUser : session ? db.users.find((u) => u.id === session.userId) ?? null : null
-      return { db, version, session, user, actions, live, booting, sessionNotice }
+      return { db, version, session, user, actions, live, booting, sessionNotice, refresh }
     },
     // `version` changes on every commit so consumers re-read the mutable db.
-    [version, session, actions, apiUser, booting, sessionNotice],
+    [version, session, actions, apiUser, booting, sessionNotice, refresh],
   )
+
+  return <DataContext.Provider value={value}>{children}</DataContext.Provider>
+}
+
+/**
+ * The customer area reads the customer API cache: public restaurants and menus
+ * for everyone, plus the signed-in customer's own bookings and orders.
+ */
+export function CustomerDataScope({ children }) {
+  const parent = useContext(DataContext)
+  const { refresh, session, live, version } = parent
+  const customer = live && session?.experience === 'customer' ? parent.user : null
+  const customerRef = useRef(customer)
+  customerRef.current = customer
+
+  const customerActions = useMemo(() => {
+    const raw = createCustomerActions(() => customerDb, () => customerRef.current, refresh)
+    const wrap = (fn) => async (...args) => {
+      try {
+        return await fn(...args)
+      } catch (err) {
+        if (err instanceof ApiError) throw new ValidationError(err.fields, err.status)
+        throw err
+      }
+    }
+    return Object.fromEntries(Object.entries(raw).map(([k, fn]) => [k, wrap(fn)]))
+  }, [refresh])
+
+  useEffect(() => {
+    if (!customerDb.restaurantsLoaded) customerActions.loadRestaurants().catch(() => {})
+  }, [customerActions])
+  useEffect(() => {
+    if (customer) customerActions.loadMine().catch(() => {})
+  }, [customer, customerActions])
+
+  const value = useMemo(() => {
+    const prefs = customer ? readPrefs(customer.id) : {}
+    const user = customer ? { ...customer, kind: 'customer', favorites: prefs.favorites ?? [], preferences: prefs.preferences } : null
+    customerDb.users = user ? [user] : []
+    return { ...parent, db: customerDb, user, actions: { ...parent.actions, ...customerActions } }
+  }, [parent, customer, customerActions, version]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>
 }
