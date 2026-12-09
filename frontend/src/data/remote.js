@@ -7,7 +7,7 @@
  * re-read the affected collections, so what is shown is what PostgreSQL holds.
  * Nothing in this cache is written to localStorage.
  */
-import { api, ApiError, clearTokens, downloadFile, request, setTokens } from './api.js'
+import { api, ApiError, clearTokens, downloadFile, mediaUrl, request, setTokens } from './api.js'
 
 export const createRemoteDb = () => ({
   users: [],
@@ -72,7 +72,7 @@ export function mapRestaurant(r, me) {
       rating: r.rating ?? 0,
       review_count: r.review_count ?? 0,
       neighborhood: r.neighborhood ?? '',
-      image: r.image_url ?? '',
+      image: mediaUrl(r.image_url),
       accepts_reservations: r.accepts_reservations ?? true,
       opening_hours: hoursSummary(r.opening_hours),
       tags: r.tags ?? [],
@@ -87,6 +87,12 @@ export function mapRestaurant(r, me) {
   }
 }
 
+/** A pasted photo link without http(s):// gets https:// added, so "www.site.com/a.jpg" works. */
+function normalizeLink(url) {
+  const link = (url ?? '').trim()
+  return link && !/^https?:\/\//i.test(link) ? `https://${link.replace(/^\/+/, '')}` : link
+}
+
 /** Screen-shaped restaurant changes → API fields (and the weekly hours, saved separately). */
 function restaurantBody(current, fields) {
   const body = pick(fields, ['name', 'description', 'address', 'phone', 'is_active', 'currency'])
@@ -95,7 +101,8 @@ function restaurantBody(current, fields) {
     if ('cuisine' in listing) body.cuisine = listing.cuisine ?? ''
     if ('price_level' in listing) body.price_level = Number(listing.price_level)
     if ('neighborhood' in listing) body.neighborhood = listing.neighborhood ?? ''
-    if ('image' in listing) body.image_url = listing.image ?? ''
+    // The uploaded cover comes back as-is from the form; only a changed link is sent.
+    if ('image' in listing && (listing.image ?? '') !== (current?.listing?.image ?? '')) body.image_url = normalizeLink(listing.image)
     if ('tags' in listing) body.tags = listing.tags ?? []
     if ('accepts_reservations' in listing) body.accepts_reservations = Boolean(listing.accepts_reservations)
   }
@@ -183,6 +190,7 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
       categories = menu.categories.map((c) => ({ id: c.id, restaurant: rid, name: c.name, description: c.description, position: c.position, is_active: true }))
       items = menu.categories.flatMap((c) => c.items.map((i) => ({ ...i, category: c.id, is_available: true })))
     }
+    items = items.map((i) => ({ ...i, image: mediaUrl(i.image_url) }))
     const ids = new Set(db().categories.filter((c) => c.restaurant === rid).map((c) => c.id))
     db().categories = [...db().categories.filter((c) => c.restaurant !== rid), ...categories]
     db().items = [...db().items.filter((i) => !ids.has(i.category) && !categories.some((c) => c.id === i.category)), ...items]
@@ -377,6 +385,16 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
       await loadWorkspaces()
       return db().restaurants.find((x) => x.id === r.id)
     },
+    uploadCover: async (rid, file) => {
+      const form = new FormData()
+      form.append('image', file)
+      await api.upload(`/restaurants/${rid}/cover/`, form)
+      await loadWorkspaces()
+    },
+    removeCover: async (rid) => {
+      await api.delete(`/restaurants/${rid}/cover/`)
+      await loadWorkspaces()
+    },
     updateRestaurant: async (rid, fields) => {
       const current = db().restaurants.find((r) => r.id === rid)
       const { body, hours } = restaurantBody(current, fields)
@@ -447,6 +465,18 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
       const item = id ? await api.patch(`/menu/items/${id}/`, body) : await api.post('/menu/items/', body)
       await reload(() => loadMenu(ridOf('categories', item.category, 'restaurant')))
       return item
+    },
+    uploadItemPhoto: async (id, file) => {
+      const rid = ridOf('categories', ridOf('items', id, 'category'), 'restaurant')
+      const form = new FormData()
+      form.append('image', file)
+      await api.upload(`/menu/items/${id}/photo/`, form)
+      await reload(() => loadMenu(rid))
+    },
+    removeItemPhoto: async (id) => {
+      const rid = ridOf('categories', ridOf('items', id, 'category'), 'restaurant')
+      await api.delete(`/menu/items/${id}/photo/`)
+      await reload(() => loadMenu(rid))
     },
     deleteItem: async (id) => {
       const category = ridOf('items', id, 'category')

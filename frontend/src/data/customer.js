@@ -9,7 +9,7 @@
  * Collections use the frontend data model's shapes so the existing customer
  * screens and selectors work unchanged. Nothing here is kept in the browser.
  */
-import { api, ApiError } from './api.js'
+import { api, ApiError, mediaUrl } from './api.js'
 import { mapRestaurant as mapApiRestaurant } from './remote.js'
 
 export const createCustomerDb = () => ({
@@ -58,7 +58,7 @@ export function createCustomerActions(getDb, getUser, commit) {
     const categories = menu.categories.map((c) => ({ id: c.id, restaurant: rid, name: c.name, description: c.description, position: c.position, is_active: true }))
     const ids = new Set(categories.map((c) => c.id))
     db().categories = [...db().categories.filter((c) => c.restaurant !== rid), ...categories]
-    db().items = [...db().items.filter((i) => !ids.has(i.category)), ...menu.categories.flatMap((c) => c.items.map((i) => ({ ...i, category: c.id, is_available: true })))]
+    db().items = [...db().items.filter((i) => !ids.has(i.category)), ...menu.categories.flatMap((c) => c.items.map((i) => ({ ...i, image: mediaUrl(i.image_url), category: c.id, is_available: true })))]
     db().menusLoaded[rid] = true
     commit()
   }

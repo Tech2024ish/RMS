@@ -1,6 +1,13 @@
+from django.http import Http404, HttpResponse
+from django.views.decorators.http import require_GET
 from rest_framework import viewsets
+from rest_framework.decorators import action
+from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.response import Response
 
+from .models import MenuItemPhoto
 from .permissions import IsMenuOwner
+from .photos import remove_item_photo, set_item_photo
 from .selectors import categories_for_owner, items_for_owner
 from .serializers import MenuCategorySerializer, MenuItemSerializer
 from .services import create_category, create_menu_item
@@ -39,3 +46,31 @@ class MenuItemViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.instance = create_menu_item(**serializer.validated_data)
+
+    @action(
+        detail=True,
+        methods=["post", "delete"],
+        url_path="photo",
+        parser_classes=[MultiPartParser, FormParser],
+    )
+    def photo(self, request, pk=None):
+        """POST a photo as multipart ``image`` to set the dish photo (owner); DELETE removes it."""
+        item = self.get_object()
+        if request.method == "DELETE":
+            remove_item_photo(item=item)
+        else:
+            set_item_photo(item=item, upload=request.FILES.get("image"))
+        return Response(MenuItemSerializer(item, context={"request": request}).data)
+
+
+@require_GET
+def menu_item_photo(request, item_id):
+    """The dish photo. Public, like the menu it illustrates; the URL carries a version,
+    so browsers may cache it for good."""
+    photo = MenuItemPhoto.objects.filter(item_id=item_id).first()
+    if photo is None:
+        raise Http404()
+    response = HttpResponse(bytes(photo.data), content_type=photo.content_type)
+    response["Cache-Control"] = "public, max-age=31536000, immutable"
+    response["Content-Disposition"] = "inline"
+    return response

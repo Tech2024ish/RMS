@@ -1,5 +1,7 @@
-import { Button, Card, DetailList, Field, Input, PageHeader, Select, StatusBadge, Textarea, rules, schema, useForm, useToast } from '../../../components/ui'
+import { useEffect, useRef, useState } from 'react'
+import { Button, Card, DetailList, Field, Icon, Input, PageHeader, Select, StatusBadge, Textarea, rules, schema, useForm, useToast } from '../../../components/ui'
 import { useWorkspace } from '../../../context/AppContexts'
+import { isUploadedCover } from '../../../data/api'
 import { attempt, useData } from '../../../data/store'
 import { formatDate } from '../../../utils/format'
 
@@ -26,9 +28,16 @@ export default function RestaurantProfile() {
     schema({
       name: rules.required('Restaurant name'),
       phone: (v) => (v && !/^[+\d][\d\s()-]{6,}$/.test(v) ? 'Enter a valid phone number.' : ''),
-      image: (v) => (v && !/^https?:\/\//.test(v) ? 'Use a web address starting with https://' : ''),
+      image: (v) => (v && /\s/.test(v.trim()) ? 'A web address cannot contain spaces.' : ''),
     }),
   )
+
+  // Keep the photo field in step when an upload or removal changes it on the server.
+  const savedImage = restaurant.listing?.image ?? ''
+  useEffect(() => {
+    form.set('image', savedImage)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedImage])
 
   const save = form.handleSubmit(({ cuisine, neighborhood, price_level, image, tags, ...values }) =>
     attempt(
@@ -86,9 +95,7 @@ export default function RestaurantProfile() {
             <Field label="Tags" hint="Comma separated, e.g. Outdoor seating, Vegan options." error={form.errors.tags}>
               <Input {...form.bind('tags')} disabled={!editable} />
             </Field>
-            <Field label="Cover photo URL" hint="A link to a landscape photo of your food or dining room." error={form.errors.image} className="span-2">
-              <Input type="url" {...form.bind('image')} disabled={!editable} />
-            </Field>
+            <CoverPhoto restaurant={restaurant} editable={editable} form={form} />
             <Field label="Description" hint="A sentence or two about your food and atmosphere." className="span-2">
               <Textarea rows={4} {...form.bind('description')} disabled={!editable} />
             </Field>
@@ -122,5 +129,99 @@ export default function RestaurantProfile() {
         </div>
       </div>
     </>
+  )
+}
+
+const ACCEPTED = 'image/jpeg,image/png,image/webp'
+const MAX_BYTES = 5 * 1024 * 1024
+
+/** Cover photo: upload a file (stored by the API), or paste a link to one hosted elsewhere. */
+function CoverPhoto({ restaurant, editable, form }) {
+  const { actions } = useData()
+  const toast = useToast()
+  const input = useRef(null)
+  const [busy, setBusy] = useState(null)
+  const [error, setError] = useState('')
+  const [brokenSrc, setBrokenSrc] = useState(null)
+  const image = form.values.image
+  const uploaded = isUploadedCover(image)
+  const broken = Boolean(image) && brokenSrc === image
+
+  const choose = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (!ACCEPTED.split(',').includes(file.type)) return setError('Choose a JPEG, PNG or WebP photo.')
+    if (file.size > MAX_BYTES) return setError('Choose a photo smaller than 5 MB.')
+    setError('')
+    setBusy('upload')
+    await attempt(() => actions.uploadCover(restaurant.id, file), {
+      toast,
+      setErrors: (fields) => setError(fields.image ?? fields.detail ?? 'The photo could not be uploaded.'),
+      success: 'Cover photo uploaded',
+    })
+    setBusy(null)
+  }
+
+  const remove = async () => {
+    setError('')
+    setBusy('remove')
+    await attempt(() => actions.removeCover(restaurant.id), { toast, success: 'Cover photo removed' })
+    setBusy(null)
+  }
+
+  return (
+    <Field
+      label="Cover photo"
+      hint="A landscape photo of your food or dining room. JPEG, PNG or WebP up to 5 MB; large photos are resized."
+      error={error || form.errors.image}
+      className="span-2"
+    >
+      <div className="stack" style={{ '--gap': '12px' }}>
+        <div
+          style={{
+            aspectRatio: '16 / 7',
+            maxHeight: 240,
+            borderRadius: 'var(--radius-md, 12px)',
+            overflow: 'hidden',
+            border: '1px solid var(--color-line)',
+            background: 'var(--color-surface-2, rgba(127,127,127,.08))',
+            display: 'grid',
+            placeItems: 'center',
+          }}
+        >
+          {image && !broken ? (
+            <img src={image} alt={`${restaurant.name} cover`} onError={() => setBrokenSrc(image)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          ) : (
+            <span className="text-sm text-muted row" style={{ '--gap': '8px' }}>
+              <Icon name="upload" size={18} /> {image ? 'This link does not open as an image.' : 'No cover photo yet'}
+            </span>
+          )}
+        </div>
+        {editable && (
+          <>
+            <input ref={input} type="file" accept={ACCEPTED} hidden onChange={choose} />
+            <div className="row" style={{ '--gap': '8px', flexWrap: 'wrap' }}>
+              <Button variant="secondary" icon="upload" loading={busy === 'upload'} disabled={Boolean(busy)} onClick={() => input.current?.click()}>
+                {image ? 'Replace photo' : 'Upload photo'}
+              </Button>
+              {image && (
+                <Button variant="ghost" icon="trash" loading={busy === 'remove'} disabled={Boolean(busy)} onClick={remove}>
+                  Remove
+                </Button>
+              )}
+            </div>
+            {!uploaded && (
+              <Input
+                {...form.bind('image')}
+                inputMode="url"
+                placeholder="Or paste a link to a photo, e.g. www.example.com/cover.jpg"
+                aria-label="Cover photo link"
+              />
+            )}
+          </>
+        )}
+      </div>
+    </Field>
   )
 }

@@ -138,11 +138,13 @@ function buildUrl(path, query) {
 
 async function send(method, path, { body, query, auth = true } = {}) {
   const headers = { Accept: 'application/json' }
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  // FormData (file uploads) sets its own multipart Content-Type with the boundary.
+  const isForm = typeof FormData !== 'undefined' && body instanceof FormData
+  if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json'
   if (auth && accessToken) headers.Authorization = `Bearer ${accessToken}`
   let res
   try {
-    res = await fetch(buildUrl(path, query), { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+    res = await fetch(buildUrl(path, query), { method, headers, body: body === undefined || isForm ? body : JSON.stringify(body) })
   } catch {
     throw new ApiError(0, normalizeErrors(0))
   }
@@ -220,6 +222,17 @@ export const api = {
   post: (path, body) => request('POST', path, { body: body ?? {} }),
   patch: (path, body) => request('PATCH', path, { body }),
   put: (path, body) => request('PUT', path, { body }),
+  /** POST a FormData body as multipart/form-data (file uploads). */
+  upload: (path, formData) => request('POST', path, { body: formData }),
   delete: (path) => request('DELETE', path),
   getAll,
 }
+
+/** API paths the backend returns for files it serves (e.g. uploaded cover photos) → full URLs. */
+export function mediaUrl(url) {
+  if (!url) return ''
+  return url.startsWith('/api/v1/') ? `${API_BASE_URL}${url.slice('/api/v1'.length)}` : url
+}
+
+/** True for an uploaded cover photo served by the API, as opposed to a pasted web link. */
+export const isUploadedCover = (url) => /\/public\/restaurants\/\d+\/cover\//.test(url ?? '')

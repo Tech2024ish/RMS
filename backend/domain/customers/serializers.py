@@ -5,7 +5,7 @@ from domain.orders.serializers import OrderItemInputSerializer, OrderSerializer
 from domain.payments.models import Payment
 from domain.reservations.models import Reservation
 from domain.restaurants.models import Restaurant
-from domain.restaurants.serializers import OpeningHoursSerializer
+from domain.restaurants.serializers import CoverImageMixin, OpeningHoursSerializer
 
 from .models import Review
 
@@ -30,7 +30,7 @@ PUBLIC_RESTAURANT_FIELDS = (
 )
 
 
-class PublicRestaurantSerializer(serializers.ModelSerializer):
+class PublicRestaurantSerializer(CoverImageMixin, serializers.ModelSerializer):
     opening_hours = OpeningHoursSerializer(many=True, read_only=True)
     rating = serializers.SerializerMethodField()
     review_count = serializers.IntegerField(read_only=True, default=0)

@@ -5,8 +5,15 @@ from rest_framework.exceptions import ValidationError
 from domain.audit.models import AuditEvent
 from domain.audit.services import record_audit_event
 
+from .covers import is_cover_url
 from .exceptions import RegistrationsClosed, RestaurantHasProtectedHistory
-from .models import OpeningHours, Restaurant, RestaurantMembership, RestaurantTable
+from .models import (
+    OpeningHours,
+    Restaurant,
+    RestaurantCover,
+    RestaurantMembership,
+    RestaurantTable,
+)
 
 
 def create_restaurant(*, owner, **data):
@@ -25,6 +32,13 @@ def create_restaurant(*, owner, **data):
 
 @transaction.atomic
 def update_restaurant(*, restaurant, actor, **data):
+    if "image_url" in data and restaurant.cover_updated_at:
+        if is_cover_url(data["image_url"], restaurant):
+            del data["image_url"]  # the uploaded cover sent back unchanged
+        else:
+            # A new link (or an empty one) replaces the uploaded cover.
+            RestaurantCover.objects.filter(restaurant=restaurant).delete()
+            data["cover_updated_at"] = None
     changed = sorted(field for field, value in data.items() if getattr(restaurant, field) != value)
     for field in changed:
         setattr(restaurant, field, data[field])

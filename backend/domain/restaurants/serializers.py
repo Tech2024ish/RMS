@@ -2,6 +2,7 @@ from rest_framework import serializers
 
 from domain.identity.models import User
 
+from .covers import image_url_for
 from .models import OpeningHours, Restaurant, RestaurantMembership, RestaurantTable
 
 # Listing and service-rule fields the owner edits; shared by the owner and workspace views.
@@ -33,6 +34,16 @@ RESTAURANT_FIELDS = (
 )
 
 
+class CoverImageMixin:
+    """Reports the uploaded cover photo, when there is one, as ``image_url``."""
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if "image_url" in data:
+            data["image_url"] = image_url_for(instance)
+        return data
+
+
 class OpeningHoursSerializer(serializers.ModelSerializer):
     class Meta:
         model = OpeningHours
@@ -57,7 +68,7 @@ class OpeningHoursWeekSerializer(serializers.Serializer):
         return days
 
 
-class RestaurantSerializer(serializers.ModelSerializer):
+class RestaurantSerializer(CoverImageMixin, serializers.ModelSerializer):
     opening_hours = OpeningHoursSerializer(many=True, read_only=True)
 
     class Meta:
@@ -87,7 +98,7 @@ class RestaurantSerializer(serializers.ModelSerializer):
 WORKSPACE_FIELDS = (*RESTAURANT_FIELDS, "role")
 
 
-class WorkspaceRestaurantSerializer(serializers.ModelSerializer):
+class WorkspaceRestaurantSerializer(CoverImageMixin, serializers.ModelSerializer):
     """A restaurant as seen by one of its team: includes the caller's role."""
 
     role = serializers.CharField(read_only=True)

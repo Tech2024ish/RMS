@@ -31,6 +31,8 @@ class Restaurant(models.Model):
     )
     neighborhood = models.CharField(max_length=80, blank=True)
     image_url = models.URLField(max_length=500, blank=True)
+    # Set while an uploaded cover photo (RestaurantCover) replaces image_url.
+    cover_updated_at = models.DateTimeField(null=True, blank=True)
     tags = models.JSONField(default=list, blank=True)
 
     # Service rules
@@ -64,6 +66,26 @@ class Restaurant(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class RestaurantCover(models.Model):
+    """An uploaded cover photo, kept in the database so no file storage is needed.
+
+    Stored re-encoded as JPEG (see covers.py); served at
+    /api/v1/public/restaurants/<id>/cover/.
+    """
+
+    restaurant = models.OneToOneField(
+        Restaurant, on_delete=models.CASCADE, primary_key=True, related_name="cover"
+    )
+    data = models.BinaryField()
+    content_type = models.CharField(max_length=32)
+    width = models.PositiveIntegerField()
+    height = models.PositiveIntegerField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Cover of {self.restaurant_id} ({self.width}x{self.height})"
 
 
 class RestaurantMembership(models.Model):

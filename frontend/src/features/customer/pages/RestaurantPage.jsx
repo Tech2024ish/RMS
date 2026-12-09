@@ -43,6 +43,7 @@ function DishModal({ dish, restaurant, onClose }) {
           </div>
         }
       >
+        {dish.image && <img className="dish-modal__photo" src={dish.image} alt={dish.name} />}
         <p className="text-muted">{dish.description || 'Freshly prepared to order.'}</p>
         <p className="price" style={{ marginTop: 12, fontSize: 'var(--text-lg)' }}>{formatMoney(dish.price)}</p>
       </Modal>
@@ -159,6 +160,11 @@ export default function RestaurantPage() {
                       <span className="dish-row__desc">{i.description}</span>
                       <span className="price text-sm" style={{ marginTop: 'auto' }}>{i.is_available ? formatMoney(i.price) : 'Unavailable today'}</span>
                     </span>
+                    {i.image && (
+                      <span className="dish-row__photo">
+                        <img src={i.image} alt="" loading="lazy" />
+                      </span>
+                    )}
                     {i.is_available && (
                       <span className="dish-row__add" aria-hidden>
                         <Icon name="plus" size={18} />
