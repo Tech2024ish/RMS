@@ -32,6 +32,8 @@ INSTALLED_APPS = [
     "domain.inventory",
     "domain.analytics",
     "domain.audit",
+    "domain.platform",
+    "domain.customers",
 ]
 MIDDLEWARE = [
     "common.middleware.RequestIDMiddleware",
@@ -43,6 +45,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "domain.platform.middleware.MaintenanceModeMiddleware",
 ]
 ROOT_URLCONF = "config.urls"
 TEMPLATES = [
@@ -110,6 +113,9 @@ CORS_ALLOWED_ORIGINS = [
     for origin in os.environ.get("DJANGO_CORS_ALLOWED_ORIGINS", "").split(",")
     if origin.strip()
 ]
+# Public URL of the web frontend, used in emails (password reset links).
+FRONTEND_URL = os.environ.get("RMS_FRONTEND_URL", "http://localhost:5173")
+
 CORS_URLS_REGEX = r"^/api/.*$"
 CORS_ALLOW_CREDENTIALS = False
 
@@ -124,6 +130,8 @@ SIMPLE_JWT = {
     ),
     "ROTATE_REFRESH_TOKENS": True,
     "BLACKLIST_AFTER_ROTATION": True,
+    # Record each sign-in on the user, shown under Security → Sessions.
+    "UPDATE_LAST_LOGIN": True,
 }
 LOGGING = {
     "version": 1,

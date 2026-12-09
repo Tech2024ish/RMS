@@ -31,7 +31,10 @@ class RestaurantAPITests(TestCase):
             ).status_code,
             200,
         )
-        self.assertEqual(self.client.delete(detail).status_code, 204)
+        # The edit is in the audit log, so this restaurant is deactivated rather than deleted.
+        self.assertEqual(self.client.delete(detail).status_code, 409)
+        fresh = f"/api/v1/restaurants/{created.json()['id']}/"
+        self.assertEqual(self.client.delete(fresh).status_code, 204)
 
     def test_unauthenticated_cannot_manage_restaurants(self):
         self.assertEqual(

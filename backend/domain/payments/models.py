@@ -78,3 +78,52 @@ class Payment(models.Model):
 
     def __str__(self):
         return f"Payment {self.pk} for order {self.order_id}: {self.amount}"
+
+
+class Refund(models.Model):
+    """Money returned against one payment. Like payments, refunds are never edited or deleted."""
+
+    payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name="refunds")
+    order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name="refunds")
+    restaurant = models.ForeignKey(Restaurant, on_delete=models.PROTECT, related_name="refunds")
+    amount = models.DecimalField(
+        max_digits=14, decimal_places=2, validators=[MinValueValidator(0.01)]
+    )
+    reason = models.CharField(max_length=255)
+    idempotency_key = models.UUIDField()
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="recorded_refunds"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(amount__gt=0), name="refund_amount_positive"),
+            models.UniqueConstraint(
+                fields=["payment", "idempotency_key"], name="refund_payment_idempotency_unique"
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["restaurant", "created_at"]),
+            models.Index(fields=["order", "created_at"]),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None and type(self).objects.filter(pk=self.pk).exists():
+            raise DjangoValidationError("Refund records are immutable.")
+        payment = Payment.objects.filter(pk=self.payment_id).values("order_id", "restaurant_id")
+        payment = payment.first()
+        if payment is None:
+            raise DjangoValidationError({"payment": "A valid payment is required."})
+        if self.order_id != payment["order_id"] or self.restaurant_id != payment["restaurant_id"]:
+            raise DjangoValidationError(
+                {"payment": "Refund, payment and order must belong together."}
+            )
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise DjangoValidationError("Refund records cannot be deleted.")
+
+    def __str__(self):
+        return f"Refund {self.pk} of payment {self.payment_id}: {self.amount}"

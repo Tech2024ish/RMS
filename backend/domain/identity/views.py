@@ -1,31 +1,88 @@
 from rest_framework import status
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
 from rest_framework_simplejwt.tokens import RefreshToken
-from rest_framework_simplejwt.views import TokenObtainPairView
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
+from domain.platform.services import (
+    check_admin_device,
+    client_ip,
+    record_failed_login,
+    record_token_reuse,
+)
+
+from .constants import preferences_for
+from .models import User
 from .serializers import (
     ChangePasswordSerializer,
+    DisableTwoFactorSerializer,
     EmailTokenObtainPairSerializer,
+    EmailVerificationConfirmSerializer,
     LogoutSerializer,
+    OneTimeCodeSerializer,
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
+    PreferencesSerializer,
+    ProfileUpdateSerializer,
     RegistrationSerializer,
     UserSerializer,
 )
 from .services import (
     change_password,
+    confirm_email_verification,
     confirm_password_reset,
+    disable_two_factor,
+    enable_two_factor,
     logout,
     register_user,
+    request_email_verification,
     request_password_reset,
+    revoke_other_sessions,
+    start_two_factor_setup,
+    update_preferences,
+    update_profile,
 )
 
 
 class EmailTokenObtainPairView(TokenObtainPairView):
     serializer_class = EmailTokenObtainPairSerializer
+
+    def post(self, request, *args, **kwargs):
+        try:
+            response = super().post(request, *args, **kwargs)
+        except AuthenticationFailed:
+            # Outside the sign-in transaction, so the record survives the refusal.
+            record_failed_login(email=request.data.get("email"), ip_address=client_ip(request))
+            raise
+        user = User.objects.filter(email=str(request.data.get("email", "")).strip().lower()).first()
+        if user is not None:
+            check_admin_device(
+                user=user,
+                ip_address=client_ip(request),
+                user_agent=request.META.get("HTTP_USER_AGENT", ""),
+            )
+        return response
+
+
+class SecureTokenRefreshView(TokenRefreshView):
+    """Token refresh that reports a revoked (blacklisted) token being presented again."""
+
+    def post(self, request, *args, **kwargs):
+        try:
+            return super().post(request, *args, **kwargs)
+        except InvalidToken:
+            try:
+                token = RefreshToken(str(request.data.get("refresh", "")), verify=False)
+                revoked = BlacklistedToken.objects.filter(token__jti=token["jti"]).exists()
+            except (TokenError, KeyError):
+                revoked = False
+            if revoked:
+                record_token_reuse(user_id=token.get("user_id"), ip_address=client_ip(request))
+            raise
 
 
 class RegisterView(APIView):
@@ -43,6 +100,12 @@ class MeView(APIView):
 
     def get(self, request):
         return Response(UserSerializer(request.user).data)
+
+    def patch(self, request):
+        serializer = ProfileUpdateSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        user = update_profile(user=request.user, **serializer.validated_data)
+        return Response(UserSerializer(user).data)
 
 
 class LogoutView(APIView):
@@ -98,3 +161,74 @@ class PasswordResetConfirmView(APIView):
             new_password=serializer.validated_data["new_password"],
         )
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class RevokeSessionsView(APIView):
+    """Signs out every other browser and device; this one gets fresh tokens."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        return Response(revoke_other_sessions(user=request.user))
+
+
+class EmailVerificationRequestView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        request_email_verification(user=request.user)
+        return Response({"detail": "We sent a new confirmation link to your email."})
+
+
+class EmailVerificationConfirmView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = EmailVerificationConfirmSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = confirm_email_verification(
+            user=serializer.validated_data["user"], token=serializer.validated_data["token"]
+        )
+        return Response(UserSerializer(user).data)
+
+
+class TwoFactorSetupView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        return Response(start_two_factor_setup(user=request.user))
+
+
+class TwoFactorEnableView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = OneTimeCodeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        enable_two_factor(user=request.user, code=serializer.validated_data["code"])
+        return Response(UserSerializer(request.user).data)
+
+
+class TwoFactorDisableView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = DisableTwoFactorSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        disable_two_factor(user=request.user, **serializer.validated_data)
+        return Response(UserSerializer(request.user).data)
+
+
+class PreferencesView(APIView):
+    """GET or PATCH favourite cuisines and notification choices."""
+
+    permission_classes = [IsAuthenticated]
+    http_method_names = ["get", "patch", "head", "options"]
+
+    def get(self, request):
+        return Response(preferences_for(request.user))
+
+    def patch(self, request):
+        serializer = PreferencesSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(update_preferences(user=request.user, **serializer.validated_data))

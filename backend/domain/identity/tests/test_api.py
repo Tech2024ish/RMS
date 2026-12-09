@@ -1,4 +1,5 @@
 import re
+from urllib.parse import parse_qs, urlparse
 
 from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
@@ -158,7 +159,11 @@ class IdentityAPITests(TestCase):
         self.assertEqual(known.status_code, unknown.status_code)
         self.assertEqual(known.json(), unknown.json())
         message = mail.outbox[0].body
-        uid, token = re.search(r"uid=(\S+) and token=(\S+)", message).groups()
+        # The email links to the frontend reset page, which posts uid and token back.
+        link = re.search(r"(http\S+/reset-password\?\S+)", message).group(1)
+        self.assertTrue(link.startswith("http://localhost:5173/reset-password?"))
+        query = parse_qs(urlparse(link).query)
+        uid, token = query["uid"][0], query["token"][0]
         response = self.client.post(
             reverse("password-reset-confirm"),
             {"uid": uid, "token": token, "new_password": "Reset-password-456"},

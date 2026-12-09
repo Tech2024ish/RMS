@@ -21,7 +21,7 @@ from django.db.models import (
 from django.db.models.functions import Coalesce, TruncDay, TruncMonth, TruncWeek
 
 from domain.orders.models import Order, OrderItem
-from domain.payments.models import Payment
+from domain.payments.models import Payment, Refund
 
 REPORT_MONEY: DecimalField = DecimalField(max_digits=28, decimal_places=2)
 ZERO_AMOUNT: Value = Value(Decimal("0.00"), output_field=REPORT_MONEY)
@@ -35,12 +35,30 @@ def orders_with_payment_balances(orders: QuerySet[Order]) -> QuerySet[Order]:
         .annotate(total=Sum("amount"))
         .values("total")[:1]
     )
+    refund_totals = (
+        Refund.objects.filter(order_id=OuterRef("pk"))
+        .order_by()
+        .values("order_id")
+        .annotate(total=Sum("amount"))
+        .values("total")[:1]
+    )
+    # paid_total is net of refunds: money the restaurant actually kept.
     return (
         orders.annotate(
-            paid_total=Coalesce(
+            gross_paid_total=Coalesce(
                 Subquery(payment_totals, output_field=REPORT_MONEY),
                 ZERO_AMOUNT,
                 output_field=REPORT_MONEY,
+            ),
+            refunded_total=Coalesce(
+                Subquery(refund_totals, output_field=REPORT_MONEY),
+                ZERO_AMOUNT,
+                output_field=REPORT_MONEY,
+            ),
+        )
+        .annotate(
+            paid_total=ExpressionWrapper(
+                F("gross_paid_total") - F("refunded_total"), output_field=REPORT_MONEY
             )
         )
         .annotate(
@@ -63,6 +81,7 @@ def financial_summary_query(orders: QuerySet[Order]) -> dict[str, int | Decimal]
     return orders_with_payment_balances(orders).aggregate(
         total_order_value=Coalesce(Sum("total"), ZERO_AMOUNT, output_field=REPORT_MONEY),
         total_amount_paid=Coalesce(Sum("paid_total"), ZERO_AMOUNT, output_field=REPORT_MONEY),
+        total_refunded=Coalesce(Sum("refunded_total"), ZERO_AMOUNT, output_field=REPORT_MONEY),
         total_outstanding=Coalesce(
             Sum("outstanding_total"), ZERO_AMOUNT, output_field=REPORT_MONEY
         ),

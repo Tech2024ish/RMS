@@ -2,6 +2,7 @@
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
 from django.db import models
 
 from domain.restaurants.models import Restaurant
@@ -20,6 +21,14 @@ class InventoryItem(models.Model):
     )
     name = models.CharField(max_length=150)
     unit = models.CharField(max_length=8, choices=Unit.choices)
+    # Stock at or below this level counts as low; empty means no threshold is set.
+    reorder_level = models.DecimalField(
+        max_digits=14,
+        decimal_places=3,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0)],
+    )
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -89,7 +89,9 @@ class RestaurantDeletionTests(TestCase):
 
     def test_each_kind_of_protected_history_blocks_deletion_on_its_own(self):
         def reservation(restaurant):
-            table = RestaurantTable.objects.create(restaurant=restaurant, table_number=1, capacity=2)
+            table = RestaurantTable.objects.create(
+                restaurant=restaurant, table_number=1, capacity=2
+            )
             Reservation.objects.create(
                 restaurant=restaurant,
                 table=table,

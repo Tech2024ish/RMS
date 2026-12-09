@@ -30,6 +30,7 @@ urlpatterns = [
     path("api/v1/restaurants/", include("domain.analytics.restaurant_urls")),
     path("api/v1/restaurants/", include("domain.inventory.restaurant_urls")),
     path("api/v1/restaurants/", include("domain.audit.restaurant_urls")),
+    path("api/v1/restaurants/", include("domain.activity.restaurant_urls")),
     path("api/v1/menu/", include("domain.menu.urls")),
     path("api/v1/tables/", include("domain.tables.urls")),
     path("api/v1/reservations/", include("domain.reservations.urls")),
@@ -38,4 +39,6 @@ urlpatterns = [
     path("api/v1/reports/", include("domain.analytics.urls")),
     path("api/v1/public/", include("domain.customers.public_urls")),
     path("api/v1/me/", include("domain.customers.me_urls")),
+    path("api/v1/platform/", include("domain.platform.urls")),
+    path("api/v1/admin/", include("domain.administration.urls")),
 ]

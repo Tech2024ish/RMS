@@ -6,6 +6,8 @@ from django.db import models
 
 from domain.restaurants.models import Restaurant
 
+from .constants import GLOBAL_ACTIONS
+
 
 class AuditEventQuerySet(models.QuerySet):
     def update(self, **kwargs):
@@ -38,35 +40,65 @@ class AuditEventQuerySet(models.QuerySet):
         raise ValidationError("Audit events cannot be deleted.")
 
 
-class AuditEvent(models.Model):
-    class Action(models.TextChoices):
-        LOGIN = "login", "Login"
-        LOGOUT = "logout", "Logout"
-        PASSWORD_RESET = "password_reset", "Password reset"
-        PASSWORD_CHANGED = "password_changed", "Password changed"
-        MEMBERSHIP_CREATED = "membership_created", "Membership created"
-        MEMBERSHIP_ROLE_CHANGED = "membership_role_changed", "Membership role changed"
-        MEMBERSHIP_REMOVED = "membership_removed", "Membership removed"
-        RESERVATION_CREATED = "reservation_created", "Reservation created"
-        RESERVATION_UPDATED = "reservation_updated", "Reservation updated"
-        RESERVATION_CANCELLED = "reservation_cancelled", "Reservation cancelled"
-        ORDER_CREATED = "order_created", "Order created"
-        ORDER_STATUS_CHANGED = "order_status_changed", "Order status changed"
-        ORDER_CANCELLED = "order_cancelled", "Order cancelled"
-        PAYMENT_RECORDED = "payment_recorded", "Payment recorded"
-        INVENTORY_ITEM_CREATED = "inventory_item_created", "Inventory item created"
-        INVENTORY_ITEM_UPDATED = "inventory_item_updated", "Inventory item updated"
-        INVENTORY_ITEM_ARCHIVED = "inventory_item_archived", "Inventory item archived"
-        INVENTORY_MOVEMENT_RECORDED = "inventory_movement_recorded", "Inventory movement recorded"
+class AuditAction(models.TextChoices):
+    LOGIN = "login", "Login"
+    LOGOUT = "logout", "Logout"
+    PASSWORD_RESET = "password_reset", "Password reset"
+    PASSWORD_CHANGED = "password_changed", "Password changed"
+    PROFILE_UPDATED = "profile_updated", "Profile updated"
+    EMAIL_VERIFIED = "email_verified", "Email verified"
+    SESSIONS_REVOKED = "sessions_revoked", "Other sessions signed out"
+    TWO_FACTOR_ENABLED = "two_factor_enabled", "Two-step verification enabled"
+    TWO_FACTOR_DISABLED = "two_factor_disabled", "Two-step verification disabled"
+    MEMBERSHIP_CREATED = "membership_created", "Membership created"
+    MEMBERSHIP_ROLE_CHANGED = "membership_role_changed", "Membership role changed"
+    MEMBERSHIP_REMOVED = "membership_removed", "Membership removed"
+    RESERVATION_CREATED = "reservation_created", "Reservation created"
+    RESERVATION_UPDATED = "reservation_updated", "Reservation updated"
+    RESERVATION_CANCELLED = "reservation_cancelled", "Reservation cancelled"
+    ORDER_CREATED = "order_created", "Order created"
+    ORDER_STATUS_CHANGED = "order_status_changed", "Order status changed"
+    ORDER_CANCELLED = "order_cancelled", "Order cancelled"
+    PAYMENT_RECORDED = "payment_recorded", "Payment recorded"
+    INVENTORY_ITEM_CREATED = "inventory_item_created", "Inventory item created"
+    INVENTORY_ITEM_UPDATED = "inventory_item_updated", "Inventory item updated"
+    INVENTORY_ITEM_ARCHIVED = "inventory_item_archived", "Inventory item archived"
+    INVENTORY_MOVEMENT_RECORDED = "inventory_movement_recorded", "Inventory movement recorded"
+    RESTAURANT_UPDATED = "restaurant_updated", "Restaurant updated"
+    OPENING_HOURS_UPDATED = "opening_hours_updated", "Opening hours updated"
+    RESTAURANT_REVIEW_CHANGED = "restaurant_review_changed", "Restaurant review status changed"
+    REVIEW_POSTED = "review_posted", "Review posted"
+    REVIEW_REMOVED = "review_removed", "Review removed"
+    REFUND_RECORDED = "refund_recorded", "Refund recorded"
+    REPORT_EXPORTED = "report_exported", "Report exported"
+    USER_ACTIVATED = "user_activated", "User activated"
+    USER_DEACTIVATED = "user_deactivated", "User deactivated"
+    ADMIN_GRANTED = "admin_granted", "Platform admin access granted"
+    ADMIN_REVOKED = "admin_revoked", "Platform admin access revoked"
+    PLATFORM_SETTINGS_UPDATED = "platform_settings_updated", "Platform settings updated"
+    SECURITY_EVENT_RESOLVED = "security_event_resolved", "Security event resolved"
+    SECURITY_EVENT_REOPENED = "security_event_reopened", "Security event reopened"
 
-    class ResourceType(models.TextChoices):
-        USER = "user", "User"
-        MEMBERSHIP = "restaurant_membership", "Restaurant membership"
-        RESERVATION = "reservation", "Reservation"
-        ORDER = "order", "Order"
-        PAYMENT = "payment", "Payment"
-        INVENTORY_ITEM = "inventory_item", "Inventory item"
-        INVENTORY_MOVEMENT = "inventory_movement", "Inventory movement"
+
+class AuditResourceType(models.TextChoices):
+    USER = "user", "User"
+    MEMBERSHIP = "restaurant_membership", "Restaurant membership"
+    RESERVATION = "reservation", "Reservation"
+    ORDER = "order", "Order"
+    PAYMENT = "payment", "Payment"
+    INVENTORY_ITEM = "inventory_item", "Inventory item"
+    INVENTORY_MOVEMENT = "inventory_movement", "Inventory movement"
+    RESTAURANT = "restaurant", "Restaurant"
+    REVIEW = "review", "Review"
+    REFUND = "refund", "Refund"
+    REPORT = "report", "Report"
+    PLATFORM_SETTINGS = "platform_settings", "Platform settings"
+    SECURITY_EVENT = "security_event", "Security event"
+
+
+class AuditEvent(models.Model):
+    Action = AuditAction
+    ResourceType = AuditResourceType
 
     restaurant = models.ForeignKey(
         Restaurant,
@@ -92,58 +124,19 @@ class AuditEvent(models.Model):
         ordering = ["-created_at", "-id"]
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(
-                    action__in=[
-                        "login",
-                        "logout",
-                        "password_reset",
-                        "password_changed",
-                        "membership_created",
-                        "membership_role_changed",
-                        "membership_removed",
-                        "reservation_created",
-                        "reservation_updated",
-                        "reservation_cancelled",
-                        "order_created",
-                        "order_status_changed",
-                        "order_cancelled",
-                        "payment_recorded",
-                        "inventory_item_created",
-                        "inventory_item_updated",
-                        "inventory_item_archived",
-                        "inventory_movement_recorded",
-                    ]
-                ),
+                condition=models.Q(action__in=sorted(AuditAction.values)),
                 name="audit_action_valid",
             ),
             models.CheckConstraint(
-                condition=models.Q(
-                    resource_type__in=[
-                        "user",
-                        "restaurant_membership",
-                        "reservation",
-                        "order",
-                        "payment",
-                        "inventory_item",
-                        "inventory_movement",
-                    ]
-                ),
+                condition=models.Q(resource_type__in=sorted(AuditResourceType.values)),
                 name="audit_resource_type_valid",
             ),
             models.CheckConstraint(
                 condition=(
-                    models.Q(action__in=["login", "logout", "password_reset", "password_changed"])
-                    & models.Q(restaurant__isnull=True)
+                    models.Q(action__in=sorted(GLOBAL_ACTIONS)) & models.Q(restaurant__isnull=True)
                 )
                 | (
-                    ~models.Q(
-                        action__in=[
-                            "login",
-                            "logout",
-                            "password_reset",
-                            "password_changed",
-                        ]
-                    )
+                    ~models.Q(action__in=sorted(GLOBAL_ACTIONS))
                     & models.Q(restaurant__isnull=False)
                 ),
                 name="audit_global_restaurant_scope_valid",
