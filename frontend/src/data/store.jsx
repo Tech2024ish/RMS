@@ -1,13 +1,18 @@
 /*
- * Demo data store
+ * Data store
  * ---------------------------------------------------------------------------
- * The frontend is built ahead of the API. All reads go through
- * `useData()` + the pure functions in selectors.js, and all writes go through
- * the actions below. Each action is named after, and validates like, the
- * Django endpoint it will call (see docs/BACKEND_CAPABILITY_MATRIX.md). When the
- * backend is connected, only this file and selectors.js need to change.
+ * All reads go through `useData()` + the pure functions in selectors.js, and
+ * all writes go through the actions below.
+ *
+ * The business workspace (/app) is connected to the Django API: signing in as
+ * a restaurant team member uses JWT auth, `db` is the API cache from remote.js
+ * and the business actions call the API. The customer (/eat) and platform
+ * admin (/admin) previews have no backend endpoints yet; they still run on the
+ * local demo database below and are labelled as demo data in the interface.
  */
-import { createContext, useCallback, useContext, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { ApiError, clearTokens, hasStoredSession, onSessionExpired, refreshAccessToken, request, api } from './api'
+import { createRemoteActions, createRemoteDb } from './remote'
 import { toNumber } from '../utils/format'
 import { createSeed, DB_VERSION } from './seed'
 import { availability, balanceOf, categoryRestaurant, ORDER_TRANSITIONS, paymentSummary, roleIn } from './selectors'
@@ -17,9 +22,10 @@ const DB_KEY = 'ros.demo-db'
 const SESSION_KEY = 'ros.session'
 
 export class ValidationError extends Error {
-  constructor(fields) {
-    super(Object.values(fields)[0])
+  constructor(fields, status) {
+    super(fields.detail ?? Object.values(fields)[0])
     this.fields = fields
+    this.status = status
   }
 }
 
@@ -57,14 +63,81 @@ const DataContext = createContext(null)
 let database = null
 const getDb = () => (database ??= loadDb())
 
+// The API cache is never persisted: it is re-read from the server on load.
+let remote = createRemoteDb()
+
+/** Demo sessions are only for the customer and admin previews; the business app always uses the API. */
+function readDemoSession() {
+  const saved = read(SESSION_KEY)
+  return saved && saved.experience !== 'business' ? saved : null
+}
+
 export function DataProvider({ children }) {
   const [version, setVersion] = useState(0)
-  const [session, setSession] = useState(() => read(SESSION_KEY))
+  const [session, setSession] = useState(readDemoSession)
+  const [apiUser, setApiUser] = useState(null)
+  const [booting, setBooting] = useState(hasStoredSession)
+  const [sessionNotice, setSessionNotice] = useState('')
+  const apiUserRef = useRef(null)
 
   const commit = useCallback(() => {
     write(DB_KEY, getDb())
     setVersion((v) => v + 1)
   }, [])
+
+  const refresh = useCallback(() => setVersion((v) => v + 1), [])
+
+  /** Signs the API user in (user object) or out (null) of the business workspace. */
+  const setApiSession = useCallback((user, experience = 'business') => {
+    apiUserRef.current = user ? { ...user, kind: 'business', is_active: true } : null
+    if (!user) {
+      remote = createRemoteDb()
+      setApiUser(null)
+      setSession((s) => (s?.mode === 'api' ? null : s))
+      return
+    }
+    remote.users = [apiUserRef.current, ...remote.users.filter((u) => u.id !== user.id)]
+    write(SESSION_KEY, null)
+    setApiUser(apiUserRef.current)
+    setSession({ userId: user.id, experience, mode: 'api' })
+    setSessionNotice('')
+  }, [])
+
+  const remoteActions = useMemo(
+    () => createRemoteActions(() => remote, () => apiUserRef.current, refresh, setApiSession),
+    [refresh, setApiSession],
+  )
+
+  // Restore a session after a reload from the stored refresh token.
+  useEffect(() => {
+    if (!hasStoredSession()) return undefined
+    let cancelled = false
+    ;(async () => {
+      try {
+        await refreshAccessToken()
+        const user = await api.get('/auth/me/')
+        if (cancelled) return
+        setApiSession(user)
+        await remoteActions.loadWorkspaces()
+      } catch {
+        /* expired or revoked: the sign-in page is shown */
+      } finally {
+        if (!cancelled) setBooting(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [remoteActions, setApiSession])
+
+  useEffect(
+    () =>
+      onSessionExpired(() => {
+        setApiSession(null)
+        setSessionNotice('Your session expired. Please sign in again.')
+      }),
+    [setApiSession],
+  )
 
   const actions = useMemo(() => {
     const db = getDb
@@ -173,7 +246,7 @@ export function DataProvider({ children }) {
       return result
     }
 
-    return {
+    const demo = {
       // identity — /auth/*
       login: (email, password, experience) => {
         const user = db().users.find((u) => u.email === String(email).trim().toLowerCase())
@@ -476,16 +549,60 @@ export function DataProvider({ children }) {
         commit()
       },
     }
-  }, [commit, session])
+
+    // API actions reject with ValidationError so screens show server messages like local ones.
+    const viaApi = (fn) => async (...args) => {
+      try {
+        return await fn(...args)
+      } catch (err) {
+        if (err instanceof ApiError) throw new ValidationError(err.fields, err.status)
+        throw err
+      } finally {
+        refresh()
+      }
+    }
+    const remoteWrapped = Object.fromEntries(Object.entries(remoteActions).map(([k, fn]) => [k, viaApi(fn)]))
+    const isApi = session?.mode === 'api'
+
+    return {
+      ...demo,
+      ...remoteWrapped,
+      // Restaurant teams sign in against the API; customer/admin previews stay on demo accounts.
+      login: (email, password, experience, remember) =>
+        experience === 'business'
+          ? remoteWrapped.login(email, password, experience, remember).then(async (user) => {
+              await remoteActions.loadWorkspaces()
+              return user
+            })
+          : demo.login(email, password, experience),
+      register: (fields) => (fields.kind === 'business' ? remoteWrapped.register(fields) : demo.register(fields)),
+      updateProfile: isApi ? remoteWrapped.updateProfile : demo.updateProfile,
+      changePassword: isApi ? remoteWrapped.changePassword : demo.changePassword,
+      logout: () => {
+        if (!isApi) return demo.logout()
+        let refreshToken = null
+        try {
+          refreshToken = sessionStorage.getItem('rms.refresh') ?? localStorage.getItem('rms.refresh')
+        } catch {
+          /* ignore */
+        }
+        // Blacklist the refresh token server-side; sign out locally whatever the result.
+        if (refreshToken) request('POST', '/auth/logout/', { body: { refresh: refreshToken } }).catch(() => {})
+        clearTokens()
+        setApiSession(null)
+      },
+    }
+  }, [commit, session, refresh, remoteActions, setApiSession])
 
   const value = useMemo(
     () => {
-      const db = getDb()
-      const user = session ? db.users.find((u) => u.id === session.userId) ?? null : null
-      return { db, version, session, user, actions }
+      const live = session?.mode === 'api'
+      const db = live ? remote : getDb()
+      const user = live ? apiUser : session ? db.users.find((u) => u.id === session.userId) ?? null : null
+      return { db, version, session, user, actions, live, booting, sessionNotice }
     },
     // `version` changes on every commit so consumers re-read the mutable db.
-    [version, session, actions],
+    [version, session, actions, apiUser, booting, sessionNotice],
   )
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>
@@ -504,16 +621,31 @@ export function useData() {
  */
 // eslint-disable-next-line react-refresh/only-export-components
 export function attempt(fn, { toast, setErrors, success } = {}) {
-  try {
-    const result = fn()
-    if (success && toast) toast.success(...[].concat(success))
-    return result ?? true
-  } catch (err) {
+  const fail = (err) => {
     if (err instanceof ValidationError) {
       setErrors?.(err.fields)
       if (!setErrors || err.fields.detail) toast?.error(err.message)
       return undefined
     }
     throw err
+  }
+  const done = (result) => {
+    if (success && toast) toast.success(...[].concat(success))
+    return result ?? true
+  }
+  try {
+    const result = fn()
+    // API actions are async: the promise resolves to the result, or undefined after showing the error.
+    if (result && typeof result.then === 'function') {
+      return result.then(done, (err) => {
+        if (err instanceof ValidationError) return fail(err)
+        console.error(err)
+        toast?.error('Something went wrong. Please try again.')
+        return undefined
+      })
+    }
+    return done(result)
+  } catch (err) {
+    return fail(err)
   }
 }

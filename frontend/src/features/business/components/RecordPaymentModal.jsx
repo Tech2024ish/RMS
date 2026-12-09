@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Alert, Button, Field, Input, Modal, Select, schema, useForm, useToast } from '../../../components/ui'
 import { attempt, useData } from '../../../data/store'
 import { PAYMENT_METHODS } from '../../../data/selectors'
@@ -10,19 +11,29 @@ import { formatMoney } from '../../../utils/format'
 export function RecordPaymentModal({ open, onClose, order, outstanding }) {
   const { actions } = useData()
   const toast = useToast()
+  // One idempotency key per payment attempt: a double click or a retry after a
+  // network error is recognised by the API and never records the payment twice.
+  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID())
+  const [saving, setSaving] = useState(false)
   const form = useForm(
     { amount: outstanding.toFixed(2), payment_method: 'card', reference: '' },
     schema({
       amount: (v) => (!(Number(v) > 0) ? 'Enter an amount greater than zero.' : Number(v) > outstanding + 0.001 ? `The most you can record is ${formatMoney(outstanding)}.` : ''),
     }),
   )
-  const submit = form.handleSubmit((values) => {
-    const ok = attempt(() => actions.recordPayment(order.id, values), {
+  const submit = form.handleSubmit(async (values) => {
+    if (saving) return
+    setSaving(true)
+    const ok = await attempt(() => actions.recordPayment(order.id, { ...values, idempotency_key: idempotencyKey }), {
       toast,
       setErrors: form.setErrors,
       success: ['Payment recorded', `${formatMoney(values.amount)} for order #${order.id}`],
     })
-    if (ok) onClose()
+    setSaving(false)
+    if (ok) {
+      setIdempotencyKey(crypto.randomUUID())
+      onClose()
+    }
   })
   return (
     <Modal
@@ -35,7 +46,7 @@ export function RecordPaymentModal({ open, onClose, order, outstanding }) {
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="payment-form" icon="check">
+          <Button type="submit" form="payment-form" icon="check" loading={saving} disabled={saving}>
             Record payment
           </Button>
         </>

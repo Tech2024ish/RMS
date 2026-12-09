@@ -29,9 +29,9 @@ export function NewOrderModal({ open, onClose, rid, onCreated }) {
 
   const setQty = (id, qty) => setLines((l) => ({ ...l, [id]: Math.max(0, qty) }))
 
-  const submit = () => {
+  const submit = async () => {
     if (!chosen.length) return setError('Add at least one dish.')
-    const order = attempt(
+    const order = await attempt(
       () => actions.createOrder(rid, { table_id: tableId || null, notes, items: chosen.map((i) => ({ menu_item_id: i.id, quantity: lines[i.id] })) }),
       { toast, success: ['Order created', 'It is pending until you confirm it.'] },
     )

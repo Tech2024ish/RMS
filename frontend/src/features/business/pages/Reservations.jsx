@@ -47,8 +47,8 @@ function ReservationForm({ open, onClose, rid, tables, date }) {
     }),
   )
   const fitting = tables.filter((t) => t.status !== 'inactive' && t.capacity >= Number(form.values.party_size || 1))
-  const submit = form.handleSubmit((values) => {
-    const ok = attempt(() => actions.createReservation(rid, { ...values, party_size: Number(values.party_size), table_id: Number(values.table_id) }), {
+  const submit = form.handleSubmit(async (values) => {
+    const ok = await attempt(() => actions.createReservation(rid, { ...values, party_size: Number(values.party_size), table_id: Number(values.table_id) }), {
       toast,
       setErrors: form.setErrors,
       success: ['Reservation created', `${values.guest_name}, ${formatDate(values.reservation_date)} at ${formatTime(values.start_time)}`],

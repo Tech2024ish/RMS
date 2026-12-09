@@ -91,18 +91,30 @@ export const useTheme = () => useContext(ThemeContext)
 const WorkspaceContext = createContext(null)
 
 export function WorkspaceProvider({ children }) {
-  const { db, user, version } = useData()
+  const { db, user, version, live, actions } = useData()
   const [storedId, setStoredId] = useStoredState('ros.workspace', null)
   const restaurants = useMemo(() => (user ? restaurantsForUser(db, user.id) : []), [db, user, version]) // eslint-disable-line react-hooks/exhaustive-deps
   const restaurant = restaurants.find((r) => r.id === storedId) ?? restaurants[0] ?? null
   const role = restaurant && user ? roleIn(db, user.id, restaurant.id) : null
+  const rid = restaurant?.id ?? null
+
+  // Live workspace: (re)load the selected restaurant's data from the API.
+  const { loadRestaurant } = actions
+  useEffect(() => {
+    if (live && rid) loadRestaurant(rid).catch(() => {})
+  }, [live, rid, loadRestaurant])
+  const loadState = live && rid ? db.status[rid] : null
+  const status = useMemo(() => (live ? { errors: {}, ...(loadState ?? { loading: true }) } : { loaded: true, errors: {} }), [live, loadState, version]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const value = useMemo(
     () => ({
       restaurants,
       restaurant,
-      rid: restaurant?.id ?? null,
+      rid,
       role,
+      /** API load state for the selected restaurant: { loading, loaded, errors }. */
+      status,
+      reload: () => (rid ? loadRestaurant(rid) : Promise.resolve()),
       /** Mirrors the backend role policy: owner > manager > staff. */
       can: (minimum) => {
         const rank = { staff: 1, manager: 2, owner: 3 }
@@ -112,7 +124,7 @@ export function WorkspaceProvider({ children }) {
       allowed: (permission) => allows(role, permission),
       switchTo: setStoredId,
     }),
-    [restaurants, restaurant, role, setStoredId],
+    [restaurants, restaurant, rid, role, setStoredId, status, loadRestaurant],
   )
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>
 }

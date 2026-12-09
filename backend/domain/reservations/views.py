@@ -69,6 +69,9 @@ class RestaurantReservationsView(APIView):
 
 
 class RestaurantReservationDetailView(RestaurantReservationsView):
+    # Only the detail handlers below accept reservation_id; inherited list handlers must not be routed.
+    http_method_names = ["get", "patch", "delete", "head", "options"]
+
     def get(self, request, restaurant_id, reservation_id):
         restaurant = self._restaurant(request, restaurant_id)
         reservation = reservation_for_restaurant(

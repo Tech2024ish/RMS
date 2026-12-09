@@ -141,7 +141,7 @@ export default function InventoryItemPage() {
                     variant="secondary"
                     size="sm"
                     disabled={!name || name === item.name}
-                    onClick={() => attempt(() => actions.saveInventoryItem(rid, { name }, item.id), { toast, success: 'Item renamed' }) && setName(null)}
+                    onClick={async () => (await attempt(() => actions.saveInventoryItem(rid, { name }, item.id), { toast, success: 'Item renamed' })) && setName(null)}
                   >
                     Save name
                   </Button>

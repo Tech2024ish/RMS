@@ -20,7 +20,7 @@ class MenuCategoryViewSet(viewsets.ModelViewSet):
         )
 
     def perform_create(self, serializer):
-        create_category(**serializer.validated_data)
+        serializer.instance = create_category(**serializer.validated_data)
 
 
 class MenuItemViewSet(viewsets.ModelViewSet):
@@ -38,4 +38,4 @@ class MenuItemViewSet(viewsets.ModelViewSet):
         )
 
     def perform_create(self, serializer):
-        create_menu_item(**serializer.validated_data)
+        serializer.instance = create_menu_item(**serializer.validated_data)
