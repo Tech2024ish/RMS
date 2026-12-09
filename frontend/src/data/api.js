@@ -16,18 +16,12 @@
 
 export const API_BASE_URL = (import.meta.env?.VITE_API_BASE_URL || globalThis.RMS_API_BASE_URL || '/api/v1').replace(/\/$/, '')
 
-/**
- * VITE_DATA_MODE=demo runs the business workspace on the in-browser demo
- * database too (no backend needed, e.g. for UI work and presentations). Any
- * other value, or none, uses the API.
- */
-export const BUSINESS_DEMO = import.meta.env?.VITE_DATA_MODE === 'demo'
-
 const REFRESH_KEY = 'rms.refresh'
 
 let accessToken = null
 let refreshPromise = null
 const expiredListeners = new Set()
+const maintenanceListeners = new Set()
 
 export class ApiError extends Error {
   /**
@@ -98,6 +92,12 @@ export function clearTokens() {
   storeRefresh(null)
 }
 
+/** Called with the message when the platform answers 503 for maintenance. */
+export function onMaintenance(listener) {
+  maintenanceListeners.add(listener)
+  return () => maintenanceListeners.delete(listener)
+}
+
 /** Called when a refresh fails: the UI signs the user out. */
 export function onSessionExpired(listener) {
   expiredListeners.add(listener)
@@ -138,11 +138,13 @@ function buildUrl(path, query) {
 
 async function send(method, path, { body, query, auth = true } = {}) {
   const headers = { Accept: 'application/json' }
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  // FormData (file uploads) sets its own multipart Content-Type with the boundary.
+  const isForm = typeof FormData !== 'undefined' && body instanceof FormData
+  if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json'
   if (auth && accessToken) headers.Authorization = `Bearer ${accessToken}`
   let res
   try {
-    res = await fetch(buildUrl(path, query), { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+    res = await fetch(buildUrl(path, query), { method, headers, body: body === undefined || isForm ? body : JSON.stringify(body) })
   } catch {
     throw new ApiError(0, normalizeErrors(0))
   }
@@ -155,8 +157,39 @@ async function send(method, path, { body, query, auth = true } = {}) {
       data = text
     }
   }
+  if (res.status === 503 && data?.maintenance) maintenanceListeners.forEach((fn) => fn(data.detail))
   if (!res.ok) throw new ApiError(res.status, normalizeErrors(res.status, data), data)
   return data
+}
+
+/** Downloads a file (e.g. a CSV export) with the signed-in user's token and saves it. */
+export async function downloadFile(path, query, fallbackName = 'export.csv') {
+  if (!accessToken && storedRefresh()) await refreshAccessToken()
+  const get = () => fetch(buildUrl(path, query), { headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {} })
+  let res = await get().catch(() => null)
+  if (res?.status === 401) {
+    await refreshAccessToken()
+    res = await get().catch(() => null)
+  }
+  if (!res) throw new ApiError(0, normalizeErrors(0))
+  if (!res.ok) {
+    const text = await res.text()
+    let data
+    try {
+      data = JSON.parse(text)
+    } catch {
+      data = text
+    }
+    throw new ApiError(res.status, normalizeErrors(res.status, data), data)
+  }
+  const name = /filename="?([^";]+)"?/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? fallbackName
+  const url = URL.createObjectURL(await res.blob())
+  const link = Object.assign(document.createElement('a'), { href: url, download: name })
+  document.body.append(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  return name
 }
 
 /** Authenticated request; on 401 refreshes the access token once and retries. */
@@ -188,6 +221,18 @@ export const api = {
   get: (path, query) => request('GET', path, { query }),
   post: (path, body) => request('POST', path, { body: body ?? {} }),
   patch: (path, body) => request('PATCH', path, { body }),
+  put: (path, body) => request('PUT', path, { body }),
+  /** POST a FormData body as multipart/form-data (file uploads). */
+  upload: (path, formData) => request('POST', path, { body: formData }),
   delete: (path) => request('DELETE', path),
   getAll,
 }
+
+/** API paths the backend returns for files it serves (e.g. uploaded cover photos) → full URLs. */
+export function mediaUrl(url) {
+  if (!url) return ''
+  return url.startsWith('/api/v1/') ? `${API_BASE_URL}${url.slice('/api/v1'.length)}` : url
+}
+
+/** True for an uploaded cover photo served by the API, as opposed to a pasted web link. */
+export const isUploadedCover = (url) => /\/public\/restaurants\/\d+\/cover\//.test(url ?? '')

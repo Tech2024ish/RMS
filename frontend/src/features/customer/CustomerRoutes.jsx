@@ -1,11 +1,10 @@
 import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { Logo } from '../../components/brand/Logo'
-import { Alert, Avatar, ButtonLink, DropdownMenu, Icon, LanguageSwitcher, ThemeToggle } from '../../components/ui'
+import { Avatar, ButtonLink, DropdownMenu, Icon, LanguageSwitcher, ThemeToggle } from '../../components/ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { useCart } from '../../context/AppContexts'
 import { useData } from '../../data/store'
-import { fullName } from '../../utils/format'
-import { BUSINESS_DEMO } from '../../data/api'
+import { fullName, useCurrency } from '../../utils/format'
 import './customer.css'
 import Home from './pages/Home'
 import Discover from './pages/Discover'
@@ -50,6 +49,7 @@ function CustomerLayout() {
   const navigate = useNavigate()
   const { t } = useI18n()
   const isCustomer = session?.experience === 'customer'
+  useCurrency() // pages about one restaurant switch to its currency
   return (
     <div className="customer">
       <header className="customer-header">
@@ -112,15 +112,6 @@ function CustomerLayout() {
         </div>
       </header>
       <main id="main" className="container customer-main">
-        {/* The guest app has no backend endpoints yet: it is a preview on demo data. */}
-        {!BUSINESS_DEMO && (
-          <div style={{ marginBottom: 20 }}>
-            <Alert tone="info" title="Preview with demo data">
-              Restaurant listings, online ordering and booking for guests are not connected to the server yet. Restaurant teams sign in from the team
-              sign-in.
-            </Alert>
-          </div>
-        )}
         <Outlet />
       </main>
       <nav className="tabbar" aria-label="Main">

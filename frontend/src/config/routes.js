@@ -16,16 +16,3 @@ export const AUTH_PATHS = [
   '/business/onboarding',
   '/admin/sign-in',
 ]
-
-/** Demo restaurant-team accounts, one per role, all members of Olea Kitchen & Bar. */
-export const TEAM_DEMO_ACCOUNTS = {
-  owner: { email: 'owner@restaurantos.demo', password: 'demo1234' },
-  manager: { email: 'daniel.mensah@olea.demo', password: 'demo1234' },
-  staff: { email: 'lucia.garcia@olea.demo', password: 'demo1234' },
-}
-
-export const DEMO_ACCOUNTS = {
-  business: { email: 'owner@restaurantos.demo', password: 'demo1234' },
-  customer: { email: 'customer@restaurantos.demo', password: 'demo1234' },
-  admin: { email: 'admin@restaurantos.demo', password: 'demo1234' },
-}

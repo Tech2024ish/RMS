@@ -34,6 +34,7 @@ export default function InventoryItemPage() {
   const [archiving, setArchiving] = useState(false)
   const [type, setType] = useState('all')
   const [name, setName] = useState(null)
+  const [level, setLevel] = useState(null)
   const now = useNow()
 
   const raw = db.inventory.find((i) => i.id === Number(itemId) && i.restaurant_id === rid)
@@ -122,6 +123,7 @@ export default function InventoryItemPage() {
               items={[
                 ['Status', <StatusBadge key="s" status={item.status} />],
                 ['Unit', item.unit],
+                ['Reorder level', item.reorder_level !== null && item.reorder_level !== undefined ? `${formatNumber(item.reorder_level, 3)} ${item.unit}` : 'Not set'],
                 ['Movements', movements.length],
                 ['Created', formatDate(item.created_at)],
               ]}
@@ -135,6 +137,19 @@ export default function InventoryItemPage() {
                 </Field>
                 <Field label="Unit" hint={movements.length ? 'Locked: stock has already been recorded in this unit.' : undefined}>
                   <Select value={item.unit} disabled={movements.length > 0} options={INVENTORY_UNITS} onChange={(e) => attempt(() => actions.saveInventoryItem(rid, { unit: e.target.value, name: item.name }, item.id), { toast, success: 'Unit updated' })} />
+                </Field>
+                <Field label="Reorder level" hint="Low-stock alerts are sent to leaders who opted in. Leave empty to turn off.">
+                  <div className="row" style={{ '--gap': '8px' }}>
+                    <Input type="number" inputMode="decimal" min="0" step="0.001" value={level ?? item.reorder_level ?? ''} onChange={(e) => setLevel(e.target.value)} style={{ flex: 1 }} />
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={level === null}
+                      onClick={async () => (await attempt(() => actions.saveInventoryItem(rid, { name: item.name, reorder_level: level }, item.id), { toast, success: 'Reorder level saved' })) && setLevel(null)}
+                    >
+                      Save
+                    </Button>
+                  </div>
                 </Field>
                 <div className="row row--between">
                   <Button

@@ -34,6 +34,8 @@ class MenuItem(models.Model):
     description = models.TextField(blank=True)
     price = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)])
     is_available = models.BooleanField(default=True)
+    # Set while the dish has an uploaded photo (MenuItemPhoto).
+    photo_updated_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -48,3 +50,23 @@ class MenuItem(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class MenuItemPhoto(models.Model):
+    """A dish photo, kept in the database so no file storage is needed.
+
+    Stored re-encoded as JPEG (see common/images.py); served at
+    /api/v1/public/menu-items/<id>/photo/.
+    """
+
+    item = models.OneToOneField(
+        MenuItem, on_delete=models.CASCADE, primary_key=True, related_name="photo"
+    )
+    data = models.BinaryField()
+    content_type = models.CharField(max_length=32)
+    width = models.PositiveIntegerField()
+    height = models.PositiveIntegerField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Photo of item {self.item_id} ({self.width}x{self.height})"

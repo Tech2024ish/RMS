@@ -29,9 +29,7 @@ class ReservationDetailMethodTests(TestCase):
         self.client.defaults["HTTP_AUTHORIZATION"] = (
             f"Bearer {RefreshToken.for_user(self.owner).access_token}"
         )
-        self.url = (
-            f"/api/v1/restaurants/{self.restaurant.id}/reservations/{self.reservation.id}/"
-        )
+        self.url = f"/api/v1/restaurants/{self.restaurant.id}/reservations/{self.reservation.id}/"
 
     def test_unsupported_methods_return_405(self):
         for method in ("post", "put"):

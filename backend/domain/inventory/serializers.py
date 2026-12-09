@@ -18,6 +18,7 @@ class InventoryItemSerializer(serializers.ModelSerializer):
             "restaurant_id",
             "name",
             "unit",
+            "reorder_level",
             "is_active",
             "balance",
             "created_at",

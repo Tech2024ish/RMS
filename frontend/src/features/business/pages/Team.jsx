@@ -76,7 +76,7 @@ function InviteModal({ open, onClose, rid }) {
             ))}
           </div>
         </div>
-        <Alert tone="info">Try a demo account: yusuf.demir@olea.demo is already a member at Olea. Use priya@saffronsmoke.demo to add someone new.</Alert>
+        <Alert tone="info">They need an RMS account first. Ask them to create one under Create an account → Join my restaurant’s team, then add them here with that email.</Alert>
       </form>
     </Modal>
   )

@@ -89,6 +89,23 @@ restaurant-scoped API. `action` accepts the controlled action identifiers docume
 `reservation`, `order`, `payment`, `inventory_item`, or `inventory_movement` for these scoped
 events.
 
+## Customer booking and ordering
+
+Public, unauthenticated:
+
+- `GET /api/v1/public/restaurants/` lists active restaurants (`id`, `name`, `description`, `address`, `phone`; optional `search`; paginated). No owner or team data is exposed.
+- `GET /api/v1/public/restaurants/{restaurant_id}/availability/?date=YYYY-MM-DD&party_size=N` returns 30-minute start slots from 11:00 to 21:00 with `available` true when at least one active table seats the party for the 2-hour booking without overlapping a pending or confirmed reservation. Past slots are unavailable. Table identities are not exposed.
+- `GET /api/v1/restaurants/{restaurant_id}/menu/` (existing) returns the public menu.
+
+Any authenticated account acts as a customer under `/api/v1/me/`, scoped to its own records:
+
+- `GET, POST /me/reservations/`: create with `restaurant_id`, `reservation_date`, `start_time`, `party_size` (1–50), and optional `notes`. The server books the smallest suitable free table for two hours through the same locked, overlap-checked reservation service as staff, and returns HTTP 409 `no_table_available` when nothing fits. Bookings start as `pending`.
+- `GET, DELETE /me/reservations/{id}/`: `DELETE` cancels a pending or confirmed booking.
+- `GET, POST /me/orders/`: create with `restaurant_id`, a non-empty `items` array, optional `notes`, and an optional `reservation_id` that must be one of the customer's own bookings at that restaurant. Prices and totals come from the menu. Orders start as `pending` in the restaurant's queue.
+- `GET /me/orders/{id}/`.
+
+Other customers' records return 404, and customers have no access to restaurant management endpoints. Staff reservation and order responses include `customer` (`email`, `name`, or `null` for walk-ins) so the team can contact the guest.
+
 ## CSV exports
 
 Every export is a `GET` requiring JWT authentication and OWNER or MANAGER access to the URL's restaurant; unknown and unauthorized restaurant IDs return 404. Exports return UTF-8 `text/csv; charset=utf-8` with `Content-Disposition: attachment` and a deterministic filename containing the restaurant ID, report name, and date range. CSV uses stable headers, RFC-compatible quoting, and CRLF record separators. Dates use the same inclusive configured-timezone semantics and validation as the corresponding JSON endpoint. Financial values are fixed-point decimal strings; no values are converted through float.

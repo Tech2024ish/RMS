@@ -5,11 +5,20 @@ from domain.restaurants.models import RestaurantTable
 from .models import Reservation
 
 
+def _customer_identity(obj):
+    customer = obj.customer
+    if customer is None:
+        return None
+    name = f"{customer.first_name} {customer.last_name}".strip()
+    return {"email": customer.email, "name": name}
+
+
 class ReservationSerializer(serializers.ModelSerializer):
     restaurant_id = serializers.IntegerField(read_only=True)
     table_id = serializers.IntegerField(read_only=True)
     table_number = serializers.IntegerField(source="table.table_number", read_only=True)
     customer_id = serializers.IntegerField(read_only=True)
+    customer = serializers.SerializerMethodField()
 
     class Meta:
         model = Reservation
@@ -19,6 +28,7 @@ class ReservationSerializer(serializers.ModelSerializer):
             "table_id",
             "table_number",
             "customer_id",
+            "customer",
             "reservation_date",
             "start_time",
             "end_time",
@@ -29,6 +39,10 @@ class ReservationSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = fields
+
+    def get_customer(self, obj):
+        """Who booked: lets the restaurant team contact the guest."""
+        return _customer_identity(obj)
 
 
 class ReservationMutationSerializer(serializers.Serializer):

@@ -1,8 +1,6 @@
 /*
  * Admin → Messages: the inbox for the landing page's "Contact us" form
- * (questions, suggestions and website issues). Runs on the demo database like
- * the rest of the admin preview; a backend would serve it from a proposed
- * /admin/messages/ endpoint.
+ * (questions, suggestions and website issues), served by /api/v1/admin/messages/.
  */
 import { useState } from 'react'
 import {

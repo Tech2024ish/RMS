@@ -1,12 +1,17 @@
+from django.http import Http404, HttpResponse
+from django.views.decorators.http import require_GET
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from domain.menu.serializers import PublicMenuSerializer
 
-from .models import Restaurant
+from .covers import remove_cover, set_cover
+from .models import Restaurant, RestaurantCover
 from .permissions import HasRestaurantAccess
 from .selectors import (
     active_restaurant_with_menu,
@@ -22,6 +27,8 @@ from .selectors import (
 )
 from .serializers import (
     AddRestaurantMemberSerializer,
+    OpeningHoursSerializer,
+    OpeningHoursWeekSerializer,
     RestaurantMembershipSerializer,
     RestaurantSerializer,
     RestaurantTableSerializer,
@@ -36,6 +43,8 @@ from .services import (
     delete_restaurant,
     delete_table,
     remove_member,
+    set_opening_hours,
+    update_restaurant,
     update_table,
 )
 
@@ -49,10 +58,47 @@ class RestaurantViewSet(viewsets.ModelViewSet):
         return restaurants_for_owner(owner=self.request.user)
 
     def perform_create(self, serializer):
-        serializer.instance = create_restaurant(owner=self.request.user, **serializer.validated_data)
+        serializer.instance = create_restaurant(
+            owner=self.request.user, **serializer.validated_data
+        )
+
+    def perform_update(self, serializer):
+        serializer.instance = update_restaurant(
+            restaurant=serializer.instance, actor=self.request.user, **serializer.validated_data
+        )
 
     def perform_destroy(self, instance):
         delete_restaurant(restaurant=instance)
+
+    @action(
+        detail=True,
+        methods=["post", "delete"],
+        url_path="cover",
+        parser_classes=[MultiPartParser, FormParser],
+    )
+    def cover(self, request, pk=None):
+        """POST a photo as multipart ``image`` to upload the cover (owner); DELETE removes it."""
+        restaurant = self.get_object()
+        if request.method == "DELETE":
+            remove_cover(restaurant=restaurant, actor=request.user)
+        else:
+            upload = request.FILES.get("image")
+            if upload is None:
+                raise ValidationError({"image": "Choose a photo to upload."})
+            set_cover(restaurant=restaurant, upload=upload, actor=request.user)
+        return Response(RestaurantSerializer(restaurant).data)
+
+    @action(detail=True, methods=["get", "put"], url_path="opening-hours")
+    def opening_hours(self, request, pk=None):
+        """GET the weekly schedule, or PUT ``{"days": [...]}`` to replace it (owner)."""
+        restaurant = self.get_object()
+        if request.method == "PUT":
+            week = OpeningHoursWeekSerializer(data=request.data)
+            week.is_valid(raise_exception=True)
+            set_opening_hours(
+                restaurant=restaurant, actor=request.user, days=week.validated_data["days"]
+            )
+        return Response(OpeningHoursSerializer(restaurant.opening_hours.all(), many=True).data)
 
     @action(detail=False, methods=["get"], url_path="workspaces")
     def workspaces(self, request):
@@ -223,3 +269,16 @@ class RestaurantTableDetailView(RestaurantTablesView):
 
             raise NotFound()
         return table
+
+
+@require_GET
+def restaurant_cover_image(request, restaurant_id):
+    """The uploaded cover photo. Public, like the listing it illustrates; the URL carries a
+    version, so browsers may cache it for good."""
+    cover = RestaurantCover.objects.filter(restaurant_id=restaurant_id).first()
+    if cover is None:
+        raise Http404()
+    response = HttpResponse(bytes(cover.data), content_type=cover.content_type)
+    response["Cache-Control"] = "public, max-age=31536000, immutable"
+    response["Content-Disposition"] = "inline"
+    return response

@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Alert, Button, Card, ConfirmDialog, Field, Input, PageHeader, ThemePicker, LanguagePicker, Select, Switch, useToast } from '../../../components/ui'
-import { useData } from '../../../data/store'
+import { Alert, Button, Card, ConfirmDialog, DetailList, Field, Input, PageHeader, PageLoader, ThemePicker, LanguagePicker, Select, Switch, useToast } from '../../../components/ui'
+import { attempt, useData } from '../../../data/store'
+import { formatDateTime } from '../../../utils/format'
 
 function Row({ title, body, children }) {
   return (
@@ -14,47 +15,72 @@ function Row({ title, body, children }) {
   )
 }
 
+/** Fields of /admin/settings/ that differ between the draft and what is stored. */
+const changed = (draft, saved) => Object.fromEntries(Object.entries(draft).filter(([k, v]) => String(v) !== String(saved[k])))
+
+/** Platform-wide rules, stored by the API (GET/PATCH /admin/settings/) and audited. */
 export function PlatformSettings() {
+  const { db, actions } = useData()
   const toast = useToast()
-  const [s, setS] = useState({ registrations: true, review: true, maintenance: false, session: '15', exports: '50' })
+  const saved = db.settings
+  const [draft, setDraft] = useState(null)
   const [confirmMaintenance, setConfirmMaintenance] = useState(false)
-  const set = (k, v) => setS((x) => ({ ...x, [k]: v }))
+  const [saving, setSaving] = useState(false)
+  if (!saved) return <PageLoader label="Loading platform settings" />
+  const s = { ...saved, ...draft }
+  const set = (k, v) => setDraft((x) => ({ ...x, [k]: v }))
+  const pending = draft ? changed(draft, saved) : {}
+
+  const save = async (changes, success = ['Platform settings saved', 'Changes are recorded in the audit log.']) => {
+    setSaving(true)
+    const ok = await attempt(() => actions.savePlatformSettings(changes), { toast, success })
+    setSaving(false)
+    if (ok) setDraft((x) => (x ? Object.fromEntries(Object.entries(x).filter(([k]) => !(k in changes))) : x))
+    return ok
+  }
+
   return (
     <>
-      <PageHeader title="Platform settings" description="Rules that apply to every restaurant and user." actions={<Button onClick={() => toast.success('Platform settings saved', 'Changes are recorded in the audit log.')}>Save changes</Button>} />
+      <PageHeader
+        title="Platform settings"
+        description={`Rules that apply to every restaurant and user. Last changed ${formatDateTime(saved.updated_at)}.`}
+        actions={
+          <Button onClick={() => save({ ...pending, export_alert_threshold: Number(s.export_alert_threshold) })} loading={saving} disabled={!Object.keys(pending).length}>
+            Save changes
+          </Button>
+        }
+      />
       <div className="dash-grid">
         <div className="stack">
           <Card title="Registration">
-            <Row title="Allow new business registrations" body="When off, the Get started flow shows a waitlist instead.">
-              <Switch checked={s.registrations} onChange={(v) => set('registrations', v)} label="Allow new business registrations" />
+            <Row title="Allow new business registrations" body="When off, people without a restaurant cannot open one. Existing owners can still add branches.">
+              <Switch checked={s.allow_business_registrations} onChange={(v) => set('allow_business_registrations', v)} label="Allow new business registrations" />
             </Row>
             <Row title="Require review before listing" body="New restaurants stay hidden from guests until an administrator approves them.">
-              <Switch checked={s.review} onChange={(v) => set('review', v)} label="Require review before listing" />
+              <Switch checked={s.require_restaurant_review} onChange={(v) => set('require_restaurant_review', v)} label="Require review before listing" />
             </Row>
           </Card>
           <Card title="Security">
-            <Row title="Access token lifetime" body="How long a sign-in token lasts before it is silently refreshed.">
-              <Select value={s.session} onChange={(e) => set('session', e.target.value)} style={{ width: 140 }}>
-                <option value="5">5 minutes</option>
-                <option value="15">15 minutes</option>
-                <option value="30">30 minutes</option>
-              </Select>
+            <Row title="Export alert threshold" body="Raise a security event when one account downloads more than this many reports in a day.">
+              <Input type="number" min="1" value={s.export_alert_threshold} onChange={(e) => set('export_alert_threshold', e.target.value)} style={{ width: 100 }} />
             </Row>
-            <Row title="Export alert threshold" body="Raise a security event when one account exports more than this many files in a day.">
-              <Input type="number" value={s.exports} onChange={(e) => set('exports', e.target.value)} style={{ width: 100 }} />
-            </Row>
+            <DetailList items={[['Access token lifetime', '15 minutes, renewed automatically (server configuration)']]} />
           </Card>
         </div>
         <Card title="Maintenance mode">
           <div className="stack">
-            <Alert tone={s.maintenance ? 'danger' : 'info'}>
-              {s.maintenance ? 'Maintenance mode is ON. Restaurants and guests see a maintenance page.' : 'The platform is serving normally.'}
+            <Alert tone={saved.maintenance_mode ? 'danger' : 'info'}>
+              {saved.maintenance_mode ? 'Maintenance mode is ON. Restaurants and guests cannot use RMS; administrators can.' : 'The platform is serving normally.'}
             </Alert>
-            <Field label="Message shown to users">
-              <Input defaultValue="We are upgrading RMS and will be back shortly." />
+            <Field label="Message shown to users" hint="Saved with the other changes, or when you start maintenance.">
+              <Input value={s.maintenance_message} maxLength={300} onChange={(e) => set('maintenance_message', e.target.value)} />
             </Field>
-            <Button variant={s.maintenance ? 'primary' : 'destructive'} onClick={() => (s.maintenance ? set('maintenance', false) : setConfirmMaintenance(true))}>
-              {s.maintenance ? 'End maintenance' : 'Start maintenance'}
+            <Button
+              variant={saved.maintenance_mode ? 'primary' : 'destructive'}
+              loading={saving}
+              onClick={() => (saved.maintenance_mode ? save({ maintenance_mode: false }, 'Maintenance ended') : setConfirmMaintenance(true))}
+            >
+              {saved.maintenance_mode ? 'End maintenance' : 'Start maintenance'}
             </Button>
           </div>
         </Card>
@@ -62,10 +88,9 @@ export function PlatformSettings() {
       <ConfirmDialog
         open={confirmMaintenance}
         onClose={() => setConfirmMaintenance(false)}
-        onConfirm={() => {
-          set('maintenance', true)
+        onConfirm={async () => {
+          await save({ maintenance_mode: true, maintenance_message: s.maintenance_message }, 'Maintenance mode started')
           setConfirmMaintenance(false)
-          toast.info('Maintenance mode started')
         }}
         title="Put the whole platform into maintenance?"
         body="Every restaurant stops taking orders and bookings through RMS until you end maintenance. Only do this during a planned window."
@@ -75,13 +100,17 @@ export function PlatformSettings() {
   )
 }
 
+const CURRENCIES = ['USD', 'RWF', 'EUR', 'GBP', 'KES', 'UGX', 'TZS']
+const TIME_ZONES = ['UTC', 'Africa/Kigali', 'Africa/Nairobi', 'Europe/London', 'Europe/Lisbon', 'America/New_York']
+
 export function SystemPreferences() {
-  const { actions } = useData()
+  const { db, actions } = useData()
   const toast = useToast()
-  const [reset, setReset] = useState(false)
+  const settings = db.settings
+  const save = (changes, message) => attempt(() => actions.savePlatformSettings(changes), { toast, success: message })
   return (
     <>
-      <PageHeader title="System preferences" description="Defaults for the console and this demo environment." />
+      <PageHeader title="System preferences" description="Console appearance and platform defaults." />
       <div className="dash-grid">
         <Card title="Console">
           <Row title="Theme" body="Applies to your console session.">
@@ -90,43 +119,30 @@ export function SystemPreferences() {
           <Row title="Language" body="Interface language on this device.">
             <LanguagePicker />
           </Row>
-          <Row title="Default currency" body="Used when restaurants do not set their own.">
-            <Select defaultValue="USD" style={{ width: 140 }}>
-              <option>USD</option>
-              <option>EUR</option>
-              <option>GBP</option>
-              <option>RWF</option>
-            </Select>
-          </Row>
-          <Row title="Default time zone" body="For platform-level reports.">
-            <Select defaultValue="UTC" style={{ width: 180 }}>
-              <option>UTC</option>
-              <option>Europe/Lisbon</option>
-              <option>Africa/Kigali</option>
-            </Select>
-          </Row>
         </Card>
-        <Card title="Demo data">
-          <div className="stack">
-            <p className="text-sm text-muted">This frontend runs on generated demo data until the API is connected. Resetting restores the original restaurants, orders and accounts.</p>
-            <Button variant="secondary" icon="refresh" onClick={() => setReset(true)}>
-              Reset demo data
-            </Button>
-          </div>
+        <Card title="Platform defaults">
+          {!settings ? (
+            <p className="text-sm text-muted">Loading…</p>
+          ) : (
+            <>
+              <Row title="Default currency" body="Shown where no restaurant is in view. Each restaurant sets its own.">
+                <Select value={settings.default_currency} onChange={(e) => save({ default_currency: e.target.value }, 'Default currency saved')} style={{ width: 140 }}>
+                  {[...new Set([settings.default_currency, ...CURRENCIES])].map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </Select>
+              </Row>
+              <Row title="Default time zone" body="For platform-level reports.">
+                <Select value={settings.default_timezone} onChange={(e) => save({ default_timezone: e.target.value }, 'Default time zone saved')} style={{ width: 180 }}>
+                  {[...new Set([settings.default_timezone, ...TIME_ZONES])].map((z) => (
+                    <option key={z}>{z}</option>
+                  ))}
+                </Select>
+              </Row>
+            </>
+          )}
         </Card>
       </div>
-      <ConfirmDialog
-        open={reset}
-        onClose={() => setReset(false)}
-        onConfirm={() => {
-          actions.resetDemo()
-          setReset(false)
-          toast.success('Demo data reset')
-        }}
-        title="Reset all demo data?"
-        body="Everything created in this browser (orders, bookings, dishes, team changes) is replaced with the original demo data."
-        confirmLabel="Reset data"
-      />
     </>
   )
 }

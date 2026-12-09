@@ -11,3 +11,19 @@ class InvalidCredentialsError(IdentityError):
 
 class InvalidResetTokenError(IdentityError):
     pass
+
+
+class InvalidVerificationTokenError(IdentityError):
+    pass
+
+
+class AlreadyVerifiedError(IdentityError):
+    pass
+
+
+class InvalidOneTimeCodeError(IdentityError):
+    pass
+
+
+class TwoFactorStateError(IdentityError):
+    pass

@@ -3,10 +3,11 @@ from decimal import Decimal
 from django.test import TestCase
 from rest_framework.exceptions import ValidationError
 
+from domain.audit.models import AuditEvent
 from domain.identity.models import User
 from domain.inventory.models import InventoryItem, InventoryMovement
 from domain.inventory.selectors import item_for_restaurant
-from domain.inventory.services import create_item, create_movement
+from domain.inventory.services import create_item, create_movement, update_item
 from domain.restaurants.models import Restaurant
 
 
@@ -28,6 +29,17 @@ class InventoryServiceTests(TestCase):
             recorded_by=self.user,
             movement_type=movement_type,
             quantity_delta=Decimal(quantity_delta),
+        )
+
+    def test_reorder_level_changes_are_audited_as_text(self):
+        update_item(item=self.item, actor=self.user, reorder_level=Decimal("5.000"))
+        update_item(item=self.item, actor=self.user, reorder_level=None)
+        events = AuditEvent.objects.filter(
+            action=AuditEvent.Action.INVENTORY_ITEM_UPDATED, resource_id=str(self.item.pk)
+        ).order_by("pk")
+        self.assertEqual(
+            [e.metadata["changes"]["reorder_level"] for e in events],
+            [{"from": None, "to": "5.000"}, {"from": "5.000", "to": None}],
         )
 
     def test_receipt_issue_waste_adjustment_and_derived_balance(self):

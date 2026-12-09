@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Alert, Button, ButtonLink, Card, DetailList, EmptyState, Icon, PageHeader, SegmentedControl, StatusBadge, useToast } from '../../../components/ui'
+import { Alert, Button, ButtonLink, Card, ConfirmDialog, DetailList, EmptyState, Icon, PageHeader, SegmentedControl, StatusBadge, useToast } from '../../../components/ui'
 import { useCart } from '../../../context/AppContexts'
-import { useData } from '../../../data/store'
+import { attempt, useData } from '../../../data/store'
 import { paymentSummary } from '../../../data/selectors'
 import { cx } from '../../../utils/cx'
-import { formatDateTime, formatMoney, formatRelative } from '../../../utils/format'
+import { formatDateTime, formatMoney, formatRelative, useCurrency } from '../../../utils/format'
 import { Media } from '../components/RestaurantCard'
 
 const STEPS = [
@@ -74,7 +74,7 @@ export function Orders() {
                 <p className="text-sm text-muted truncate">{o.items.map((i) => `${i.quantity}× ${i.item_name}`).join(', ')}</p>
                 <div className="row row--between" style={{ marginTop: 8 }}>
                   <span className="text-xs text-subtle">
-                    #{o.id} · {formatRelative(o.created_at)} · <span className="price">{formatMoney(o.total)}</span>
+                    #{o.id} · {formatRelative(o.created_at)} · <span className="price">{formatMoney(o.total, { currency: r?.currency })}</span>
                   </span>
                   <div className="row" style={{ '--gap': '6px' }}>
                     {!active(o) && (
@@ -99,9 +99,12 @@ export function Orders() {
 export function OrderTracking() {
   const { orderId } = useParams()
   const [params] = useSearchParams()
-  const { db, user } = useData()
+  const { db, user, actions } = useData()
+  const toast = useToast()
+  const [cancelling, setCancelling] = useState(false)
   const reorder = useReorder()
   const order = db.orders.find((o) => o.id === Number(orderId) && o.customer_id === user.id)
+  useCurrency(db.restaurants.find((r) => r.id === order?.restaurant_id)?.currency)
   if (!order) return <EmptyState icon="bag" title="Order not found" action={<ButtonLink to="/eat/orders" variant="secondary">My orders</ButtonLink>} />
   const restaurant = db.restaurants.find((r) => r.id === order.restaurant_id)
   const payment = paymentSummary(db, order)
@@ -170,8 +173,24 @@ export function OrderTracking() {
               Order again
             </Button>
           )}
+          {order.status === 'pending' && (
+            <Button variant="ghost" block onClick={() => setCancelling(true)} style={{ color: 'var(--color-danger)' }}>
+              Cancel order
+            </Button>
+          )}
         </aside>
       </div>
+      <ConfirmDialog
+        open={cancelling}
+        onClose={() => setCancelling(false)}
+        onConfirm={async () => {
+          await attempt(() => actions.cancelMyOrder(order.id), { toast, success: 'Order cancelled' })
+          setCancelling(false)
+        }}
+        title={`Cancel order #${order.id}?`}
+        body={`${restaurant?.name ?? 'The restaurant'} has not accepted it yet, so you can still withdraw it.`}
+        confirmLabel="Cancel order"
+      />
     </>
   )
 }

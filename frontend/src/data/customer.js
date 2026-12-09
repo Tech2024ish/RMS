@@ -1,0 +1,186 @@
+/*
+ * API-backed data for the customer area (/eat).
+ * ---------------------------------------------------------------------------
+ * Browsing uses the public endpoints (no sign-in): /public/restaurants/,
+ * /restaurants/:id/menu/, /public/restaurants/:id/availability/ and reviews.
+ * A signed-in customer books, orders, saves favourites and reviews through
+ * /me/*, which the restaurant team then sees in /app.
+ *
+ * Collections use the frontend data model's shapes so the existing customer
+ * screens and selectors work unchanged. Nothing here is kept in the browser.
+ */
+import { api, ApiError, mediaUrl } from './api.js'
+import { mapRestaurant as mapApiRestaurant } from './remote.js'
+
+export const createCustomerDb = () => ({
+  users: [],
+  restaurants: [],
+  categories: [],
+  items: [],
+  orders: [],
+  reservations: [],
+  payments: [],
+  tables: [],
+  memberships: [],
+  /** Restaurant ids the signed-in guest saved. */
+  favorites: [],
+  /** { cuisines: [], notifications: {...} } from /auth/me/preferences/ */
+  preferences: null,
+  /** rid → public reviews */
+  reviews: {},
+  myReviews: [],
+  /** Restaurants where the guest may leave a review (ordered from or visited). */
+  reviewable: [],
+  /** `${rid}|${date}|${party}` → slots from the availability endpoint */
+  availability: {},
+  menusLoaded: {},
+  restaurantsLoaded: false,
+})
+
+const mapRestaurant = (r) => mapApiRestaurant({ ...r, is_active: true, review_state: 'approved' })
+
+export function createCustomerActions(getDb, getUser, commit) {
+  const db = getDb
+  const me = () => {
+    const user = getUser()
+    if (!user) throw new ApiError(401, { detail: 'Please sign in to continue.' })
+    return user
+  }
+
+  async function loadRestaurants() {
+    db().restaurants = (await api.getAll('/public/restaurants/')).map(mapRestaurant)
+    db().restaurantsLoaded = true
+    commit()
+  }
+
+  async function loadMenu(rid) {
+    const menu = await api.get(`/restaurants/${rid}/menu/`)
+    const categories = menu.categories.map((c) => ({ id: c.id, restaurant: rid, name: c.name, description: c.description, position: c.position, is_active: true }))
+    const ids = new Set(categories.map((c) => c.id))
+    db().categories = [...db().categories.filter((c) => c.restaurant !== rid), ...categories]
+    db().items = [...db().items.filter((i) => !ids.has(i.category)), ...menu.categories.flatMap((c) => c.items.map((i) => ({ ...i, image: mediaUrl(i.image_url), category: c.id, is_available: true })))]
+    db().menusLoaded[rid] = true
+    commit()
+  }
+
+  const stamp = (rows) => rows.map((r) => `${r.id}:${r.status}:${r.updated_at}`).join('|')
+
+  /** Reads the customer's orders and bookings; returns those whose status changed since the last read. */
+  async function loadMine() {
+    me()
+    const [orders, reservations] = await Promise.all([api.getAll('/me/orders/'), api.getAll('/me/reservations/')])
+    const before = { orders: db().orders, reservations: db().reservations }
+    const changed = (prev, next) =>
+      next.filter((row) => {
+        const old = prev.find((p) => p.id === row.id)
+        return old && old.status !== row.status
+      })
+    const updates = db().mineLoaded ? { orders: changed(before.orders, orders), reservations: changed(before.reservations, reservations) } : { orders: [], reservations: [] }
+    if (db().mineLoaded && stamp(orders) === stamp(before.orders) && stamp(reservations) === stamp(before.reservations)) return updates
+    db().orders = orders
+    db().reservations = reservations.map((r) => ({ ...r, customer_id: getUser().id }))
+    if (!db().mineLoaded) await loadAccount()
+    else setPayments(await api.getAll('/me/payments/'))
+    db().mineLoaded = true
+    commit()
+    return updates
+  }
+
+  /** Favourites, preferences, payment records and reviews: read once per sign-in and after changes. */
+  async function loadAccount() {
+    const [favorites, preferences, payments, reviews] = await Promise.all([
+      api.get('/me/favorites/'),
+      api.get('/auth/me/preferences/'),
+      api.getAll('/me/payments/'),
+      api.get('/me/reviews/', { page_size: 100 }),
+    ])
+    db().favorites = favorites.restaurant_ids
+    db().preferences = preferences
+    setPayments(payments)
+    db().myReviews = reviews.results
+    db().reviewable = reviews.reviewable_restaurant_ids
+    commit()
+  }
+
+  /** Payment records, with refunds as rows so balances match the restaurant's. */
+  function setPayments(payments) {
+    db().payments = payments
+    db().refunds = payments.filter((p) => Number(p.refunded_amount) > 0).map((p) => ({ id: p.id, order_id: p.order_id, amount: p.refunded_amount }))
+  }
+
+  async function loadReviews(rid) {
+    db().reviews[rid] = await api.getAll(`/public/restaurants/${rid}/reviews/`)
+    commit()
+    return db().reviews[rid]
+  }
+
+  return {
+    loadRestaurants,
+    loadMenu,
+    loadMine,
+    loadAvailability: async (rid, date, partySize) => {
+      const res = await api.get(`/public/restaurants/${rid}/availability/`, { date, party_size: partySize })
+      db().availability[`${rid}|${date}|${partySize}`] = res.slots
+      commit()
+      return res.slots
+    },
+    bookTable: async (rid, { reservation_date, start_time, party_size, notes = '' }) => {
+      me()
+      const res = await api.post('/me/reservations/', { restaurant_id: rid, reservation_date, start_time, party_size, notes })
+      await loadMine()
+      return db().reservations.find((r) => r.id === res.id) ?? res
+    },
+    cancelMyReservation: async (id) => {
+      me()
+      await api.delete(`/me/reservations/${id}/`)
+      await loadMine()
+    },
+    /** Free times for moving a booking (its own table time counts as free). */
+    loadRescheduleAvailability: async (id, date, partySize) => (await api.get(`/me/reservations/${id}/availability/`, { date, party_size: partySize })).slots,
+    rescheduleReservation: async (id, changes) => {
+      me()
+      const res = await api.patch(`/me/reservations/${id}/`, changes)
+      await loadMine()
+      return res
+    },
+    /** Withdraw an order the restaurant has not accepted yet. */
+    cancelMyOrder: async (id) => {
+      me()
+      await api.delete(`/me/orders/${id}/`)
+      await loadMine()
+    },
+    loadReviews,
+    postReview: async (rid, { rating, comment = '' }) => {
+      me()
+      const review = await api.post('/me/reviews/', { restaurant_id: rid, rating: Number(rating), comment })
+      await Promise.all([loadAccount(), loadReviews(rid), loadRestaurants()])
+      return review
+    },
+    deleteReview: async (review) => {
+      me()
+      await api.delete(`/me/reviews/${review.id}/`)
+      await Promise.all([loadAccount(), loadReviews(review.restaurant_id), loadRestaurants()])
+    },
+    placeOrder: async (rid, { notes = '', items, reservation_id = null }) => {
+      me()
+      const order = await api.post('/me/orders/', { restaurant_id: rid, notes, reservation_id, items })
+      await loadMine()
+      return order
+    },
+    toggleFavorite: async (rid) => {
+      me()
+      const saved = db().favorites.includes(rid)
+      if (saved) await api.delete(`/me/favorites/${rid}/`)
+      else await api.put(`/me/favorites/${rid}/`)
+      db().favorites = saved ? db().favorites.filter((x) => x !== rid) : [...db().favorites, rid]
+      commit()
+    },
+    /** Favourite cuisines and notification choices (PATCH /auth/me/preferences/). */
+    savePreferences: async ({ cuisines, notifications }) => {
+      me()
+      db().preferences = await api.patch('/auth/me/preferences/', { ...(cuisines ? { cuisines } : {}), ...(notifications ? { notifications } : {}) })
+      commit()
+      return db().preferences
+    },
+  }
+}

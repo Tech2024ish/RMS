@@ -324,7 +324,6 @@ export default {
       sending: 'Envoi…',
       successTitle: 'Merci, votre message a bien été envoyé.',
       successBody: 'Nous lisons chaque message et répondrons à l’adresse e-mail indiquée.',
-      successBodyDemo: 'Cet aperçu n’a pas encore de serveur : le message a été enregistré dans la boîte de démonstration de ce navigateur. Les administrateurs le lisent dans Admin → Messages.',
       errors: {
         name: { required: 'Indiquez votre nom.', tooLong: 'Votre nom doit faire moins de {max} caractères.' },
         email: { required: 'Indiquez votre e-mail pour que nous puissions répondre.', invalid: 'Saisissez une adresse e-mail valide.' },

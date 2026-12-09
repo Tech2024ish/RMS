@@ -21,6 +21,7 @@ class ReportDateRangeSerializer(serializers.Serializer):
 class FinancialSummarySerializer(serializers.Serializer):
     total_order_value = serializers.DecimalField(max_digits=28, decimal_places=2)
     total_amount_paid = serializers.DecimalField(max_digits=28, decimal_places=2)
+    total_refunded = serializers.DecimalField(max_digits=28, decimal_places=2)
     total_outstanding = serializers.DecimalField(max_digits=28, decimal_places=2)
     order_count = serializers.IntegerField()
     paid_order_count = serializers.IntegerField()

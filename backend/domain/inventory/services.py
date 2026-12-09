@@ -26,6 +26,11 @@ def create_item(*, restaurant: Restaurant, actor, **data) -> InventoryItem:
     return item
 
 
+def _json_value(value):
+    """Audit metadata is JSON: decimals (reorder levels) are stored as text."""
+    return str(value) if isinstance(value, Decimal) else value
+
+
 @transaction.atomic
 def update_item(*, item: InventoryItem, actor, **data) -> InventoryItem:
     item = InventoryItem.objects.select_for_update().get(pk=item.pk)
@@ -34,7 +39,7 @@ def update_item(*, item: InventoryItem, actor, **data) -> InventoryItem:
         setattr(item, field, value)
     item.save(update_fields=[*data.keys(), "updated_at"])
     changes = {
-        field: {"from": before[field], "to": getattr(item, field)}
+        field: {"from": _json_value(before[field]), "to": _json_value(getattr(item, field))}
         for field in data
         if before[field] != getattr(item, field)
     }
@@ -81,6 +86,16 @@ def create_movement(
     )["total"] or Decimal("0.000")
     if current_balance + delta < 0:
         raise ValidationError({"quantity_delta": "Movement cannot make stock balance negative."})
+    if (
+        delta < 0
+        and item.reorder_level is not None
+        and current_balance > item.reorder_level >= current_balance + delta
+    ):
+        # Crossed the reorder level on this movement: tell the people who restock.
+        from domain.notifications.services import notify_low_stock
+
+        balance = current_balance + delta
+        transaction.on_commit(lambda: notify_low_stock(item=item, balance=balance))
     movement = InventoryMovement.objects.create(
         item=item,
         movement_type=movement_type,

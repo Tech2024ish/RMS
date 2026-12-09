@@ -3,6 +3,18 @@ GLOBAL_ACTIONS = {
     "logout",
     "password_reset",
     "password_changed",
+    "profile_updated",
+    "email_verified",
+    "sessions_revoked",
+    "two_factor_enabled",
+    "two_factor_disabled",
+    "user_activated",
+    "user_deactivated",
+    "admin_granted",
+    "admin_revoked",
+    "platform_settings_updated",
+    "security_event_resolved",
+    "security_event_reopened",
 }
 
 SENSITIVE_METADATA_KEYS = {

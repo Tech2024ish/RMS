@@ -5,12 +5,75 @@ from rest_framework.exceptions import ValidationError
 from domain.audit.models import AuditEvent
 from domain.audit.services import record_audit_event
 
-from .exceptions import RestaurantHasProtectedHistory
-from .models import Restaurant, RestaurantMembership, RestaurantTable
+from .covers import is_cover_url
+from .exceptions import RegistrationsClosed, RestaurantHasProtectedHistory
+from .models import (
+    OpeningHours,
+    Restaurant,
+    RestaurantCover,
+    RestaurantMembership,
+    RestaurantTable,
+)
 
 
 def create_restaurant(*, owner, **data):
-    return Restaurant.objects.create(owner=owner, **data)
+    from domain.platform.models import PlatformSettings
+
+    platform = PlatformSettings.load()
+    if not platform.allow_business_registrations and not owner.restaurants.exists():
+        raise RegistrationsClosed()
+    review_state = (
+        Restaurant.ReviewState.PENDING_REVIEW
+        if platform.require_restaurant_review
+        else Restaurant.ReviewState.APPROVED
+    )
+    return Restaurant.objects.create(owner=owner, review_state=review_state, **data)
+
+
+@transaction.atomic
+def update_restaurant(*, restaurant, actor, **data):
+    if "image_url" in data and restaurant.cover_updated_at:
+        if is_cover_url(data["image_url"], restaurant):
+            del data["image_url"]  # the uploaded cover sent back unchanged
+        else:
+            # A new link (or an empty one) replaces the uploaded cover.
+            RestaurantCover.objects.filter(restaurant=restaurant).delete()
+            data["cover_updated_at"] = None
+    changed = sorted(field for field, value in data.items() if getattr(restaurant, field) != value)
+    for field in changed:
+        setattr(restaurant, field, data[field])
+    if changed:
+        restaurant.save(update_fields=[*changed, "updated_at"])
+        record_audit_event(
+            actor=actor,
+            restaurant=restaurant,
+            action=AuditEvent.Action.RESTAURANT_UPDATED,
+            resource_type=AuditEvent.ResourceType.RESTAURANT,
+            resource_id=restaurant.pk,
+            metadata={"fields": changed},
+        )
+    return restaurant
+
+
+@transaction.atomic
+def set_opening_hours(*, restaurant, actor, days):
+    """Replaces the weekly schedule; days left out are closed."""
+    OpeningHours.objects.filter(restaurant=restaurant).delete()
+    OpeningHours.objects.bulk_create(
+        [
+            OpeningHours(restaurant=restaurant, **day)
+            for day in sorted(days, key=lambda d: d["weekday"])
+        ]
+    )
+    record_audit_event(
+        actor=actor,
+        restaurant=restaurant,
+        action=AuditEvent.Action.OPENING_HOURS_UPDATED,
+        resource_type=AuditEvent.ResourceType.RESTAURANT,
+        resource_id=restaurant.pk,
+        metadata={"open_days": sorted(day["weekday"] for day in days)},
+    )
+    return restaurant.opening_hours.all()
 
 
 @transaction.atomic
@@ -60,6 +123,12 @@ def change_member_role(*, membership, role, actor):
                 "to_role": role,
             },
         )
+        if role == RestaurantMembership.Role.MANAGER:
+            from domain.platform.services import record_role_escalation
+
+            record_role_escalation(
+                actor=actor, user=membership.user, role=role, restaurant=membership.restaurant
+            )
     return membership
 
 

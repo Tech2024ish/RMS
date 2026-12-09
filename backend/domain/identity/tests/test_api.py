@@ -1,4 +1,5 @@
 import re
+from urllib.parse import parse_qs, urlparse
 
 from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
@@ -52,6 +53,21 @@ class IdentityAPITests(TestCase):
             ).status_code,
             400,
         )
+
+    def test_weak_passwords_are_reported_on_the_password_field(self):
+        # Regression: these errors came back as non_field_errors, which forms did not show.
+        for password, message in (
+            ("password123", "This password is too common."),
+            ("12345678", "This password is entirely numeric."),
+        ):
+            with self.subTest(password=password):
+                response = self.client.post(
+                    reverse("register"), {"email": "new@example.com", "password": password}
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(message, response.json()["password"])
+                self.assertNotIn("non_field_errors", response.json())
+        self.assertEqual(User.objects.filter(email="new@example.com").count(), 0)
 
     def test_login_refresh_me_and_no_sensitive_data(self):
         self.create_user()
@@ -143,7 +159,11 @@ class IdentityAPITests(TestCase):
         self.assertEqual(known.status_code, unknown.status_code)
         self.assertEqual(known.json(), unknown.json())
         message = mail.outbox[0].body
-        uid, token = re.search(r"uid=(\S+) and token=(\S+)", message).groups()
+        # The email links to the frontend reset page, which posts uid and token back.
+        link = re.search(r"(http\S+/reset-password\?\S+)", message).group(1)
+        self.assertTrue(link.startswith("http://localhost:5173/reset-password?"))
+        query = parse_qs(urlparse(link).query)
+        uid, token = query["uid"][0], query["token"][0]
         response = self.client.post(
             reverse("password-reset-confirm"),
             {"uid": uid, "token": token, "new_password": "Reset-password-456"},

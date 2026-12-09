@@ -1,0 +1,182 @@
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+
+from django.db.models import Avg, Count, DecimalField, Exists, OuterRef, Q, Sum, Value
+from django.db.models.functions import Coalesce
+from django.utils import timezone
+
+from domain.orders.models import Order
+from domain.payments.models import Payment
+from domain.reservations.models import Reservation
+from domain.reservations.services import BLOCKING_STATUSES
+from domain.restaurants.models import Restaurant, RestaurantTable
+
+from .models import FavoriteRestaurant, Review
+
+# Bookable start times when a restaurant has not set opening hours.
+SLOT_TIMES = tuple(time(hour, minute) for hour in range(11, 22) for minute in (0, 30))
+SLOT_STEP = timedelta(minutes=30)
+# Guests can be seated until this long before closing.
+LAST_SEATING_BEFORE_CLOSE = timedelta(hours=1)
+# Orders and bookings that make a guest eligible to review a restaurant.
+REVIEWABLE_ORDER_STATUSES = (Order.Status.SERVED, Order.Status.COMPLETED)
+
+
+def public_restaurants(*, search=None, cuisine=None):
+    """Active, approved restaurants with their rating; no owner or team data."""
+    queryset = (
+        Restaurant.objects.filter(is_active=True, review_state=Restaurant.ReviewState.APPROVED)
+        .annotate(rating=Avg("reviews__rating"), review_count=Count("reviews", distinct=True))
+        .prefetch_related("opening_hours")
+    )
+    if search:
+        queryset = queryset.filter(
+            Q(name__icontains=search)
+            | Q(cuisine__icontains=search)
+            | Q(neighborhood__icontains=search)
+        )
+    if cuisine:
+        queryset = queryset.filter(cuisine__iexact=cuisine)
+    return queryset
+
+
+def public_restaurant(*, restaurant_id):
+    return public_restaurants().filter(pk=restaurant_id).first()
+
+
+def booking_length(restaurant) -> timedelta:
+    return timedelta(minutes=restaurant.booking_duration_minutes)
+
+
+def booking_end(start_time: time, restaurant=None) -> time | None:
+    """End of a booking starting at ``start_time``; None when it would cross midnight."""
+    length = booking_length(restaurant) if restaurant else timedelta(hours=2)
+    end = datetime.combine(date.min, start_time) + length
+    return end.time() if end.date() == date.min else None
+
+
+def _minutes(value: time) -> int:
+    return value.hour * 60 + value.minute
+
+
+def slot_times(*, restaurant, on_date: date) -> list[time]:
+    """Start times offered on one day: inside opening hours, every 30 minutes."""
+    hours = list(restaurant.opening_hours.all())
+    if not hours:
+        return list(SLOT_TIMES)
+    today = next((h for h in hours if h.weekday == on_date.weekday()), None)
+    if today is None:
+        return []
+    opens = _minutes(today.opens_at)
+    closes = _minutes(today.closes_at) or 24 * 60
+    last = closes - int(LAST_SEATING_BEFORE_CLOSE.total_seconds() // 60)
+    first = -(-opens // 30) * 30  # round up to the next half hour
+    return [time(m // 60, m % 60) for m in range(first, last + 1, 30) if m < 24 * 60]
+
+
+def bookable_tables(*, restaurant, party_size):
+    return (
+        RestaurantTable.objects.filter(restaurant=restaurant, capacity__gte=party_size)
+        .exclude(status=RestaurantTable.Status.INACTIVE)
+        .order_by("capacity", "table_number", "pk")
+    )
+
+
+def availability(*, restaurant, reservation_date: date, party_size: int, exclude_id=None):
+    """Which start times have at least one suitable free table.
+
+    Table identities are not exposed: the table is chosen when the booking is made.
+    """
+    if not restaurant.accepts_reservations:
+        return []
+    tables = list(bookable_tables(restaurant=restaurant, party_size=party_size))
+    taken = Reservation.objects.filter(
+        restaurant=restaurant,
+        reservation_date=reservation_date,
+        status__in=BLOCKING_STATUSES,
+        table__in=tables,
+    )
+    if exclude_id is not None:
+        taken = taken.exclude(pk=exclude_id)
+    booked = list(taken.values_list("table_id", "start_time", "end_time"))
+    now = timezone.localtime()
+    slots = []
+    for start in slot_times(restaurant=restaurant, on_date=reservation_date):
+        end = booking_end(start, restaurant)
+        starts_at = timezone.make_aware(
+            datetime.combine(reservation_date, start), timezone.get_current_timezone()
+        )
+        free = (
+            end is not None
+            and starts_at > now
+            and any(
+                not any(t == table.pk and s < end and e > start for t, s, e in booked)
+                for table in tables
+            )
+        )
+        slots.append({"time": start.strftime("%H:%M"), "available": bool(free)})
+    return slots
+
+
+def reservations_for_customer(*, customer):
+    return (
+        Reservation.objects.filter(customer=customer)
+        .select_related("restaurant", "table")
+        .order_by("-reservation_date", "-start_time", "-pk")
+    )
+
+
+def orders_for_customer(*, customer):
+    return (
+        Order.objects.filter(customer=customer)
+        .select_related("restaurant")
+        .prefetch_related("order_items")
+        .order_by("-created_at", "-pk")
+    )
+
+
+def payments_for_customer(*, customer):
+    return (
+        Payment.objects.filter(order__customer=customer)
+        .select_related("restaurant", "order")
+        .annotate(
+            refunded_amount=Coalesce(
+                Sum("refunds__amount"),
+                Value(Decimal("0.00")),
+                output_field=DecimalField(max_digits=10, decimal_places=2),
+            )
+        )
+        .order_by("-created_at", "-pk")
+    )
+
+
+def favorites_for_customer(*, customer):
+    return FavoriteRestaurant.objects.filter(customer=customer).select_related("restaurant")
+
+
+def reviews_for_restaurant(*, restaurant):
+    return Review.objects.filter(restaurant=restaurant).select_related("customer")
+
+
+def can_review(*, customer, restaurant) -> bool:
+    """Guests review places they actually ordered from or dined at."""
+    return (
+        Order.objects.filter(
+            customer=customer, restaurant=restaurant, status__in=REVIEWABLE_ORDER_STATUSES
+        ).exists()
+        or Reservation.objects.filter(
+            customer=customer, restaurant=restaurant, status=Reservation.Status.COMPLETED
+        ).exists()
+    )
+
+
+def reviewable_restaurant_ids(*, customer) -> list[int]:
+    orders = Order.objects.filter(
+        customer=customer, restaurant=OuterRef("pk"), status__in=REVIEWABLE_ORDER_STATUSES
+    )
+    visits = Reservation.objects.filter(
+        customer=customer, restaurant=OuterRef("pk"), status=Reservation.Status.COMPLETED
+    )
+    return list(
+        Restaurant.objects.filter(Exists(orders) | Exists(visits)).values_list("pk", flat=True)
+    )

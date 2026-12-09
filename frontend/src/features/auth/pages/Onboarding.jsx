@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Alert, Button, Checkbox, DetailList, Field, Icon, Input, PasswordInput, Select, Switch, Textarea, rules, schema, useToast } from '../../../components/ui'
 import { attempt, useData } from '../../../data/store'
-import { BUSINESS_DEMO } from '../../../data/api'
 import { cx } from '../../../utils/cx'
 import { DEFAULT_HOURS, HoursEditor } from '../../business/pages/OperatingHours'
 import { AuthLayout } from '../AuthLayout'
@@ -201,7 +200,7 @@ function Wizard({ path, signedIn }) {
         } catch {
           /* ignore */
         }
-        toast.success(`${restaurant.name} is ready`, 'Your listing is in review. You can start setting up straight away.')
+        toast.success(`${restaurant.name} is ready`, restaurant.review_state === 'pending_review' ? 'Your listing is in review. You can start setting up straight away.' : 'Your listing is live. Start with your menu and tables.')
         navigate('/app')
       }
     }
@@ -265,6 +264,11 @@ function Wizard({ path, signedIn }) {
           next()
         }}
       >
+        {errors.detail && (
+          <div style={{ marginBottom: 16 }}>
+            <Alert tone="danger" title="Something went wrong">{errors.detail}</Alert>
+          </div>
+        )}
         {current.key === 'account' && (
           <>
             <div className="form-grid form-grid--2">
@@ -278,7 +282,7 @@ function Wizard({ path, signedIn }) {
             <Field label="Work email" required error={errors.email}>
               <Input type="email" autoComplete="email" {...bind('email')} />
             </Field>
-            <Field label="Password" required error={errors.password} hint="At least 8 characters, with letters and numbers.">
+            <Field label="Password" required error={errors.password} hint="At least 8 characters with letters and numbers. Avoid common passwords and your name or email.">
               <PasswordInput autoComplete="new-password" {...bind('password')} />
             </Field>
             <div>
@@ -396,16 +400,10 @@ function Wizard({ path, signedIn }) {
                 ]}
               />
             </div>
-            {BUSINESS_DEMO ? (
-              <Alert tone="info" title="What happens next">
-                Your public listing goes live after a quick review by our team, usually within one business day. You can set up your menu, tables and team right away.
-              </Alert>
-            ) : (
-              <Alert tone="warning" title="Not everything is saved yet">
-                The server stores the restaurant name, description, phone and address, and creates your tables. Cuisine, restaurant type, contact email,
-                website, opening hours and the online reservation and ordering switches are not stored yet.
-              </Alert>
-            )}
+            <Alert tone="info" title="What happens next">
+              Your public listing goes live once it is approved, if the platform reviews new restaurants. You can set up your menu, tables and team right away.
+              The contact email and website are not saved yet.
+            </Alert>
           </>
         )}
 

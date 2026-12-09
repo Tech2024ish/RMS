@@ -36,10 +36,20 @@ class User(AbstractBaseUser, PermissionsMixin):
     email = models.EmailField(unique=True)
     first_name = models.CharField(max_length=150, blank=True)
     last_name = models.CharField(max_length=150, blank=True)
+    phone = models.CharField(max_length=32, blank=True)
+    # Favourite cuisines, newsletter consent and notification choices (see PREFERENCE_DEFAULTS).
+    preferences = models.JSONField(default=dict, blank=True)
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
     date_joined = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    # Set when the person opens the link in their verification email.
+    email_verified_at = models.DateTimeField(null=True, blank=True)
+    # Two-step verification with an authenticator app (RFC 6238 one-time codes).
+    totp_secret = models.CharField(max_length=64, blank=True)
+    two_factor_enabled = models.BooleanField(default=False)
+    # Time step of the last accepted code, so a code cannot be used twice.
+    totp_last_step = models.BigIntegerField(default=0)
 
     objects = UserManager()
 

@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import { Alert, Button, Card, Field, Input, PageHeader, SegmentedControl, rules, schema, useForm, useToast } from '../../../components/ui'
 import { useCart } from '../../../context/AppContexts'
 import { attempt, useData } from '../../../data/store'
+import { useCurrency } from '../../../utils/format'
 import { OrderSummary } from './Cart'
 
 export default function Checkout() {
@@ -22,14 +23,15 @@ export default function Checkout() {
     }),
   )
   const restaurant = db.restaurants.find((r) => r.id === cart.restaurantId)
+  useCurrency(restaurant?.currency)
   if (!cart.count) return <Navigate to="/eat/cart" replace />
 
-  const place = form.handleSubmit((values) => {
+  const place = form.handleSubmit(async (values) => {
     setPlacing(true)
     setError('')
-    setTimeout(() => {
+    {
       const pickup = when === 'asap' ? 'ASAP' : values.time
-      const order = attempt(
+      const order = await attempt(
         () =>
           actions.placeOrder(cart.restaurantId, {
             notes: [cart.notes, `Pickup: ${pickup}`, `Contact: ${values.name}, ${values.phone}`].filter(Boolean).join(' · '),
@@ -43,7 +45,7 @@ export default function Checkout() {
         toast.success('Order placed', `${restaurant.name} has received your order.`)
         navigate(`/eat/orders/${order.id}?placed=1`, { replace: true })
       }
-    }, 700)
+    }
   })
 
   return (

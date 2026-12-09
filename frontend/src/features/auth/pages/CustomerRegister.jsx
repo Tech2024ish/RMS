@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { Alert, Button, Checkbox, Field, Icon, Input, PasswordInput, rules, schema, useForm, useToast } from '../../../components/ui'
 import { attempt, useData } from '../../../data/store'
 import { AuthLayout } from '../AuthLayout'
+import { CUISINES } from '../../shared/cuisines'
 
 export function CustomerRegister() {
   const { actions } = useData()
@@ -19,7 +20,8 @@ export function CustomerRegister() {
   const submit = form.handleSubmit(async ({ first_name, last_name, email, password }) => {
     const values = { first_name, last_name, email, password }
     const ok = await attempt(() => actions.register({ ...values, kind: 'customer' }), { setErrors: form.setErrors })
-    if (ok) navigate('/verify-email?next=/welcome', { state: { email: values.email } })
+    // The API has no email verification step: the account is active immediately.
+    if (ok) navigate('/welcome', { replace: true })
   })
   return (
     <AuthLayout variant="customer">
@@ -28,7 +30,7 @@ export function CustomerRegister() {
       <form className="form-grid form-grid--2" style={{ marginTop: 32 }} onSubmit={submit} noValidate>
         {form.errors.detail && (
           <div className="span-2">
-            <Alert tone="danger">{form.errors.detail}</Alert>
+            <Alert tone="danger" title="Could not create your account">{form.errors.detail}</Alert>
           </div>
         )}
         <Field label="First name" required error={form.errors.first_name}>
@@ -40,7 +42,7 @@ export function CustomerRegister() {
         <Field label="Email" required error={form.errors.email} className="span-2">
           <Input type="email" autoComplete="email" {...form.bind('email')} />
         </Field>
-        <Field label="Password" required error={form.errors.password} hint="At least 8 characters, with letters and numbers." className="span-2">
+        <Field label="Password" required error={form.errors.password} hint="At least 8 characters with letters and numbers. Avoid common passwords and your name or email." className="span-2">
           <PasswordInput autoComplete="new-password" {...form.bind('password')} />
         </Field>
         <div className="span-2">
@@ -58,17 +60,6 @@ export function CustomerRegister() {
   )
 }
 
-const CUISINES = [
-  ['Mediterranean', 'leaf'],
-  ['Asian', 'fish'],
-  ['Indian', 'flame'],
-  ['Pizza', 'utensils'],
-  ['Japanese', 'fish'],
-  ['Steakhouse', 'flame'],
-  ['Burgers', 'utensils'],
-  ['Healthy', 'leaf'],
-  ['Coffee & brunch', 'coffee'],
-]
 
 /** Profile setup after customer registration. */
 export function Welcome() {

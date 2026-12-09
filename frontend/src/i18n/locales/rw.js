@@ -324,7 +324,6 @@ export default {
       sending: 'Birimo koherezwa…',
       successTitle: 'Murakoze, ubutumwa bwanyu bwoherejwe.',
       successBody: 'Dusoma buri butumwa kandi tuzagusubiza kuri imeri watanze.',
-      successBodyDemo: 'Iyi verisiyo y’igerageza nta seriveri irabona, ubutumwa bwabitswe mu gasanduku k’igerageza muri iyi mushakisha. Abayobozi b’urubuga babusoma muri Admin → Ubutumwa.',
       errors: {
         name: { required: 'Andika izina ryawe.', tooLong: 'Izina ntirigomba kurenza inyuguti {max}.' },
         email: { required: 'Andika imeri yawe kugira ngo tugusubize.', invalid: 'Andika imeri yemewe.' },

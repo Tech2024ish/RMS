@@ -3,6 +3,7 @@ from rest_framework import serializers
 from domain.restaurants.models import Restaurant
 
 from .models import MenuCategory, MenuItem
+from .photos import photo_url_for
 
 
 class MenuCategorySerializer(serializers.ModelSerializer):
@@ -33,6 +34,7 @@ class MenuItemSerializer(serializers.ModelSerializer):
     category = serializers.PrimaryKeyRelatedField(
         queryset=MenuCategory.objects.select_related("restaurant")
     )
+    image_url = serializers.SerializerMethodField()
 
     class Meta:
         model = MenuItem
@@ -43,10 +45,14 @@ class MenuItemSerializer(serializers.ModelSerializer):
             "description",
             "price",
             "is_available",
+            "image_url",
             "created_at",
             "updated_at",
         )
         read_only_fields = ("id", "created_at", "updated_at")
+
+    def get_image_url(self, item):
+        return photo_url_for(item)
 
     def validate_category(self, category):
         request = self.context["request"]
@@ -56,9 +62,14 @@ class MenuItemSerializer(serializers.ModelSerializer):
 
 
 class PublicMenuItemSerializer(serializers.ModelSerializer):
+    image_url = serializers.SerializerMethodField()
+
     class Meta:
         model = MenuItem
-        fields = ("id", "name", "description", "price")
+        fields = ("id", "name", "description", "price", "image_url")
+
+    def get_image_url(self, item):
+        return photo_url_for(item)
 
 
 class PublicMenuCategorySerializer(serializers.ModelSerializer):

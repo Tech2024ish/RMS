@@ -3,9 +3,9 @@
  * "Contact us" section, the one place on the public site that shows the
  * support email.
  * ---------------------------------------------------------------------------
- * The RMS backend has no contact endpoint yet, so delivery goes to the URL in
- * VITE_CONTACT_URL (a backend route or a form-handling service). When it is
- * not set, submitting fails with reason "unavailable" and the form offers a
+ * Messages are POSTed to the RMS API (/platform/contact/, read under
+ * Admin › Messages). VITE_CONTACT_URL can point the form at another receiver,
+ * such as a form-handling service. When delivery fails the form offers a
  * pre-filled email instead; it never reports a success that did not happen.
  * Kept free of React so the rules can be tested with `node --test`.
  */
@@ -20,7 +20,7 @@ export const CONTACT_DETAILS = {
   location: read('VITE_CONTACT_LOCATION', 'Kigali, Rwanda'),
 }
 
-export const CONTACT_ENDPOINT = read('VITE_CONTACT_URL')
+export const CONTACT_ENDPOINT = read('VITE_CONTACT_URL', `${read('VITE_API_BASE_URL', '/api/v1').replace(/\/$/, '')}/platform/contact/`)
 export const CONTACT_TOPICS = ['general', 'support', 'sales', 'suggestion', 'website_issue']
 export const CONTACT_LIMITS = { name: 100, email: 254, phone: 32, subject: 150, message: 2000 }
 

@@ -2,6 +2,7 @@ import os
 from datetime import timedelta
 from pathlib import Path
 
+from .email import SMTP_BACKEND, email_settings
 from .production_validation import read_environment_integer
 
 BASE_DIR = Path(__file__).resolve().parents[3]
@@ -32,6 +33,8 @@ INSTALLED_APPS = [
     "domain.inventory",
     "domain.analytics",
     "domain.audit",
+    "domain.platform",
+    "domain.customers",
 ]
 MIDDLEWARE = [
     "common.middleware.RequestIDMiddleware",
@@ -43,6 +46,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "domain.platform.middleware.MaintenanceModeMiddleware",
 ]
 ROOT_URLCONF = "config.urls"
 TEMPLATES = [
@@ -101,6 +105,8 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "common.pagination.StandardResultsSetPagination",
     "PAGE_SIZE": 25,
     "EXCEPTION_HANDLER": "common.exceptions.api_exception_handler",
+    # Per-client limits for views that opt in with ScopedRateThrottle.
+    "DEFAULT_THROTTLE_RATES": {"contact": "5/hour"},
 }
 # Browser clients on other origins (the Vite frontend) may call only the API. Origins are an
 # explicit allow-list from the environment; JWTs travel in the Authorization header, so no
@@ -110,6 +116,12 @@ CORS_ALLOWED_ORIGINS = [
     for origin in os.environ.get("DJANGO_CORS_ALLOWED_ORIGINS", "").split(",")
     if origin.strip()
 ]
+# Public URL of the web frontend, used in emails (password reset links).
+FRONTEND_URL = os.environ.get("RMS_FRONTEND_URL", "http://localhost:5173")
+
+# Outgoing email: SMTP when EMAIL_HOST is set (see config/settings/email.py and .env.example).
+globals().update(email_settings(os.environ, fallback_backend=SMTP_BACKEND))
+
 CORS_URLS_REGEX = r"^/api/.*$"
 CORS_ALLOW_CREDENTIALS = False
 
@@ -124,6 +136,8 @@ SIMPLE_JWT = {
     ),
     "ROTATE_REFRESH_TOKENS": True,
     "BLACKLIST_AFTER_ROTATION": True,
+    # Record each sign-in on the user, shown under Security → Sessions.
+    "UPDATE_LAST_LOGIN": True,
 }
 LOGGING = {
     "version": 1,

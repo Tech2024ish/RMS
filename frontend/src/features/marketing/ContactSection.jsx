@@ -7,9 +7,8 @@
  */
 import { useState } from 'react'
 import { Alert, Button, Field, Icon, Input, Select, Textarea } from '../../components/ui'
-import { useData } from '../../data/store'
 import { useI18n } from '../../i18n/I18nProvider'
-import { CONTACT_DETAILS, CONTACT_ENDPOINT, CONTACT_LIMITS, CONTACT_TOPICS, contactMailto, createContactController, emptyContact, initialContactState, sendContact } from './contact'
+import { CONTACT_DETAILS, CONTACT_LIMITS, CONTACT_TOPICS, contactMailto, createContactController, emptyContact, initialContactState, sendContact } from './contact'
 
 const mapsUrl = (place) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}`
 
@@ -29,11 +28,9 @@ function InfoCard({ icon, title, children }) {
 
 export default function ContactSection() {
   const { t, lang } = useI18n()
-  const { actions } = useData()
   const [values, setValues] = useState(emptyContact)
   const [state, setState] = useState(initialContactState)
   const [controller] = useState(() => createContactController({ onChange: setState }))
-  const deliver = CONTACT_ENDPOINT ? sendContact : async (payload) => actions.submitContactMessage(payload)
   const [sent, setSent] = useState(null)
   const submitting = state.status === 'submitting'
   const { email, phone, location } = CONTACT_DETAILS
@@ -48,7 +45,7 @@ export default function ContactSection() {
     e.preventDefault()
     const draft = { ...values, language: lang }
     setSent(draft)
-    if (await controller.submit(draft, deliver)) setValues((v) => ({ ...v, subject: '', message: '' }))
+    if (await controller.submit(draft, sendContact)) setValues((v) => ({ ...v, subject: '', message: '' }))
   }
 
   const error = (field) => state.errors[field] && t(`landing.contact.errors.${field}.${state.errors[field]}`, { max: CONTACT_LIMITS[field] })
@@ -127,7 +124,7 @@ export default function ContactSection() {
 
             {state.status === 'success' && (
               <Alert tone="success" title={t('landing.contact.successTitle')}>
-                {t(CONTACT_ENDPOINT ? 'landing.contact.successBody' : 'landing.contact.successBodyDemo')}
+                {t('landing.contact.successBody')}
               </Alert>
             )}
             {state.status === 'error' && (

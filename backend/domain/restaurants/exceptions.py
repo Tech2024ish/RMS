@@ -15,3 +15,11 @@ class RestaurantHasProtectedHistory(APIException):
         "deleted. Deactivate it instead by setting is_active to false."
     )
     default_code = "restaurant_has_protected_history"
+
+
+class RegistrationsClosed(APIException):
+    status_code = 403
+    default_detail = (
+        "RMS is not accepting new restaurants right now. Please try again later or contact us."
+    )
+    default_code = "registrations_closed"

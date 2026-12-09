@@ -4,6 +4,8 @@ from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from domain.platform.services import record_export
+
 from . import services
 from .csv_exports import csv_download, metric_rows, serializer_rows
 from .selectors import restaurant_for_report_access
@@ -45,7 +47,15 @@ class RestaurantReportView(APIView):
 class RestaurantReportExportView(RestaurantReportView):
     def get(self, request, restaurant_id):
         restaurant, params = self.get_report_context(request, restaurant_id)
-        return self.get_export(request, restaurant, **params)
+        response = self.get_export(request, restaurant, **params)
+        # Exports are audited; unusual volume raises a platform security event.
+        record_export(user=request.user, restaurant=restaurant, report=self.report_slug())
+        return response
+
+    @classmethod
+    def report_slug(cls):
+        name = cls.__name__.removesuffix("ExportView")
+        return "".join(f"-{c.lower()}" if c.isupper() else c for c in name).lstrip("-")
 
     @staticmethod
     def filename(*, restaurant, report_name, start_date, end_date):
@@ -161,6 +171,7 @@ class FinancialSummaryExportView(RestaurantReportExportView):
                 metrics=(
                     "total_order_value",
                     "total_amount_paid",
+                    "total_refunded",
                     "total_outstanding",
                     "order_count",
                     "paid_order_count",

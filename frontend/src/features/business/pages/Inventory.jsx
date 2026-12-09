@@ -32,7 +32,13 @@ function ItemForm({ open, onClose, rid }) {
   const { actions } = useData()
   const toast = useToast()
   const navigate = useNavigate()
-  const form = useForm({ name: '', unit: 'kg' }, schema({ name: [rules.required('Item name'), (v) => (v.length > 150 ? 'Use 150 characters or fewer.' : '')] }))
+  const form = useForm(
+    { name: '', unit: 'kg', reorder_level: '' },
+    schema({
+      name: [rules.required('Item name'), (v) => (v.length > 150 ? 'Use 150 characters or fewer.' : '')],
+      reorder_level: (v) => (v !== '' && !(Number(v) >= 0) ? 'Enter zero or more.' : ''),
+    }),
+  )
   const submit = form.handleSubmit(async (values) => {
     const item = await attempt(() => actions.saveInventoryItem(rid, values), { toast, setErrors: form.setErrors, success: ['Inventory item created', 'Record a receipt to add opening stock.'] })
     if (item) navigate(`/app/inventory/${item.id}`)
@@ -59,6 +65,9 @@ function ItemForm({ open, onClose, rid }) {
         </Field>
         <Field label="Unit of measure" hint="Cannot be changed once stock has been recorded." error={form.errors.unit}>
           <Select {...form.bind('unit')} options={INVENTORY_UNITS} />
+        </Field>
+        <Field label="Reorder level" hint="Alert me when stock falls to this amount. Optional." error={form.errors.reorder_level}>
+          <Input type="number" inputMode="decimal" min="0" step="0.001" {...form.bind('reorder_level')} />
         </Field>
       </form>
     </Modal>

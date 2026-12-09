@@ -32,12 +32,11 @@ export function HoursEditor({ hours, onChange, disabled }) {
 }
 
 export default function OperatingHours() {
-  const { actions, live } = useData()
+  const { actions } = useData()
   const { restaurant, allowed } = useWorkspace()
   const toast = useToast()
   const [hours, setHours] = useState(restaurant.settings?.hours ?? DEFAULT_HOURS)
-  // The API has no operating hours yet: the schedule is shown but cannot be saved.
-  const editable = allowed('editRestaurant') && !live
+  const editable = allowed('editRestaurant')
 
   const invalid = hours.find((h) => h.open && h.to <= h.from && h.to !== '00:00')
 
@@ -66,13 +65,6 @@ export default function OperatingHours() {
             )
           }
         >
-          {live && (
-            <div style={{ marginBottom: 12 }}>
-              <Alert tone="info" title="Opening hours are not stored by the server yet">
-                This is the default schedule. You will be able to set your own hours once the platform supports them.
-              </Alert>
-            </div>
-          )}
           {invalid && (
             <div style={{ marginBottom: 12 }}>
               <Alert tone="warning" title={`Check ${invalid.day}`}>

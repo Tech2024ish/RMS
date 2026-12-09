@@ -188,6 +188,17 @@ def update_reservation(*, restaurant: Restaurant, reservation_id: int, data: dic
             resource_id=reservation.pk,
             metadata={"before": before, "after": after},
         )
+        if before["status"] != after["status"] and reservation.customer is not None:
+            from domain.notifications import services as notifications
+
+            if reservation.customer.pk != actor.pk:
+                transaction.on_commit(
+                    lambda: notifications.notify_booking_status(reservation=reservation)
+                )
+            elif cancelled:
+                transaction.on_commit(
+                    lambda: notifications.notify_guest_cancelled_booking(reservation=reservation)
+                )
     return reservation
 
 

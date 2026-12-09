@@ -1,5 +1,5 @@
 /*
- * Pure read functions over the demo database. Each mirrors a backend
+ * Pure read functions over the API caches. Each mirrors a backend
  * endpoint (noted in comments) so screens can later swap to API data
  * with the same shapes.
  */
@@ -83,12 +83,32 @@ export function paidTotal(db, orderId) {
   return paymentsFor(db, orderId).reduce((s, p) => s + toNumber(p.amount), 0)
 }
 
-/** GET /restaurants/:rid/orders/:oid/payment-summary/ */
+/** Refunds recorded against an order (owners and managers can read them). */
+export const refundsFor = (db, orderId) => (db.refunds ?? []).filter((r) => r.order_id === orderId)
+export const refundedTotal = (db, orderId) => refundsFor(db, orderId).reduce((s, r) => s + toNumber(r.amount), 0)
+
+/** What is left to refund on each payment of an order. */
+export function refundablePayments(db, payments) {
+  return payments
+    .map((p) => {
+      const refunded = refundsFor(db, p.order_id)
+        .filter((r) => r.payment_id === p.id)
+        .reduce((s, r) => s + toNumber(r.amount), 0)
+      return { ...p, remaining: Math.max(0, toNumber(p.amount) - refunded) }
+    })
+    .filter((p) => p.remaining > 0.004)
+}
+
+/** GET /restaurants/:rid/orders/:oid/payment-summary/ — paid_total is net of refunds, as in reports. */
 export function paymentSummary(db, order) {
-  const paid = paidTotal(db, order.id)
+  const gross = paidTotal(db, order.id)
+  const refunded = refundedTotal(db, order.id)
+  const paid = gross - refunded
   const outstanding = order.status === 'cancelled' ? 0 : Math.max(0, toNumber(order.total) - paid)
   return {
     order_total: toNumber(order.total),
+    gross_paid_total: gross,
+    refunded_total: refunded,
     paid_total: paid,
     outstanding_total: outstanding,
     payment_status: paid === 0 ? 'unpaid' : outstanding < 0.005 ? 'paid' : 'partially_paid',
@@ -191,12 +211,17 @@ export const movementsFor = (db, itemId) => db.movements.filter((m) => m.item_id
 export const balanceOf = (db, itemId) => db.movements.filter((m) => m.item_id === itemId).reduce((s, m) => s + toNumber(m.quantity_delta), 0)
 
 /**
- * The backend has no reorder threshold yet. An item is "low" below 25% of its
- * largest delivery, and "out" at zero. Replace when thresholds are modelled.
+ * An item is "low" at or below its reorder level. Without one, it is "low"
+ * below 25% of its largest delivery; "out" at zero.
  */
 export function stockLevel(db, item) {
   if (!item.is_active) return { status: 'archived', ratio: 0, balance: balanceOf(db, item.id) }
   const balance = balanceOf(db, item.id)
+  // A reorder level set on the item wins over the estimate below.
+  if (item.reorder_level !== null && item.reorder_level !== undefined) {
+    const level = toNumber(item.reorder_level)
+    return { balance, ratio: level ? balance / (level * 4) : 1, status: balance <= 0 ? 'out' : balance <= level ? 'low' : 'in_stock' }
+  }
   const largestReceipt = Math.max(0, ...db.movements.filter((m) => m.item_id === item.id && m.movement_type === 'receipt').map((m) => toNumber(m.quantity_delta)))
   const ratio = largestReceipt ? balance / largestReceipt : 1
   return { balance, ratio, status: balance <= 0 ? 'out' : ratio < 0.25 ? 'low' : 'in_stock' }
@@ -206,15 +231,17 @@ export const inventoryFor = (db, rid) => db.inventory.filter((i) => i.restaurant
 
 // -- customer ------------------------------------------------------------------
 
-/** Proposed: GET /public/restaurants/ */
+/** GET /public/restaurants/ */
 export function publicRestaurants(db) {
   return db.restaurants
     .filter((r) => r.is_active && r.review_state === 'approved')
     .map((r) => ({ ...r, ...r.listing, listing: undefined }))
 }
 
-/** Proposed: GET /public/restaurants/:rid/availability/?date&party_size */
+/** GET /public/restaurants/:rid/availability/?date&party_size (local fallback below) */
 export function availability(db, rid, date, partySize) {
+  // Live customer area: slots come from GET /public/restaurants/:rid/availability/.
+  if (db.availability) return db.availability[`${rid}|${date}|${partySize}`] ?? []
   const slots = ['12:00', '12:30', '13:00', '13:30', '18:30', '19:00', '19:30', '20:00', '20:30', '21:00', '21:30']
   const fits = db.tables.filter((t) => t.restaurant_id === rid && t.status !== 'inactive' && t.capacity >= partySize)
   const isToday = date === toISODate(new Date())

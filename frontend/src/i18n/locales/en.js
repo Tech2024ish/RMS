@@ -327,7 +327,6 @@ export default {
       sending: 'Sending…',
       successTitle: 'Thank you, your message was sent.',
       successBody: 'We read every message and will reply to the email address you gave.',
-      successBodyDemo: 'This preview has no server yet, so it was saved to the demo inbox in this browser. Platform admins read it under Admin → Messages.',
       errors: {
         name: { required: 'Please enter your name.', tooLong: 'Please keep your name under {max} characters.' },
         email: { required: 'Please enter your email so we can reply.', invalid: 'Enter a valid email address.' },

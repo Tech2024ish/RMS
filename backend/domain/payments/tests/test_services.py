@@ -47,6 +47,8 @@ class PaymentServiceTests(TestCase):
             {
                 "order_total": Decimal("25.00"),
                 "paid_total": Decimal("0.00"),
+                "refunded_total": Decimal("0.00"),
+                "net_paid_total": Decimal("0.00"),
                 "outstanding_total": Decimal("25.00"),
                 "payment_status": "unpaid",
             },

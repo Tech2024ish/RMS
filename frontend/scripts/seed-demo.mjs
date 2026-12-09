@@ -25,6 +25,7 @@ const ACCOUNTS = {
   owner: { email: 'owner@rms.demo', first_name: 'Grace', last_name: 'Uwase' },
   manager: { email: 'manager@rms.demo', first_name: 'Eric', last_name: 'Mugisha' },
   staff: { email: 'staff@rms.demo', first_name: 'Aline', last_name: 'Ingabire' },
+  customer: { email: 'customer@rms.demo', first_name: 'Claire', last_name: 'Mukamana' },
 }
 
 for (const a of Object.values(ACCOUNTS)) {

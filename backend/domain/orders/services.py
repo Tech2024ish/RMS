@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from django.apps import apps
 from django.db import transaction
+from django.db.models import Sum
 from rest_framework.exceptions import NotFound, ValidationError
 
 from domain.audit.models import AuditEvent
@@ -33,6 +34,15 @@ def _ensure_items_editable(order: Order) -> None:
 def _has_recorded_payments(order: Order) -> bool:
     payment_model = apps.get_model("payments", "Payment")
     return payment_model.objects.filter(order_id=order.pk).exists()
+
+
+def _holds_money(order: Order) -> bool:
+    """True while the restaurant keeps money for the order (payments not fully refunded)."""
+    payment_model = apps.get_model("payments", "Payment")
+    refund_model = apps.get_model("payments", "Refund")
+    paid = payment_model.objects.filter(order_id=order.pk).aggregate(t=Sum("amount"))["t"] or 0
+    refunded = refund_model.objects.filter(order_id=order.pk).aggregate(t=Sum("amount"))["t"] or 0
+    return paid - refunded > 0
 
 
 def _recalculate_totals(order: Order) -> Order:
@@ -156,8 +166,10 @@ def update_order(*, restaurant: Restaurant, order_id: int, data: dict, actor) ->
     target_status = data.get("status")
     previous_status = order.status
     if target_status is not None:
-        if target_status == Order.Status.CANCELLED and _has_recorded_payments(order):
-            raise ValidationError("Orders with recorded payments cannot be cancelled.")
+        if target_status == Order.Status.CANCELLED and _holds_money(order):
+            raise ValidationError(
+                "Orders with recorded payments cannot be cancelled. Refund the payments first."
+            )
         if not can_transition(order.status, target_status):
             raise ValidationError(
                 {"status": f"Cannot transition order from {order.status} to {target_status}."}
@@ -183,6 +195,10 @@ def update_order(*, restaurant: Restaurant, order_id: int, data: dict, actor) ->
             resource_id=order.pk,
             metadata={"from_status": previous_status, "to_status": order.status},
         )
+        if order.customer is not None and order.customer.pk != actor.pk:
+            from domain.notifications.services import notify_order_status
+
+            transaction.on_commit(lambda: notify_order_status(order=order))
     return order
 
 

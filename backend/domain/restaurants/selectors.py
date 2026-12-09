@@ -3,7 +3,7 @@ from .permissions import RestaurantRolePolicy
 
 
 def restaurants_for_owner(*, owner):
-    return Restaurant.objects.filter(owner=owner)
+    return Restaurant.objects.filter(owner=owner).prefetch_related("opening_hours")
 
 
 def restaurants_for_workspace(*, user):
@@ -16,6 +16,7 @@ def restaurants_for_workspace(*, user):
     return (
         Restaurant.objects.filter(Q(owner=user) | Q(memberships__user=user))
         .distinct()
+        .prefetch_related("opening_hours")
         .annotate(
             role=Case(
                 When(owner=user, then=Value(RestaurantMembership.Role.OWNER)),
