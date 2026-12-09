@@ -1,15 +1,11 @@
 import { Alert, Button, Field, Input, Modal, SegmentedControl, Textarea, schema, useForm, useToast } from '../../../components/ui'
-import { useWorkspace } from '../../../context/AppContexts'
-import { attempt } from '../../../data/store'
-import { useGateway } from '../../../data/gateway'
+import { attempt, useData } from '../../../data/store'
 import { MOVEMENT_TYPES } from '../../../data/selectors'
 import { formatNumber } from '../../../utils/format'
-import { useSubmit } from '../../../utils/useAsync'
 
 /** Receipt, issue, waste or adjustment. Quantities are entered as positive numbers; the sign comes from the type. */
-export function StockMovementModal({ open, onClose, onRecorded, item, initialType = 'receipt' }) {
-  const gateway = useGateway()
-  const { rid } = useWorkspace()
+export function StockMovementModal({ open, onClose, item, initialType = 'receipt' }) {
+  const { actions } = useData()
   const toast = useToast()
   const form = useForm(
     { movement_type: initialType, quantity: '', direction: 'add', reference: '', notes: '' },
@@ -24,18 +20,13 @@ export function StockMovementModal({ open, onClose, onRecorded, item, initialTyp
   const delta = sign * (Number(form.values.quantity) || 0)
   const after = item.balance + delta
 
-  const [submit, saving] = useSubmit(
-    form.handleSubmit(async (v) => {
-      const ok = await attempt(
-        () => gateway.recordMovement(rid, item.id, { movement_type: v.movement_type, quantity_delta: delta, reference: v.reference, notes: v.notes }),
-        { toast, setErrors: (e) => form.setErrors({ quantity: e.quantity_delta, ...e }), success: ['Stock updated', `${item.name}: ${formatNumber(after, 3)} ${item.unit}`] },
-      )
-      if (ok) {
-        onRecorded?.()
-        onClose()
-      }
-    }),
-  )
+  const submit = form.handleSubmit(async (v) => {
+    const ok = await attempt(
+      () => actions.recordMovement(item.id, { movement_type: v.movement_type, quantity_delta: delta, reference: v.reference, notes: v.notes }),
+      { toast, setErrors: (e) => form.setErrors({ quantity: e.quantity_delta, ...e }), success: ['Stock updated', `${item.name}: ${formatNumber(after, 3)} ${item.unit}`] },
+    )
+    if (ok) onClose()
+  })
 
   return (
     <Modal
@@ -48,7 +39,7 @@ export function StockMovementModal({ open, onClose, onRecorded, item, initialTyp
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="movement-form" loading={saving}>
+          <Button type="submit" form="movement-form">
             Record movement
           </Button>
         </>

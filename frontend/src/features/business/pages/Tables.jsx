@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Button,
   Card,
@@ -10,7 +10,6 @@ import {
   Input,
   Modal,
   PageHeader,
-  QueryState,
   SegmentedControl,
   Select,
   StatCard,
@@ -22,11 +21,8 @@ import {
 } from '../../../components/ui'
 import { useWorkspace } from '../../../context/AppContexts'
 import { attempt, useData } from '../../../data/store'
-import { useGateway, useOrders, useReservations, useTables } from '../../../data/gateway'
-import { ACTIVE_ORDER_STATUSES, reservationName } from '../../../data/selectors'
 import { cx } from '../../../utils/cx'
-import { formatMoney, formatTime, today } from '../../../utils/format'
-import { useSubmit } from '../../../utils/useAsync'
+import { formatMoney, formatTime, fullName, today } from '../../../utils/format'
 
 const STATUSES = [
   { value: 'available', label: 'Available' },
@@ -35,8 +31,8 @@ const STATUSES = [
   { value: 'inactive', label: 'Inactive' },
 ]
 
-function TableForm({ open, onClose, onSaved, table, rid, nextNumber }) {
-  const gateway = useGateway()
+function TableForm({ open, onClose, table, rid, nextNumber }) {
+  const { actions } = useData()
   const toast = useToast()
   const form = useForm(
     { table_number: table?.table_number ?? nextNumber, capacity: table?.capacity ?? 4, status: table?.status ?? 'available' },
@@ -45,20 +41,15 @@ function TableForm({ open, onClose, onSaved, table, rid, nextNumber }) {
       capacity: [rules.required('Capacity'), (v) => (Number(v) < 1 || Number(v) > 30 ? 'Seats must be between 1 and 30.' : '')],
     }),
   )
-  const [submit, saving] = useSubmit(
-    form.handleSubmit(async (v) => {
-      const values = { ...v, table_number: Number(v.table_number), capacity: Number(v.capacity) }
-      const ok = await attempt(() => (table ? gateway.updateTable(rid, table.id, values) : gateway.createTable(rid, values)), {
-        toast,
-        setErrors: form.setErrors,
-        success: table ? `Table ${values.table_number} updated` : `Table ${values.table_number} added`,
-      })
-      if (ok) {
-        onSaved()
-        onClose()
-      }
-    }),
-  )
+  const submit = form.handleSubmit(async (v) => {
+    const values = { ...v, table_number: Number(v.table_number), capacity: Number(v.capacity) }
+    const ok = await attempt(() => (table ? actions.updateTable(table.id, values) : actions.createTable(rid, values)), {
+      toast,
+      setErrors: form.setErrors,
+      success: table ? `Table ${values.table_number} updated` : `Table ${values.table_number} added`,
+    })
+    if (ok) onClose()
+  })
   return (
     <Modal
       open={open}
@@ -69,7 +60,7 @@ function TableForm({ open, onClose, onSaved, table, rid, nextNumber }) {
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="table-form" loading={saving}>
+          <Button type="submit" form="table-form">
             {table ? 'Save changes' : 'Add table'}
           </Button>
         </>
@@ -91,8 +82,7 @@ function TableForm({ open, onClose, onSaved, table, rid, nextNumber }) {
 }
 
 export default function Tables() {
-  const { db } = useData()
-  const gateway = useGateway()
+  const { db, version, actions } = useData()
   const { rid, allowed } = useWorkspace()
   const toast = useToast()
   const [view, setView] = useState('floor')
@@ -102,24 +92,19 @@ export default function Tables() {
   const [deleting, setDeleting] = useState(null)
   const manage = allowed('manageTables')
 
-  const tablesQuery = useTables(rid)
-  const tables = tablesQuery.data ?? []
-  // One request for today's bookings across the floor (the API filters by a single date).
-  const todayQuery = useReservations(rid, { date: today() })
-  const bookedToday = (todayQuery.data ?? []).filter((r) => r.status !== 'cancelled')
+  const tables = useMemo(() => db.tables.filter((t) => t.restaurant_id === rid).sort((a, b) => a.table_number - b.table_number), [db, version, rid]) // eslint-disable-line react-hooks/exhaustive-deps
   const counts = Object.fromEntries(STATUSES.map((s) => [s.value, tables.filter((t) => t.status === s.value).length]))
   const visible = filter === 'all' ? tables : tables.filter((t) => t.status === filter)
   const seats = tables.filter((t) => t.status !== 'inactive').reduce((s, t) => s + t.capacity, 0)
   const table = selected && tables.find((t) => t.id === selected)
 
-  const bookings = table ? bookedToday.filter((r) => r.table_id === table.id).sort((a, b) => a.start_time.localeCompare(b.start_time)) : []
-  // The API filters orders by one status at a time, so active ones are picked out here.
-  const tableOrders = useOrders(rid, { table: table?.id }, { enabled: Boolean(table) })
-  const openOrders = (tableOrders.data ?? []).filter((o) => ACTIVE_ORDER_STATUSES.includes(o.status))
+  const bookings = table
+    ? db.reservations.filter((r) => r.table_id === table.id && r.reservation_date === today() && r.status !== 'cancelled').sort((a, b) => a.start_time.localeCompare(b.start_time))
+    : []
+  const openOrders = table ? db.orders.filter((o) => o.table_id === table.id && ['pending', 'confirmed', 'preparing', 'ready', 'served'].includes(o.status)) : []
 
-  const setStatus = async (status) => {
-    if (await attempt(() => gateway.updateTable(rid, table.id, { status }), { toast, success: `Table ${table.table_number} is now ${status}` })) tablesQuery.reload()
-  }
+  const setStatus = (status) =>
+    attempt(() => actions.updateTable(table.id, { status }), { toast, success: `Table ${table.table_number} is now ${status}` })
 
   return (
     <>
@@ -135,7 +120,6 @@ export default function Tables() {
         <StatCard label="Total seats" icon="table" value={seats} hint={`${tables.length} tables, ${counts.inactive} inactive`} />
       </div>
 
-      <QueryState query={tablesQuery} label="tables">
       <Card flush>
         <div className="toolbar">
           <SegmentedControl
@@ -194,13 +178,12 @@ export default function Tables() {
                 key: 'today',
                 header: 'Bookings today',
                 align: 'right',
-                render: (t) => (todayQuery.data ? bookedToday.filter((r) => r.table_id === t.id).length : '—'),
+                render: (t) => db.reservations.filter((r) => r.table_id === t.id && r.reservation_date === today() && r.status !== 'cancelled').length,
               },
             ]}
           />
         )}
       </Card>
-      </QueryState>
 
       <Drawer
         open={Boolean(table)}
@@ -234,8 +217,8 @@ export default function Tables() {
             <DetailList
               items={[
                 ['Current status', <StatusBadge key="s" status={table.status} />],
-                ['Open orders', tableOrders.data ? openOrders.length : '—'],
-                ['Open balance', tableOrders.data ? formatMoney(openOrders.reduce((s, o) => s + Number(o.total), 0)) : '—'],
+                ['Open orders', openOrders.length],
+                ['Open balance', formatMoney(openOrders.reduce((s, o) => s + Number(o.total), 0))],
               ]}
             />
             <div>
@@ -245,14 +228,14 @@ export default function Tables() {
                   <div key={r.id} className="list-row">
                     <span className="time-chip">{formatTime(r.start_time)}</span>
                     <div className="spacer">
-                      <p className="list-row__title">{reservationName(db, r)}</p>
+                      <p className="list-row__title">{r.guest_name || fullName(db.users.find((u) => u.id === r.customer_id))}</p>
                       <p className="list-row__meta">{r.party_size} guests until {formatTime(r.end_time)}</p>
                     </div>
                     <StatusBadge status={r.status} />
                   </div>
                 ))
               ) : (
-                <p className="text-sm text-muted">{todayQuery.error ? todayQuery.error.message : todayQuery.data ? 'No bookings today.' : 'Loading bookings…'}</p>
+                <p className="text-sm text-muted">No bookings today.</p>
               )}
             </div>
           </div>
@@ -260,19 +243,15 @@ export default function Tables() {
       </Drawer>
 
       {form && (
-        <TableForm open onClose={() => setForm(null)} onSaved={tablesQuery.reload} table={form.table} rid={rid} nextNumber={Math.max(0, ...tables.map((t) => t.table_number)) + 1} />
+        <TableForm open onClose={() => setForm(null)} table={form.table} rid={rid} nextNumber={Math.max(0, ...tables.map((t) => t.table_number)) + 1} />
       )}
       <ConfirmDialog
         open={Boolean(deleting)}
         onClose={() => setDeleting(null)}
-        onConfirm={async () => {
-          const target = deleting
+        onConfirm={() => {
+          attempt(() => actions.deleteTable(deleting.id), { toast, success: `Table ${deleting.table_number} deleted` })
           setDeleting(null)
-          // The API refuses (400) to delete a table any reservation refers to; the toast says so.
-          if (await attempt(() => gateway.deleteTable(rid, target.id), { toast, success: `Table ${target.table_number} deleted` })) {
-            setSelected(null)
-            tablesQuery.reload()
-          }
+          setSelected(null)
         }}
         title={`Delete table ${deleting?.table_number}?`}
         body="Existing reservations keep their history. To take a table out of service temporarily, set it to Inactive instead."

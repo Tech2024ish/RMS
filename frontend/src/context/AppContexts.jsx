@@ -3,9 +3,6 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { useData } from '../data/store'
 import { restaurantsForUser, roleIn } from '../data/selectors'
 import { allows } from '../config/permissions'
-import { API_MODE } from '../api/config'
-import * as restaurantsApi from '../api/services/restaurants'
-import { useQuery } from '../utils/useAsync'
 
 function useStoredState(key, initial) {
   const [value, setValue] = useState(() => {
@@ -94,27 +91,30 @@ export const useTheme = () => useContext(ThemeContext)
 const WorkspaceContext = createContext(null)
 
 export function WorkspaceProvider({ children }) {
-  const { db, user, version } = useData()
+  const { db, user, version, live, actions } = useData()
   const [storedId, setStoredId] = useStoredState('ros.workspace', null)
-  // API mode: GET /restaurants/ lists only the restaurants the user OWNS. The API
-  // has no way yet for managers and staff to find theirs, so they see none.
-  const owned = useQuery(API_MODE && user ? (signal) => restaurantsApi.listOwned(user, { signal }) : null, [user?.id])
-  const demoRestaurants = useMemo(() => (!API_MODE && user ? restaurantsForUser(db, user.id) : []), [db, user, version]) // eslint-disable-line react-hooks/exhaustive-deps
-  const restaurants = useMemo(() => (API_MODE ? owned.data ?? [] : demoRestaurants), [owned.data, demoRestaurants])
+  const restaurants = useMemo(() => (user ? restaurantsForUser(db, user.id) : []), [db, user, version]) // eslint-disable-line react-hooks/exhaustive-deps
   const restaurant = restaurants.find((r) => r.id === storedId) ?? restaurants[0] ?? null
-  const role = !restaurant || !user ? null : API_MODE ? 'owner' : roleIn(db, user.id, restaurant.id)
+  const role = restaurant && user ? roleIn(db, user.id, restaurant.id) : null
+  const rid = restaurant?.id ?? null
+
+  // Live workspace: (re)load the selected restaurant's data from the API.
+  const { loadRestaurant } = actions
+  useEffect(() => {
+    if (live && rid) loadRestaurant(rid).catch(() => {})
+  }, [live, rid, loadRestaurant])
+  const loadState = live && rid ? db.status[rid] : null
+  const status = useMemo(() => (live ? { errors: {}, ...(loadState ?? { loading: true }) } : { loaded: true, errors: {} }), [live, loadState, version]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const value = useMemo(
     () => ({
       restaurants,
       restaurant,
-      rid: restaurant?.id ?? null,
+      rid,
       role,
-      /** API mode: true until the first list of restaurants has loaded. */
-      loading: API_MODE && owned.loading && owned.data === undefined,
-      error: API_MODE ? owned.error : null,
-      /** Re-reads the restaurant list (after creating or editing a restaurant). */
-      refresh: owned.reload,
+      /** API load state for the selected restaurant: { loading, loaded, errors }. */
+      status,
+      reload: () => (rid ? loadRestaurant(rid) : Promise.resolve()),
       /** Mirrors the backend role policy: owner > manager > staff. */
       can: (minimum) => {
         const rank = { staff: 1, manager: 2, owner: 3 }
@@ -124,7 +124,7 @@ export function WorkspaceProvider({ children }) {
       allowed: (permission) => allows(role, permission),
       switchTo: setStoredId,
     }),
-    [restaurants, restaurant, role, setStoredId, owned.loading, owned.data, owned.error, owned.reload],
+    [restaurants, restaurant, rid, role, setStoredId, status, loadRestaurant],
   )
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>
 }

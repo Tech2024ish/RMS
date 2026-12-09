@@ -54,6 +54,9 @@ class RestaurantInventoryItemsView(APIView):
 
 
 class RestaurantInventoryItemDetailView(RestaurantInventoryItemsView):
+    # Only the detail handlers below accept item_id; inherited list handlers must not be routed.
+    http_method_names = ["get", "patch", "head", "options"]
+
     def get(self, request, restaurant_id, item_id):
         restaurant = self._restaurant(request, restaurant_id)
         item = item_for_restaurant(restaurant=restaurant, item_id=item_id)

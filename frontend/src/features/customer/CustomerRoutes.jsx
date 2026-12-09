@@ -5,7 +5,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { useCart } from '../../context/AppContexts'
 import { useData } from '../../data/store'
 import { fullName } from '../../utils/format'
-import { API_MODE } from '../../api/config'
+import { BUSINESS_DEMO } from '../../data/api'
 import './customer.css'
 import Home from './pages/Home'
 import Discover from './pages/Discover'
@@ -112,11 +112,12 @@ function CustomerLayout() {
         </div>
       </header>
       <main id="main" className="container customer-main">
-        {API_MODE && (
+        {/* The guest app has no backend endpoints yet: it is a preview on demo data. */}
+        {!BUSINESS_DEMO && (
           <div style={{ marginBottom: 20 }}>
-            <Alert tone="info" title="The guest app is not connected to RMS yet">
-              Restaurant listings, online ordering and booking for guests need features the RMS platform does not offer yet. Restaurant teams can sign in
-              from the team sign-in.
+            <Alert tone="info" title="Preview with demo data">
+              Restaurant listings, online ordering and booking for guests are not connected to the server yet. Restaurant teams sign in from the team
+              sign-in.
             </Alert>
           </div>
         )}

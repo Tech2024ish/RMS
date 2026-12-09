@@ -21,7 +21,7 @@ npm run build      # production build in dist/
 npm run lint
 ```
 
-The app runs entirely on demo data until the API is connected. The sign-in pages have a **Use demo** button, or you can enter one of these accounts:
+The restaurant-team workspace (`/app`) uses the Django API (see [Connecting the API](#connecting-the-api)). To run it without a backend, set `VITE_DATA_MODE=demo` in `.env.local`. The guest app and platform console always run on demo data. In demo mode the sign-in pages have a **Use demo** button, or you can enter one of these accounts:
 
 | Experience | Email | Password |
 | --- | --- | --- |
@@ -83,36 +83,13 @@ The visual direction is **Ink & Claret**. The reasoning, palette, type scale, lo
 
 ## Connecting the API
 
-The app runs in one of two modes, chosen at build time (see `.env.example`; copy it to `.env.local`):
+Screens read through `data/selectors.js` and write through the actions in `data/store.jsx`. Copy `.env.example` to `.env.local` to configure the connection.
 
-| `VITE_DATA_MODE` | What it does |
-| --- | --- |
-| `demo` (default) | Everything runs on the in-browser demo database. No backend needed. |
-| `api` | Restaurant-team sign-in and the business app use the Django API. Pages never show demo records: features the API cannot serve yet are shown empty or marked as unavailable. |
-
-In development `npm run dev` proxies `/api` and `/health` to `VITE_API_PROXY_TARGET` (default `http://localhost:8000`), because the Django API sends no CORS headers. For a deployment, serve the API from the same origin or set `VITE_API_BASE_URL` to its full URL (a different origin needs CORS on the backend).
-
-### How data flows
-
-```
-screens ──► data/gateway.js ──► demo: data/store.jsx actions + data/selectors.js
-                             └─► api:  api/services/* ──► api/client.js ──► Django
-```
-
-- `api/client.js` is the only HTTP client: JSON, Bearer token, one shared refresh on 401 (refresh tokens rotate and are blacklisted, so refreshes must never run in parallel), DRF errors normalised into `ApiError` (a `ValidationError`, so `attempt()` handles both modes), 204 handling and authenticated CSV downloads.
-- `api/services/*` mirror the backend URL files; `api/adapters.js` maps responses onto the model the demo store already uses (record decimals stay strings, computed figures become numbers).
-- `data/gateway.js` is what screens use: `useResource`-based read hooks (`useTables`, `useOrders`, `useMenu`, …) returning `{ data, loading, error, reload }`, and `useGateway()` for writes, which return promises in both modes (`await attempt(() => gateway.createTable(...))`).
-- `components/ui/QueryState.jsx` renders the loading, error and retry states; `utils/useAsync.js` has `useQuery` and `useSubmit` (blocks double submits).
-- Business screens read through the gateway. The guest app (`/eat`) and platform console (`/admin`) still read the demo database directly: the API has nothing for them yet.
-
-### Backend behaviour the frontend relies on
-
-- Hidden resources answer **404**, not 403: a 404 can mean "your role cannot see this".
-- `GET /restaurants/` lists only restaurants the user **owns**, so in API mode only owners can open the workspace.
-- Order transitions are `POST …/orders/:id/{confirm|prepare|ready|serve|complete}/`; cancelling is `PATCH status=cancelled` (owner/manager, refused once a payment exists).
-- Payments need an `idempotency_key` UUID (one per payment attempt). Listing payments and the payment summary are **owner/manager only**.
-- `/menu/*` is owner-only; other roles read `GET /restaurants/:id/menu/` (active categories, available dishes).
-- Reservations filter by one `date` at a time and have no guest fields. Until they do, the team's bookings keep the guest on the first line of the notes (`Guest: Name · phone`).
+- `data/api.js` is the only HTTP client: base URL from `VITE_API_BASE_URL`, JWT access token in memory, refresh token in session or local storage ("keep me signed in"), one shared refresh (refresh tokens rotate and are blacklisted), and DRF errors normalised into field messages.
+- `data/remote.js` loads the selected restaurant into a cache with the demo database's shapes, according to the signed-in role (`GET /restaurants/workspaces/` gives each restaurant with the caller's role), and re-reads the affected data after every change.
+- `data/store.jsx` uses the API actions for the business workspace and the demo actions for the guest and admin previews. With `VITE_DATA_MODE=demo` the business workspace uses the demo actions too.
+- In development `npm run dev` (and `npm run preview`) proxy `/api` to `VITE_API_PROXY_TARGET`. Settings the API does not store yet (operating hours, service preferences, cuisine, profile names) are shown read-only when connected.
+- `npm run test:integration` runs the data layer against a live backend; `npm run seed:demo` creates presentation data through the API.
 
 ### Endpoints the UI needs that the backend does not have yet
 
@@ -123,14 +100,9 @@ screens ──► data/gateway.js ──► demo: data/store.jsx actions + data/
 | Guest orders & reservations | Customer-scoped `/me/orders/`, `/me/reservations/` (create, list, cancel) |
 | Favourites, profile phone & preferences | Fields on the user profile |
 | Separate sign-in doors | Account type or `is_staff` on `GET /auth/me/` |
-| Managers and staff opening their restaurant | Memberships on `GET /auth/me/` (today only owners can) |
-| Add team member by email | Lookup by email (the API takes `user_id`; API mode asks for the account ID) |
-| Guest name and phone on reservations | Reservation fields (API mode keeps them in the notes) |
-| Restaurant-wide payment history | `GET /restaurants/:rid/payments/` |
-| Profile editing | `PATCH /auth/me/` |
 | Operating hours, restaurant settings | Fields on `Restaurant` |
 | Low-stock alerts | Reorder threshold on `InventoryItem` (until then: below 25% of the largest delivery) |
 | Platform console | `/admin/*` endpoints: overview, restaurants + review state, users + activation, memberships, audit, security events, per-service health |
 | Email verification | Verification code endpoints |
 
-In demo mode the demo data provides them. In API mode the screens say the feature is not available yet; nothing is simulated.
+Until those exist, the demo data provides them, and each screen notes where it depends on them.

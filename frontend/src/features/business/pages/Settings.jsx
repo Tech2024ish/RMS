@@ -23,10 +23,7 @@ import {
 import { useWorkspace } from '../../../context/AppContexts'
 import { useI18n } from '../../../i18n/I18nProvider'
 import { attempt, useData } from '../../../data/store'
-import { useGateway } from '../../../data/gateway'
-import { API_MODE } from '../../../api/config'
 import { formatDate, formatRelative } from '../../../utils/format'
-import { useSubmit } from '../../../utils/useAsync'
 
 function SettingRow({ title, body, children }) {
   return (
@@ -41,26 +38,23 @@ function SettingRow({ title, body, children }) {
 }
 
 export function RestaurantSettings() {
-  const gateway = useGateway()
-  const { restaurant, can, refresh } = useWorkspace()
+  const { actions, live } = useData()
+  const { restaurant, can } = useWorkspace()
   const toast = useToast()
   const navigate = useNavigate()
   const [confirm, setConfirm] = useState(false)
   const settings = restaurant.settings ?? {}
   const owner = can('owner')
-  // Service preferences have no API yet: shown, but only editable in demo mode.
-  const editable = owner && !API_MODE
-  const update = (patch, message) => attempt(() => gateway.updateRestaurant(restaurant.id, { settings: { ...settings, ...patch } }), { toast, success: message })
-  const setActive = async (is_active, message) => {
-    if (await attempt(() => gateway.updateRestaurant(restaurant.id, { is_active }), { toast, success: message })) refresh()
-  }
+  const update = (patch, message) => attempt(() => actions.updateRestaurant(restaurant.id, { settings: { ...settings, ...patch } }), { toast, success: message })
+  // The API stores none of the service preferences below, so they are read-only when connected.
+  const editable = owner && !live
 
   return (
     <>
       <PageHeader title="Restaurant settings" description="Service rules and preferences for this location." />
-      {API_MODE && (
+      {live && (
         <div style={{ marginBottom: 16 }}>
-          <Alert tone="info" title="Service preferences are not stored by RMS yet">
+          <Alert tone="info" title="Service preferences are not stored by the server yet">
             Reservations and orders follow the platform defaults for now. Pausing the restaurant works as usual.
           </Alert>
         </div>
@@ -73,7 +67,7 @@ export function RestaurantSettings() {
                 checked={restaurant.listing?.accepts_reservations ?? true}
                 label="Accept online reservations"
                 disabled={!editable}
-                onChange={(v) => attempt(() => gateway.updateRestaurant(restaurant.id, { listing: { ...restaurant.listing, accepts_reservations: v } }), { toast, success: v ? 'Online booking turned on' : 'Online booking turned off' })}
+                onChange={(v) => attempt(() => actions.updateRestaurant(restaurant.id, { listing: { ...restaurant.listing, accepts_reservations: v } }), { toast, success: v ? 'Online booking turned on' : 'Online booking turned off' })}
               />
             </SettingRow>
             <SettingRow title="Default sitting length" body="How long a table is held for each booking.">
@@ -116,7 +110,7 @@ export function RestaurantSettings() {
                 <Alert tone={restaurant.is_active ? 'info' : 'warning'}>
                   {restaurant.is_active ? 'This restaurant is open to guests.' : 'This restaurant is paused. Guests cannot find, book or order.'}
                 </Alert>
-                <Button variant={restaurant.is_active ? 'destructive' : 'primary'} onClick={() => (restaurant.is_active ? setConfirm(true) : setActive(true, 'Restaurant reopened'))}>
+                <Button variant={restaurant.is_active ? 'destructive' : 'primary'} onClick={() => (restaurant.is_active ? setConfirm(true) : attempt(() => actions.updateRestaurant(restaurant.id, { is_active: true }), { toast, success: 'Restaurant reopened' }))}>
                   {restaurant.is_active ? 'Pause restaurant' : 'Reopen restaurant'}
                 </Button>
                 <Button variant="ghost" onClick={() => navigate('/app/restaurant')}>
@@ -132,8 +126,8 @@ export function RestaurantSettings() {
         tone="warning"
         onClose={() => setConfirm(false)}
         onConfirm={() => {
+          attempt(() => actions.updateRestaurant(restaurant.id, { is_active: false }), { toast, success: 'Restaurant paused' })
           setConfirm(false)
-          setActive(false, 'Restaurant paused')
         }}
         title={`Pause ${restaurant.name}?`}
         body="Your public listing is hidden and guests cannot book or order until you reopen. Your team can still sign in and existing data is kept."
@@ -144,14 +138,12 @@ export function RestaurantSettings() {
 }
 
 export function AccountSettings() {
-  const { user, actions } = useData()
+  const { user, actions, live } = useData()
   const { t } = useI18n()
   const toast = useToast()
-  // GET /auth/me/ is read-only: names and preferences cannot be saved through the API yet.
-  const readOnly = API_MODE
   const form = useForm({ first_name: user.first_name, last_name: user.last_name }, schema({ first_name: rules.required('First name') }))
   const [prefs, setPrefs] = useState({ orders: true, reservations: true, stock: true, digest: false })
-  const save = form.handleSubmit((values) => attempt(() => actions.updateProfile(values), { toast, success: 'Profile updated' }))
+  const save = form.handleSubmit(async (values) => attempt(() => actions.updateProfile(values), { toast, success: 'Profile updated' }))
   return (
     <>
       <PageHeader title="Account" description="Your personal details and preferences across every restaurant." />
@@ -159,34 +151,35 @@ export function AccountSettings() {
         <div className="stack">
           <Card title="Profile">
             <form className="form-grid form-grid--2" onSubmit={save} noValidate>
-              {readOnly && (
+              {/* GET /auth/me/ is read-only: names cannot be changed through the API yet. */}
+              {live && (
                 <div className="span-2">
-                  <Alert tone="info">Changing your name is not available yet. Your details are shown as RMS has them.</Alert>
+                  <Alert tone="info">Changing your name is not available yet. Your details are shown as the server has them.</Alert>
                 </div>
               )}
               <Field label="First name" required error={form.errors.first_name}>
-                <Input autoComplete="given-name" {...form.bind('first_name')} disabled={readOnly} />
+                <Input autoComplete="given-name" {...form.bind('first_name')} disabled={live} />
               </Field>
               <Field label="Last name">
-                <Input autoComplete="family-name" {...form.bind('last_name')} disabled={readOnly} />
+                <Input autoComplete="family-name" {...form.bind('last_name')} disabled={live} />
               </Field>
               <Field label="Email" hint="Contact support to change the email you sign in with." className="span-2">
                 <Input value={user.email} disabled />
               </Field>
-              {!readOnly && (
+              {!live && (
                 <div className="form-actions span-2">
                   <Button type="submit">Save profile</Button>
                 </div>
               )}
             </form>
           </Card>
-          <Card title="Notifications" subtitle={readOnly ? 'Notification preferences are not stored by RMS yet.' : 'What we alert you about in the app and by email.'}>
+          <Card title="Notifications" subtitle={live ? 'Notification preferences are not stored by the server yet.' : 'What we alert you about in the app and by email.'}>
             <div className="stack">
               <Checkbox label="New and pending orders" description="When an order is waiting for confirmation." checked={prefs.orders} onChange={(e) => setPrefs((p) => ({ ...p, orders: e.target.checked }))} />
               <Checkbox label="Reservation requests" description="When a guest books or cancels." checked={prefs.reservations} onChange={(e) => setPrefs((p) => ({ ...p, reservations: e.target.checked }))} />
               <Checkbox label="Low stock" description="When an item drops below a quarter of a full delivery." checked={prefs.stock} onChange={(e) => setPrefs((p) => ({ ...p, stock: e.target.checked }))} />
               <Checkbox label="Weekly performance digest" description="Every Monday morning, by email." checked={prefs.digest} onChange={(e) => setPrefs((p) => ({ ...p, digest: e.target.checked }))} />
-              {!readOnly && (
+              {!live && (
                 <div>
                   <Button variant="secondary" onClick={() => toast.success('Notification preferences saved')}>
                     Save preferences
@@ -213,7 +206,7 @@ export function AccountSettings() {
 }
 
 export function SecuritySettings() {
-  const { user, actions, mode } = useData()
+  const { user, actions, live } = useData()
   const toast = useToast()
   const [signOutAll, setSignOutAll] = useState(false)
   const form = useForm(
@@ -224,17 +217,10 @@ export function SecuritySettings() {
       confirm: (v, all) => (v !== all.new_password ? 'Passwords do not match.' : ''),
     }),
   )
-  const [submit, saving] = useSubmit(
-    form.handleSubmit(async ({ current_password, new_password }) => {
-      // Against the API this also signs out: the password change revokes every session.
-      const ok = await attempt(() => actions.changePassword({ current_password, new_password }), {
-        toast,
-        setErrors: form.setErrors,
-        success: mode === 'api' ? ['Password changed', 'Sign in again with your new password.'] : ['Password changed', 'Use it next time you sign in.'],
-      })
-      if (ok) form.reset()
-    }),
-  )
+  const submit = form.handleSubmit(async ({ current_password, new_password }) => {
+    const ok = await attempt(() => actions.changePassword({ current_password, new_password }), { toast, setErrors: form.setErrors, success: ['Password changed', 'Use it next time you sign in.'] })
+    if (ok) form.reset()
+  })
   return (
     <>
       <PageHeader title="Security" description="Protect your account and every restaurant it can access." />
@@ -251,9 +237,7 @@ export function SecuritySettings() {
               <PasswordInput autoComplete="new-password" {...form.bind('confirm')} />
             </Field>
             <div>
-              <Button type="submit" loading={saving}>
-                Update password
-              </Button>
+              <Button type="submit">Update password</Button>
             </div>
           </form>
         </Card>
@@ -269,10 +253,10 @@ export function SecuritySettings() {
             />
             <div style={{ marginTop: 16 }}>
               {/* No API for this yet; changing the password signs out every session. */}
-              <Button variant="secondary" onClick={() => setSignOutAll(true)} disabled={mode === 'api'}>
+              <Button variant="secondary" onClick={() => setSignOutAll(true)} disabled={live}>
                 Sign out other sessions
               </Button>
-              {mode === 'api' && <p className="field__hint">Not available yet. Changing your password signs out every other session.</p>}
+              {live && <p className="field__hint">Not available yet. Changing your password signs out every other session.</p>}
             </div>
           </Card>
           <Card title="Two-step verification" subtitle="Coming soon">

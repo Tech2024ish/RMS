@@ -6,9 +6,8 @@ import { Logo } from '../../components/brand/Logo'
 import { useWorkspace } from '../../context/AppContexts'
 import { useI18n } from '../../i18n/I18nProvider'
 import { useData } from '../../data/store'
-import { useActiveOrders, useInventory, useUpcomingReservations } from '../../data/gateway'
-import { humanize, initials } from '../../utils/format'
-import { API_MODE } from '../../api/config'
+import { inventoryFor, ordersFor } from '../../data/selectors'
+import { humanize, initials, today } from '../../utils/format'
 import './business.css'
 import Overview from './pages/Overview'
 import RestaurantProfile from './pages/RestaurantProfile'
@@ -84,25 +83,11 @@ function NoRestaurantYet() {
       <main id="main" className="waiting__main container">
         <p className="eyebrow">Welcome{user?.first_name ? `, ${user.first_name}` : ''}</p>
         <h1 className="auth__title" style={{ marginTop: 8 }}>You are not part of a restaurant yet</h1>
-        {API_MODE && (
-          <div style={{ marginTop: 16, maxWidth: 720 }}>
-            <Alert tone="info" title="Restaurant owners only, for now">
-              The RMS API currently opens the workspace only for restaurants you own. Managers and staff can be added to a team, but cannot open
-              their restaurant here until the API supports it. Your owner adds you with your account ID: <strong>{user?.id}</strong>.
-            </Alert>
-          </div>
-        )}
         <div className="waiting__grid">
           <section className="card waiting__card">
             <span className="choice--path__icon"><Icon name="users" size={22} style={{ color: 'var(--color-primary)' }} /></span>
             <h2 className="card__title">Joining as a manager or staff?</h2>
-            <p className="text-sm text-muted">
-              {API_MODE ? (
-                <>Send your account ID (<strong>{user?.id}</strong>) and email to your restaurant owner. They add you from <strong>Staff &amp; members</strong> and choose your role.</>
-              ) : (
-                <>Send this email to your restaurant owner. They add you from <strong>Staff &amp; members</strong> and choose your role. Then sign in again.</>
-              )}
-            </p>
+            <p className="text-sm text-muted">Send this email to your restaurant owner. They add you from <strong>Staff &amp; members</strong> and choose your role. Then sign in again.</p>
             <div className="waiting__email">
               <span className="truncate strong">{user?.email}</span>
               <Button variant="secondary" size="sm" icon={copied ? 'check' : 'copy'} onClick={copy}>
@@ -157,19 +142,44 @@ function WorkspaceSwitcher() {
   )
 }
 
+/** Shows API load problems for the selected restaurant above every page. */
+function LoadProblems() {
+  const { status, reload } = useWorkspace()
+  const problems = Object.entries(status.errors ?? {})
+  if (!problems.length) return null
+  return (
+    <div style={{ marginBottom: 16 }}>
+      <Alert tone="danger" title="Some data could not be loaded from the server">
+        {problems.map(([key, message]) => `${humanize(key)}: ${message}`).join(' · ')}{' '}
+        <Button variant="ghost" size="sm" icon="refresh" onClick={() => reload()}>
+          Retry
+        </Button>
+      </Alert>
+    </div>
+  )
+}
+
+function Page({ children }) {
+  const { status } = useWorkspace()
+  if (!status.loaded) return <PageLoader label="Loading restaurant data" />
+  return (
+    <>
+      <LoadProblems />
+      {children}
+    </>
+  )
+}
+
 export default function BusinessRoutes() {
-  const { rid, restaurant, allowed, loading, error, refresh } = useWorkspace()
+  const { db, version } = useData()
+  const { rid, restaurant, allowed } = useWorkspace()
   const { t } = useI18n()
-  // Counts for the sidebar and notifications; loaded once the restaurant is known.
-  const ordersQuery = useActiveOrders(rid)
-  const reservationsQuery = useUpcomingReservations(rid)
-  const inventoryQuery = useInventory(rid)
 
   const { groups, notifications } = useMemo(() => {
     if (!rid) return { groups: [], notifications: [] }
-    const activeOrders = (ordersQuery.data ?? []).filter((o) => ['pending', 'confirmed', 'preparing', 'ready'].includes(o.status))
-    const pendingReservations = (reservationsQuery.data ?? []).filter((r) => r.status === 'pending')
-    const lowStock = (inventoryQuery.data?.items ?? []).filter((i) => i.status === 'low' || i.status === 'out')
+    const activeOrders = ordersFor(db, rid).filter((o) => ['pending', 'confirmed', 'preparing', 'ready'].includes(o.status))
+    const pendingReservations = db.reservations.filter((r) => r.restaurant_id === rid && r.status === 'pending' && r.reservation_date >= today())
+    const lowStock = inventoryFor(db, rid).filter((i) => i.status === 'low' || i.status === 'out')
     // Order follows the frontend spec (section 4.1); visibility follows config/permissions.js.
     const navGroups = [
       { label: t('business.groups.overview'), items: [{ to: '/app', label: t('business.nav.dashboard'), icon: 'dashboard', end: true }] },
@@ -226,19 +236,8 @@ export default function BusinessRoutes() {
       ...lowStock.slice(0, 3).map((i) => ({ id: `i${i.id}`, icon: 'package', tone: 'danger', title: t(i.status === 'out' ? 'business.notes.outOfStock' : 'business.notes.runningLow', { name: i.name }), body: t('business.notes.stockBody'), to: `/app/inventory/${i.id}` })),
     ]
     return { groups: navGroups, notifications: notes }
-  }, [ordersQuery.data, reservationsQuery.data, inventoryQuery.data, rid, allowed, t])
+  }, [db, version, rid, allowed, t]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (loading) return <PageLoader label="Loading your restaurants" />
-  if (error && !restaurant) {
-    return (
-      <EmptyState
-        icon="alert"
-        title="Your restaurants could not be loaded"
-        body={error.message}
-        action={<Button icon="refresh" onClick={refresh}>Try again</Button>}
-      />
-    )
-  }
   if (!restaurant) return <NoRestaurantYet />
 
   return (
@@ -257,25 +256,25 @@ export default function BusinessRoutes() {
           />
         }
       >
-        <Route index element={<Overview />} />
-        <Route path="restaurant" element={<RequirePermission permission="viewRestaurant"><RestaurantProfile /></RequirePermission>} />
-        <Route path="hours" element={<RequirePermission permission="viewRestaurant"><OperatingHours /></RequirePermission>} />
-        <Route path="menu" element={<Menu />} />
-        <Route path="tables" element={<Tables />} />
-        <Route path="reservations" element={<Reservations />} />
-        <Route path="orders" element={<Orders />} />
-        <Route path="orders/:orderId" element={<OrderDetail />} />
-        <Route path="payments" element={<RequirePermission permission="viewPayments"><Payments /></RequirePermission>} />
-        <Route path="inventory" element={<Inventory />} />
-        <Route path="inventory/:itemId" element={<InventoryItemPage />} />
-        <Route path="team" element={<RequirePermission permission="viewMembers"><Team /></RequirePermission>} />
-        <Route path="roles" element={<Roles />} />
-        <Route path="reports" element={<RequirePermission permission="viewReports"><Reports /></RequirePermission>} />
-        <Route path="analytics" element={<RequirePermission permission="viewReports"><Analytics /></RequirePermission>} />
-        <Route path="audit" element={<RequirePermission permission="viewAudit"><Audit /></RequirePermission>} />
-        <Route path="settings" element={<RequirePermission permission="viewRestaurant"><RestaurantSettings /></RequirePermission>} />
-        <Route path="account" element={<AccountSettings />} />
-        <Route path="security" element={<SecuritySettings />} />
+        <Route index element={<Page><Overview /></Page>} />
+        <Route path="restaurant" element={<Page><RequirePermission permission="viewRestaurant"><RestaurantProfile /></RequirePermission></Page>} />
+        <Route path="hours" element={<Page><RequirePermission permission="viewRestaurant"><OperatingHours /></RequirePermission></Page>} />
+        <Route path="menu" element={<Page><Menu /></Page>} />
+        <Route path="tables" element={<Page><Tables /></Page>} />
+        <Route path="reservations" element={<Page><Reservations /></Page>} />
+        <Route path="orders" element={<Page><Orders /></Page>} />
+        <Route path="orders/:orderId" element={<Page><OrderDetail /></Page>} />
+        <Route path="payments" element={<Page><RequirePermission permission="viewPayments"><Payments /></RequirePermission></Page>} />
+        <Route path="inventory" element={<Page><Inventory /></Page>} />
+        <Route path="inventory/:itemId" element={<Page><InventoryItemPage /></Page>} />
+        <Route path="team" element={<Page><RequirePermission permission="viewMembers"><Team /></RequirePermission></Page>} />
+        <Route path="roles" element={<Page><Roles /></Page>} />
+        <Route path="reports" element={<Page><RequirePermission permission="viewReports"><Reports /></RequirePermission></Page>} />
+        <Route path="analytics" element={<Page><RequirePermission permission="viewReports"><Analytics /></RequirePermission></Page>} />
+        <Route path="audit" element={<Page><RequirePermission permission="viewAudit"><Audit /></RequirePermission></Page>} />
+        <Route path="settings" element={<Page><RequirePermission permission="viewRestaurant"><RestaurantSettings /></RequirePermission></Page>} />
+        <Route path="account" element={<Page><AccountSettings /></Page>} />
+        <Route path="security" element={<Page><SecuritySettings /></Page>} />
         <Route path="*" element={<Navigate to="/app" replace />} />
       </Route>
     </Routes>

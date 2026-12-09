@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Alert, Button, Checkbox, Field, Input, PasswordInput, SegmentedControl, rules, schema, useForm } from '../../../components/ui'
 import { DEMO_ACCOUNTS, HOME, TEAM_DEMO_ACCOUNTS } from '../../../config/routes'
+import { BUSINESS_DEMO } from '../../../data/api'
 import { attempt, useData } from '../../../data/store'
 import { AuthLayout } from '../AuthLayout'
 
@@ -35,7 +36,7 @@ const COPY = {
 }
 
 export function SignIn({ experience }) {
-  const { actions, mode } = useData()
+  const { actions, sessionNotice } = useData()
   const navigate = useNavigate()
   const location = useLocation()
   const [error, setError] = useState('')
@@ -44,20 +45,19 @@ export function SignIn({ experience }) {
   const form = useForm({ email: '', password: '', remember: true }, schema({ email: rules.email, password: rules.required('Password') }))
 
   const submit = form.handleSubmit(async (values) => {
-    if (loading) return
     setError('')
     setLoading(true)
-    // Demo mode keeps a short delay so the loading state is visible, as it is against the real API.
-    if (mode === 'demo') await new Promise((resolve) => setTimeout(resolve, 450))
-    const user = await attempt(() => actions.login(values.email, values.password, experience, { remember: values.remember }), {
+    const user = await attempt(() => actions.login(values.email, values.password, experience, values.remember), {
       setErrors: (e) => setError(e.detail ?? Object.values(e)[0]),
     })
     setLoading(false)
     if (user) navigate(location.state?.from ?? HOME[experience], { replace: true })
   })
 
+  // Restaurant teams authenticate against the API (unless VITE_DATA_MODE=demo, where the demo
+  // team accounts work). Customer and admin areas are previews on demo data.
   const [demoRole, setDemoRole] = useState('owner')
-  const demo = experience === 'business' ? TEAM_DEMO_ACCOUNTS[demoRole] : DEMO_ACCOUNTS[experience]
+  const demo = experience !== 'business' ? DEMO_ACCOUNTS[experience] : BUSINESS_DEMO ? TEAM_DEMO_ACCOUNTS[demoRole] : null
   const fillDemo = () => {
     form.setValues((v) => ({ ...v, ...demo }))
     setError('')
@@ -68,6 +68,7 @@ export function SignIn({ experience }) {
       <h1 className="auth__title">{copy.title}</h1>
       <p className="auth__subtitle">{copy.subtitle}</p>
       <form className="stack" style={{ '--gap': '18px', marginTop: 32 }} onSubmit={submit} noValidate>
+        {!error && sessionNotice && experience === 'business' && <Alert tone="warning" title="Signed out">{sessionNotice}</Alert>}
         {error && <Alert tone="danger" title="Sign-in failed">{error}</Alert>}
         <Field label="Email" required error={form.errors.email}>
           <Input type="email" autoComplete="email" {...form.bind('email')} />
@@ -92,34 +93,34 @@ export function SignIn({ experience }) {
         </Button>
       </form>
 
-      {mode === 'demo' && (
-      <div className="demo-hint" style={{ marginTop: 24 }}>
-        {experience === 'business' && (
-          <div style={{ marginBottom: 12 }}>
-            <SegmentedControl
-              label="Demo role"
-              value={demoRole}
-              onChange={setDemoRole}
-              options={[
-                { value: 'owner', label: 'Owner' },
-                { value: 'manager', label: 'Manager' },
-                { value: 'staff', label: 'Staff' },
-              ]}
-            />
-          </div>
-        )}
-        <div className="row row--between">
-          <span className="truncate">
-            <span className="strong">Demo {experience === 'business' ? demoRole : 'account'}</span>
-            <span className="text-muted truncate" style={{ display: 'block' }}>
-              {demo.email} · {demo.password}
+      {demo && (
+        <div className="demo-hint" style={{ marginTop: 24 }}>
+          {experience === 'business' && (
+            <div style={{ marginBottom: 12 }}>
+              <SegmentedControl
+                label="Demo role"
+                value={demoRole}
+                onChange={setDemoRole}
+                options={[
+                  { value: 'owner', label: 'Owner' },
+                  { value: 'manager', label: 'Manager' },
+                  { value: 'staff', label: 'Staff' },
+                ]}
+              />
+            </div>
+          )}
+          <div className="row row--between">
+            <span className="truncate">
+              <span className="strong">{experience === 'business' ? `Demo ${demoRole}` : 'Preview with demo data'}</span>
+              <span className="text-muted truncate" style={{ display: 'block' }}>
+                {experience === 'business' ? 'Demo mode: no server is used.' : 'This area is not connected to the server yet.'} {demo.email} · {demo.password}
+              </span>
             </span>
-          </span>
-          <Button variant="secondary" size="sm" onClick={fillDemo}>
-            Use demo
-          </Button>
+            <Button variant="secondary" size="sm" onClick={fillDemo}>
+              Use demo
+            </Button>
+          </div>
         </div>
-      </div>
       )}
 
       {copy.footer && <p className="text-sm text-muted" style={{ marginTop: 24, textAlign: 'center' }}>{copy.footer}</p>}

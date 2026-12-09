@@ -2,8 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Alert, Button, Checkbox, DetailList, Field, Icon, Input, PasswordInput, Select, Switch, Textarea, rules, schema, useToast } from '../../../components/ui'
 import { attempt, useData } from '../../../data/store'
-import { useGateway } from '../../../data/gateway'
-import { API_MODE } from '../../../api/config'
+import { BUSINESS_DEMO } from '../../../data/api'
 import { cx } from '../../../utils/cx'
 import { DEFAULT_HOURS, HoursEditor } from '../../business/pages/OperatingHours'
 import { AuthLayout } from '../AuthLayout'
@@ -31,9 +30,6 @@ const STEPS = [
 // Limits of the restaurant record in the API (backend/domain/restaurants/models.py).
 const maxLength = (n) => (v) => (String(v ?? '').length > n ? `Use ${n} characters or fewer.` : '')
 const fullAddress = (v) => [v.address, v.city, v.country].filter(Boolean).join(', ')
-
-/** Collected for guests and settings, but not stored by the RMS API yet. */
-const NOT_STORED_BY_API = 'cuisine, restaurant type, contact email, website, opening hours, online reservations and online orders'
 
 const VALIDATORS = {
   account: schema({ first_name: rules.required('First name'), email: rules.email, password: rules.password, terms: (v) => (!v ? 'Please accept the terms.' : '') }),
@@ -122,8 +118,7 @@ export function Onboarding() {
 }
 
 function Wizard({ path, signedIn }) {
-  const { user, actions, mode } = useData()
-  const gateway = useGateway()
+  const { user, actions } = useData()
   const navigate = useNavigate()
   const toast = useToast()
   const joining = path === 'team'
@@ -162,9 +157,7 @@ function Wizard({ path, signedIn }) {
     setErrors(found)
     if (Object.keys(found).length) return
     if (current.key === 'account') {
-      setSaving(true)
       const ok = await attempt(() => actions.register({ email: values.email, password: values.password, first_name: values.first_name, last_name: values.last_name, kind: 'business' }), { setErrors })
-      setSaving(false)
       if (!ok) return
       if (joining) {
         toast.success('Account created', 'Share your email with your restaurant owner so they can add you to the team.')
@@ -178,47 +171,40 @@ function Wizard({ path, signedIn }) {
   }
 
   const finish = async () => {
-    if (saving) return
     setSaving(true)
-    if (mode === 'demo') await new Promise((resolve) => setTimeout(resolve, 700))
-    const restaurant = await attempt(
-      () =>
-        gateway.createRestaurant({
-          name: values.name,
-          description: values.description,
-          address: fullAddress(values),
-          phone: values.phone,
-          cuisine: values.cuisine,
-          city: values.city,
-          accepts_reservations: values.accepts_reservations,
-          table_count: Number(values.table_count),
-          tags: [values.type],
-          settings: { hours: values.hours, onlineOrders: values.online_orders, contactEmail: values.contact_email, website: values.website, type: values.type },
-        }),
-      { toast },
-    )
-    if (restaurant) {
-      // The demo store creates the tables itself; the API needs one request per table.
-      const tables = API_MODE ? Array.from({ length: Number(values.table_count) }, (_, i) => ({ table_number: i + 1, capacity: 4 })) : []
-      const categories = values.starter_menu ? ['Starters', 'Mains', 'Desserts', 'Drinks'] : []
-      let failed = 0
-      for (const table of tables) await gateway.createTable(restaurant.id, table).catch(() => failed++)
-      for (const [position, name] of categories.entries()) await gateway.saveCategory(restaurant.id, { name, position }).catch(() => failed++)
-      if (failed) toast.error(`${failed} starter tables or menu categories could not be created`, 'Add them from Tables and Menu.')
-      try {
-        localStorage.setItem('ros.workspace', JSON.stringify(restaurant.id))
-      } catch {
-        /* ignore */
-      }
-      toast.success(
-        `${restaurant.name} is ready`,
-        API_MODE ? 'You can start setting up straight away.' : 'Your listing is in review. You can start setting up straight away.',
+    {
+      const restaurant = await attempt(
+        () =>
+          actions.createRestaurant({
+            name: values.name,
+            description: values.description,
+            address: fullAddress(values),
+            phone: values.phone,
+            cuisine: values.cuisine,
+            city: values.city,
+            accepts_reservations: values.accepts_reservations,
+            table_count: Number(values.table_count),
+            tags: [values.type],
+            settings: { hours: values.hours, onlineOrders: values.online_orders, contactEmail: values.contact_email, website: values.website, type: values.type },
+          }),
+        { toast },
       )
+      if (restaurant && values.starter_menu) {
+        for (const [position, name] of ['Starters', 'Mains', 'Desserts', 'Drinks'].entries()) {
+          await attempt(() => actions.saveCategory(restaurant.id, { name, position }), { toast })
+        }
+      }
       setSaving(false)
-      navigate('/app')
-      return
+      if (restaurant) {
+        try {
+          localStorage.setItem('ros.workspace', JSON.stringify(restaurant.id))
+        } catch {
+          /* ignore */
+        }
+        toast.success(`${restaurant.name} is ready`, 'Your listing is in review. You can start setting up straight away.')
+        navigate('/app')
+      }
     }
-    setSaving(false)
   }
 
   const aside = joining ? (
@@ -276,10 +262,9 @@ function Wizard({ path, signedIn }) {
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
-          if (!saving) next()
+          next()
         }}
       >
-        {errors.detail && <Alert tone="danger">{errors.detail}</Alert>}
         {current.key === 'account' && (
           <>
             <div className="form-grid form-grid--2">
@@ -411,14 +396,14 @@ function Wizard({ path, signedIn }) {
                 ]}
               />
             </div>
-            {API_MODE ? (
-              <Alert tone="warning" title="Not everything is saved yet">
-                The RMS API stores the restaurant name, description, phone and address. Your {NOT_STORED_BY_API} are not saved yet; you can set them once
-                the platform supports them.
-              </Alert>
-            ) : (
+            {BUSINESS_DEMO ? (
               <Alert tone="info" title="What happens next">
                 Your public listing goes live after a quick review by our team, usually within one business day. You can set up your menu, tables and team right away.
+              </Alert>
+            ) : (
+              <Alert tone="warning" title="Not everything is saved yet">
+                The server stores the restaurant name, description, phone and address, and creates your tables. Cuisine, restaurant type, contact email,
+                website, opening hours and the online reservation and ordering switches are not stored yet.
               </Alert>
             )}
           </>

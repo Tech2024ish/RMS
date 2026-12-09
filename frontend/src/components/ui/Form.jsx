@@ -172,7 +172,7 @@ export function useForm(initial, validate) {
     setSubmitted(true)
     const found = validate ? validate(values) : {}
     setErrors(found)
-    // Returned so async handlers can be awaited (useSubmit blocks double submits until they settle).
+    // Returned so callers can await async handlers (API actions return promises).
     return Object.keys(found).length === 0 ? onValid(values) : undefined
   }
 

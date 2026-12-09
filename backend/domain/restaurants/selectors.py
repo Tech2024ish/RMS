@@ -6,6 +6,26 @@ def restaurants_for_owner(*, owner):
     return Restaurant.objects.filter(owner=owner)
 
 
+def restaurants_for_workspace(*, user):
+    """Restaurants the user owns or belongs to, annotated with the user's ``role``."""
+    from django.db.models import Case, CharField, OuterRef, Q, Subquery, Value, When
+
+    member_role = RestaurantMembership.objects.filter(restaurant=OuterRef("pk"), user=user).values(
+        "role"
+    )[:1]
+    return (
+        Restaurant.objects.filter(Q(owner=user) | Q(memberships__user=user))
+        .distinct()
+        .annotate(
+            role=Case(
+                When(owner=user, then=Value(RestaurantMembership.Role.OWNER)),
+                default=Subquery(member_role),
+                output_field=CharField(),
+            )
+        )
+    )
+
+
 def active_restaurant_with_menu(*, restaurant_id):
     from django.db.models import Prefetch
 

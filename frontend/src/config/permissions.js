@@ -41,9 +41,8 @@ export const PERMISSIONS = {
   operateOrders: ALL,
   manageOrders: LEADERS,
 
-  // Payments: any restaurant member records payments; records are immutable.
-  // Listing payments and reading an order's payment summary is leadership only
-  // (backend/domain/payments/views.py uses access="manage" for both GETs).
+  // Payments: any restaurant member records payments; listing payments and
+  // payment summaries is restricted to owners and managers. Records are immutable.
   viewPayments: LEADERS,
   recordPayments: ALL,
 

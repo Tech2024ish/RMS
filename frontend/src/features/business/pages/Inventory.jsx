@@ -10,7 +10,6 @@ import {
   Modal,
   PageHeader,
   ProgressBar,
-  QueryState,
   SearchInput,
   SegmentedControl,
   Select,
@@ -22,32 +21,22 @@ import {
   useToast,
 } from '../../../components/ui'
 import { useWorkspace } from '../../../context/AppContexts'
-import { attempt } from '../../../data/store'
-import { useGateway, useInventory } from '../../../data/gateway'
-import { INVENTORY_UNITS } from '../../../data/selectors'
+import { attempt, useData } from '../../../data/store'
+import { INVENTORY_UNITS, inventoryFor } from '../../../data/selectors'
 import { downloadCsv } from '../../../utils/csv'
 import { formatNumber, formatRelative } from '../../../utils/format'
 import { DAY_MS, useNow } from '../../../utils/useNow'
-import { useSubmit } from '../../../utils/useAsync'
 import { StockMovementModal } from '../components/StockMovementModal'
 
-/** Out-of-stock items first, then the lowest share of a full delivery, then by name. */
-const byLevel = (a, b) => (a.ratio ?? (a.status === 'out' ? 0 : 1)) - (b.ratio ?? (b.status === 'out' ? 0 : 1)) || a.name.localeCompare(b.name)
-
 function ItemForm({ open, onClose, rid }) {
-  const gateway = useGateway()
+  const { actions } = useData()
   const toast = useToast()
   const navigate = useNavigate()
-  const form = useForm(
-    { name: '', unit: 'kg' },
-    schema({ name: [rules.required('Item name'), (v) => (v.length > 150 ? 'Use 150 characters or fewer.' : '')] }),
-  )
-  const [submit, saving] = useSubmit(
-    form.handleSubmit(async (values) => {
-      const item = await attempt(() => gateway.saveInventoryItem(rid, values), { toast, setErrors: form.setErrors, success: ['Inventory item created', 'Record a receipt to add opening stock.'] })
-      if (item) navigate(`/app/inventory/${item.id}`)
-    }),
-  )
+  const form = useForm({ name: '', unit: 'kg' }, schema({ name: [rules.required('Item name'), (v) => (v.length > 150 ? 'Use 150 characters or fewer.' : '')] }))
+  const submit = form.handleSubmit(async (values) => {
+    const item = await attempt(() => actions.saveInventoryItem(rid, values), { toast, setErrors: form.setErrors, success: ['Inventory item created', 'Record a receipt to add opening stock.'] })
+    if (item) navigate(`/app/inventory/${item.id}`)
+  })
   return (
     <Modal
       open={open}
@@ -58,7 +47,7 @@ function ItemForm({ open, onClose, rid }) {
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="inventory-form" loading={saving}>
+          <Button type="submit" form="inventory-form">
             Create item
           </Button>
         </>
@@ -77,6 +66,7 @@ function ItemForm({ open, onClose, rid }) {
 }
 
 export default function Inventory() {
+  const { db, version } = useData()
   const { rid, restaurant, allowed } = useWorkspace()
   const navigate = useNavigate()
   const [filter, setFilter] = useState('active')
@@ -85,11 +75,7 @@ export default function Inventory() {
   const [adjusting, setAdjusting] = useState(null)
   const now = useNow()
 
-  const inventory = useInventory(rid)
-  const items = useMemo(() => (inventory.data?.items ?? []).slice().sort(byLevel), [inventory.data])
-  // API: no movement feed and no reorder level, so "low" and movement figures are unavailable (null).
-  const movements = inventory.data?.movements ?? null
-  const levels = items.some((i) => i.ratio !== null)
+  const items = useMemo(() => inventoryFor(db, rid).sort((a, b) => a.ratio - b.ratio), [db, version, rid]) // eslint-disable-line react-hooks/exhaustive-deps
   const active = items.filter((i) => i.is_active)
   const low = active.filter((i) => i.status === 'low')
   const out = active.filter((i) => i.status === 'out')
@@ -98,8 +84,8 @@ export default function Inventory() {
       (filter === 'active' ? i.is_active : filter === 'alerts' ? ['low', 'out'].includes(i.status) : filter === 'archived' ? !i.is_active : true) &&
       i.name.toLowerCase().includes(query.toLowerCase()),
   )
-  const lastMovement = (id) => movements?.filter((m) => m.item_id === id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
-  const movementsThisWeek = movements ? movements.filter((m) => now - new Date(m.created_at) < 7 * DAY_MS).length : '—'
+  const lastMovement = (id) => db.movements.filter((m) => m.item_id === id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+  const movementsThisWeek = db.movements.filter((m) => m.restaurant_id === rid && now - new Date(m.created_at) < 7 * DAY_MS).length
 
   return (
     <>
@@ -116,7 +102,6 @@ export default function Inventory() {
         }
       />
 
-      <QueryState query={inventory} label="inventory">
       {(low.length > 0 || out.length > 0) && (
         <div style={{ marginBottom: 20 }}>
           <Alert tone="warning" title={`${low.length + out.length} items need attention`}>
@@ -127,9 +112,9 @@ export default function Inventory() {
 
       <div className="grid grid--4" style={{ marginBottom: 24 }}>
         <StatCard label="Active items" icon="package" value={active.length} hint={`${items.length - active.length} archived`} />
-        <StatCard label="Low stock" icon="alert" value={levels ? low.length : '—'} hint={levels ? 'Below 25% of a full delivery' : 'Shown on each item’s page'} />
+        <StatCard label="Low stock" icon="alert" value={low.length} hint="Below 25% of a full delivery" />
         <StatCard label="Out of stock" icon="ban" value={out.length} hint="Zero on hand" />
-        <StatCard label="Movements · 7 days" icon="refresh" value={movementsThisWeek} hint={movements ? 'Receipts, issues, waste, adjustments' : 'Shown on each item’s page'} />
+        <StatCard label="Movements · 7 days" icon="refresh" value={movementsThisWeek} hint="Receipts, issues, waste, adjustments" />
       </div>
 
       <Card flush>
@@ -163,7 +148,7 @@ export default function Inventory() {
                 </span>
               ),
             },
-            levels && {
+            {
               key: 'level',
               header: 'Level',
               mobile: false,
@@ -174,7 +159,7 @@ export default function Inventory() {
               ),
             },
             { key: 'status', header: 'Status', render: (i) => <StatusBadge status={i.status} /> },
-            movements && { key: 'last', header: 'Last movement', render: (i) => (lastMovement(i.id) ? formatRelative(lastMovement(i.id).created_at) : 'Never') },
+            { key: 'last', header: 'Last movement', render: (i) => (lastMovement(i.id) ? formatRelative(lastMovement(i.id).created_at) : 'Never') },
             {
               key: 'actions',
               header: <span className="sr-only">Actions</span>,
@@ -195,13 +180,12 @@ export default function Inventory() {
                   </Button>
                 ),
             },
-          ].filter(Boolean)}
+          ]}
         />
       </Card>
-      </QueryState>
 
       {creating && <ItemForm open onClose={() => setCreating(false)} rid={rid} />}
-      {adjusting && <StockMovementModal open onClose={() => setAdjusting(null)} onRecorded={inventory.reload} item={adjusting} />}
+      {adjusting && <StockMovementModal open onClose={() => setAdjusting(null)} item={adjusting} />}
     </>
   )
 }

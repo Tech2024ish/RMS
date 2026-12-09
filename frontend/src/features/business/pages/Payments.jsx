@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Alert,
@@ -7,66 +7,66 @@ import {
   DataTable,
   DetailList,
   Drawer,
-  EmptyState,
   PageHeader,
   Pagination,
-  QueryState,
   SearchInput,
   Select,
   StatCard,
   StatusBadge,
   Tabs,
   usePagination,
-  useToast,
 } from '../../../components/ui'
 import { DonutChart } from '../../../components/charts/Charts'
 import { DateRangeFilter, useDateRange } from '../../../components/DateRange'
 import { useWorkspace } from '../../../context/AppContexts'
-import { attempt, useData } from '../../../data/store'
-import { usePaymentsOverview, usePeople } from '../../../data/gateway'
-import { change, PAYMENT_METHODS } from '../../../data/selectors'
-import { API_MODE } from '../../../api/config'
-import { exportCsv } from '../../../api/services/insights'
+import { useData } from '../../../data/store'
+import { change, methodBreakdown, ordersInRange, PAYMENT_METHODS, paymentSummary, performance } from '../../../data/selectors'
 import { downloadCsv } from '../../../utils/csv'
-import { formatDateTime, formatMoney, formatPercent } from '../../../utils/format'
+import { formatDateTime, formatMoney, formatPercent, fullName } from '../../../utils/format'
 
 const METHOD_COLORS = { card: 'var(--chart-2)', cash: 'var(--chart-3)', mobile_money: 'var(--chart-1)', bank_transfer: 'var(--chart-4)' }
 const methodLabel = (v) => PAYMENT_METHODS.find((m) => m.value === v)?.label ?? v
 
 export default function Payments() {
-  const { db } = useData()
-  const { rid, restaurant, allowed } = useWorkspace()
-  const toast = useToast()
+  const { db, version } = useData()
+  const { rid, restaurant } = useWorkspace()
   const range = useDateRange('30d')
   const [tab, setTab] = useState('transactions')
   const [method, setMethod] = useState('')
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState(null)
 
-  const overview = usePaymentsOverview(rid, range)
-  const people = usePeople(rid, { enabled: allowed('viewMembers') })
-  const data = overview.data
-  // No restaurant-wide payments endpoint exists, so the API cannot list transactions (null).
-  const hasTransactions = Array.isArray(data?.transactions)
+  const data = useMemo(() => {
+    const orders = ordersInRange(db, rid, range.start, range.end)
+    const ids = new Set(orders.map((o) => o.id))
+    const prev = performance(db, ordersInRange(db, rid, range.previous.start, range.previous.end))
+    return {
+      perf: performance(db, orders),
+      prev,
+      methods: methodBreakdown(db, orders),
+      transactions: db.payments.filter((p) => ids.has(p.order_id)).sort((a, b) => b.created_at.localeCompare(a.created_at)),
+      outstanding: orders
+        .filter((o) => o.status !== 'cancelled')
+        .map((o) => ({ ...o, ...paymentSummary(db, o) }))
+        .filter((o) => o.payment_status !== 'paid')
+        .sort((a, b) => b.created_at.localeCompare(a.created_at)),
+    }
+  }, [db, version, rid, range.start, range.end, range.previous.start, range.previous.end]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const transactions = (data?.transactions ?? []).filter(
+  const transactions = data.transactions.filter(
     (p) => (!method || p.payment_method === method) && (!query || `#${p.order_id} ${p.reference}`.toLowerCase().includes(query.toLowerCase())),
   )
   const txPager = usePagination(transactions, 12)
-  const outPager = usePagination(data?.outstanding ?? [], 12)
-  const collectionRate = data?.perf.gross_sales ? data.perf.amount_collected / data.perf.gross_sales : 0
-  // Transactions (and so this drawer) exist in demo mode only.
-  const tx = selected && transactions.find((p) => p.id === selected)
+  const outPager = usePagination(data.outstanding, 12)
+  const collectionRate = data.perf.gross_sales ? data.perf.amount_collected / data.perf.gross_sales : 0
+  const tx = selected && db.payments.find((p) => p.id === selected)
   const txOrder = tx && db.orders.find((o) => o.id === tx.order_id)
 
   const exportRows = () =>
-    API_MODE
-      ? // The API's payment-collection export: a summary row, then one row per method.
-        attempt(() => exportCsv(rid, tab === 'outstanding' ? 'outstanding-payments' : 'payment-collection', range), { toast })
-      : downloadCsv(
-          transactions.map((p) => ({ payment_id: p.id, order_id: p.order_id, recorded_at: p.created_at, method: p.payment_method, amount: p.amount, reference: p.reference, status: p.status })),
-          `${restaurant.name}-payments-${range.start}-to-${range.end}`,
-        )
+    downloadCsv(
+      transactions.map((p) => ({ payment_id: p.id, order_id: p.order_id, recorded_at: p.created_at, method: p.payment_method, amount: p.amount, reference: p.reference, status: p.status })),
+      `${restaurant.name}-payments-${range.start}-to-${range.end}`,
+    )
 
   return (
     <>
@@ -84,14 +84,11 @@ export default function Payments() {
         <span className="text-sm text-muted">{range.label}</span>
       </div>
 
-      <QueryState query={overview} label="payments">
-      {data && (
-      <>
       <div className="grid grid--4" style={{ marginBottom: 24 }}>
         <StatCard label="Collected" icon="wallet" value={formatMoney(data.perf.amount_collected)} delta={change(data.perf.amount_collected, data.prev.amount_collected)} />
         <StatCard label="Outstanding" icon="alert" value={formatMoney(data.perf.outstanding_amount)} hint={`${data.outstanding.length} orders not fully paid`} />
         <StatCard label="Collection rate" icon="checkCircle" value={formatPercent(collectionRate, 1)} hint="Collected ÷ gross sales" />
-        <StatCard label="Transactions" icon="receipt" value={data.transaction_count} hint={`Average ${formatMoney(data.transaction_count ? data.perf.amount_collected / data.transaction_count : 0)}`} />
+        <StatCard label="Transactions" icon="receipt" value={data.transactions.length} hint={`Average ${formatMoney(data.transactions.length ? data.perf.amount_collected / data.transactions.length : 0)}`} />
       </div>
 
       <div className="dash-grid">
@@ -102,19 +99,12 @@ export default function Payments() {
               value={tab}
               onChange={setTab}
               tabs={[
-                { value: 'transactions', label: 'Transaction history', count: data.transaction_count },
+                { value: 'transactions', label: 'Transaction history', count: data.transactions.length },
                 { value: 'outstanding', label: 'Outstanding balances', count: data.outstanding.length },
               ]}
             />
           </div>
-          {tab === 'transactions' && !hasTransactions ? (
-            <EmptyState
-              icon="receipt"
-              title="Transaction history is not available yet"
-              body="RMS cannot list every payment for a restaurant yet. Open an order to see the payments recorded for it, or export the payment collection summary."
-              action={<Button variant="secondary" icon="download" onClick={exportRows}>Export CSV</Button>}
-            />
-          ) : tab === 'transactions' ? (
+          {tab === 'transactions' ? (
             <>
               <div className="toolbar">
                 <SearchInput label="Order or reference" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -169,9 +159,6 @@ export default function Payments() {
           />
         </Card>
       </div>
-      </>
-      )}
-      </QueryState>
 
       <Drawer
         open={Boolean(tx)}
@@ -189,7 +176,7 @@ export default function Payments() {
                 ['Method', methodLabel(tx.payment_method)],
                 ['Reference', <span key="r" className="mono">{tx.reference || '—'}</span>],
                 ['Order total', formatMoney(txOrder?.total)],
-                ['Recorded by', people(tx.recorded_by_id)],
+                ['Recorded by', fullName(db.users.find((u) => u.id === tx.recorded_by_id))],
               ]}
             />
             <Alert tone="info">Payment records are permanent. To correct a mistake, record an adjustment with your accountant; records are never edited or deleted.</Alert>

@@ -1,8 +1,7 @@
-import { useState } from 'react'
-import { Avatar, Button, Card, DataTable, DetailList, Drawer, Input, PageHeader, Pagination, QueryState, Select, usePagination } from '../../../components/ui'
+import { useMemo, useState } from 'react'
+import { Avatar, Button, Card, DataTable, DetailList, Drawer, Input, PageHeader, Pagination, Select, usePagination } from '../../../components/ui'
 import { useWorkspace } from '../../../context/AppContexts'
-import { useAuditEvents, useTeam } from '../../../data/gateway'
-import { API_MODE } from '../../../api/config'
+import { useData } from '../../../data/store'
 import { downloadCsv } from '../../../utils/csv'
 import { formatDateTime, formatRelative, fullName, humanize, today } from '../../../utils/format'
 
@@ -25,10 +24,6 @@ export const AUDIT_ACTIONS = [
   'inventory_item_archived',
   'inventory_movement_recorded',
 ]
-
-/** Sign-in and password events are global in the API and never part of a restaurant's trail. */
-const GLOBAL_ACTIONS = ['login', 'logout', 'password_changed']
-const FILTER_ACTIONS = API_MODE ? AUDIT_ACTIONS.filter((a) => !GLOBAL_ACTIONS.includes(a)) : AUDIT_ACTIONS
 
 export function describe(e) {
   const m = e.metadata ?? {}
@@ -53,17 +48,25 @@ export function describe(e) {
 }
 
 export default function Audit() {
-  const { rid, restaurant, can } = useWorkspace()
+  const { db, version } = useData()
+  const { rid, restaurant } = useWorkspace()
   const [action, setAction] = useState('')
   const [actor, setActor] = useState('')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [selected, setSelected] = useState(null)
 
-  const query = useAuditEvents(rid, { action, actor, from, to })
-  const events = query.data ?? []
+  const memberIds = useMemo(() => new Set(db.memberships.filter((m) => m.restaurant_id === rid).map((m) => m.user_id)), [db, version, rid]) // eslint-disable-line react-hooks/exhaustive-deps
+  const events = db.audit.filter(
+    (e) =>
+      (e.restaurant_id === rid || (e.restaurant_id === null && memberIds.has(e.actor_id))) &&
+      (!action || e.action === action) &&
+      (!actor || e.actor_id === Number(actor)) &&
+      (!from || e.created_at.slice(0, 10) >= from) &&
+      (!to || e.created_at.slice(0, 10) <= to),
+  )
   const pager = usePagination(events, 15)
-  const actors = (useTeam(restaurant, { includeOwner: can('owner') }).data ?? []).map((m) => ({ ...m.user, id: m.user_id }))
+  const actors = db.users.filter((u) => memberIds.has(u.id))
   const event = selected && events.find((e) => e.id === selected)
   const name = (e) => fullName({ first_name: e.actor_first_name, last_name: e.actor_last_name, email: e.actor_email })
 
@@ -86,7 +89,7 @@ export default function Audit() {
         <div className="toolbar">
           <Select value={action} onChange={(e) => setAction(e.target.value)} aria-label="Action" style={{ width: 220 }}>
             <option value="">All actions</option>
-            {FILTER_ACTIONS.map((a) => (
+            {AUDIT_ACTIONS.map((a) => (
               <option key={a} value={a}>
                 {humanize(a)}
               </option>
@@ -108,7 +111,6 @@ export default function Audit() {
             </Button>
           )}
         </div>
-        <QueryState query={query} label="audit history">
         <DataTable
           caption="Audit events"
           rows={pager.slice}
@@ -132,7 +134,6 @@ export default function Audit() {
           ]}
         />
         <Pagination {...pager} />
-        </QueryState>
       </Card>
       <Drawer open={Boolean(event)} onClose={() => setSelected(null)} title={event ? humanize(event.action) : ''} description={event ? formatRelative(event.created_at) : ''}>
         {event && (

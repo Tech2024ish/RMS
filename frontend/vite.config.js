@@ -1,29 +1,21 @@
-import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), '')
-  // The Django API sends no CORS headers, so the dev server forwards API calls
-  // to it and the browser only ever talks to one origin. See .env.example.
-  const target = env.VITE_API_PROXY_TARGET || 'http://localhost:8000'
+  const env = loadEnv(mode, '.', '')
+  const proxy = { '/api': { target: env.VITE_API_PROXY_TARGET || 'http://localhost:8000', changeOrigin: true } }
   return {
     devtools: {
       apply: 'serve',
     },
     plugins: [react()],
     server: {
-      proxy: {
-        '/api': { target, changeOrigin: true },
-        '/health': { target, changeOrigin: true },
-      },
+      // In development the app calls /api/v1 on its own origin and Vite forwards it to Django,
+      // so no CORS is involved. Set VITE_API_BASE_URL to call the API directly instead.
+      proxy,
     },
-    preview: {
-      proxy: {
-        '/api': { target, changeOrigin: true },
-        '/health': { target, changeOrigin: true },
-      },
-    },
+    // `npm run preview` serves the production build; the same proxy lets it reach Django locally.
+    preview: { proxy },
   }
 })

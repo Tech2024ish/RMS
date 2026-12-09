@@ -13,7 +13,6 @@ import {
   Input,
   Modal,
   PageHeader,
-  QueryState,
   SearchInput,
   SegmentedControl,
   StatCard,
@@ -25,10 +24,7 @@ import {
 } from '../../../components/ui'
 import { useWorkspace } from '../../../context/AppContexts'
 import { attempt, useData } from '../../../data/store'
-import { useGateway, useMemberActivity, useTeam } from '../../../data/gateway'
-import { API_MODE } from '../../../api/config'
 import { formatDate, formatRelative, fullName } from '../../../utils/format'
-import { useSubmit } from '../../../utils/useAsync'
 import { DAY_MS, useNow } from '../../../utils/useNow'
 
 const ROLE_HELP = {
@@ -36,54 +32,39 @@ const ROLE_HELP = {
   staff: 'Takes orders and reservations, records payments and stock movements.',
 }
 
-function InviteModal({ open, onClose, onAdded, rid }) {
-  const gateway = useGateway()
+function InviteModal({ open, onClose, rid }) {
+  const { actions } = useData()
   const toast = useToast()
-  // The API adds members by account ID (`user_id`); it has no lookup by email.
-  const form = useForm(
-    { email: '', user_id: '', role: 'staff' },
-    schema(API_MODE ? { user_id: (v) => (!/^\d+$/.test(String(v).trim()) || Number(v) < 1 ? 'Enter the account ID, a whole number.' : '') } : { email: rules.email }),
-  )
-  const [submit, saving] = useSubmit(
-    form.handleSubmit(async (values) => {
-      const ok = await attempt(() => gateway.addMember(rid, API_MODE ? { user_id: Number(values.user_id), role: values.role } : { email: values.email, role: values.role }), {
-        toast,
-        setErrors: form.setErrors,
-        success: ['Team member added', API_MODE ? `Account #${values.user_id} is now ${values.role === 'manager' ? 'a manager' : 'staff'}.` : `${values.email} can now sign in to this restaurant.`],
-      })
-      if (ok) {
-        onAdded()
-        onClose()
-      }
-    }),
-  )
+  const form = useForm({ email: '', role: 'staff' }, schema({ email: rules.email }))
+  const submit = form.handleSubmit(async (values) => {
+    const ok = await attempt(() => actions.addMember(rid, values), {
+      toast,
+      setErrors: form.setErrors,
+      success: ['Team member added', `${values.email} can now sign in to this restaurant.`],
+    })
+    if (ok) onClose()
+  })
   return (
     <Modal
       open={open}
       onClose={onClose}
       title="Add a team member"
-      description={API_MODE ? 'They need a RMS account. Ask them for the account ID shown when they sign in.' : 'They need a RMS business account. Use the email they signed up with.'}
+      description="They need a RMS business account. Use the email they signed up with."
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="invite-form" icon="mail" loading={saving}>
+          <Button type="submit" form="invite-form" icon="mail">
             Add to team
           </Button>
         </>
       }
     >
       <form id="invite-form" className="form-grid" onSubmit={submit} noValidate>
-        {API_MODE ? (
-          <Field label="Account ID" required error={form.errors.user_id} hint="Shown to them after they sign in, while they are not yet part of a restaurant.">
-            <Input inputMode="numeric" autoComplete="off" {...form.bind('user_id')} placeholder="e.g. 42" data-autofocus />
-          </Field>
-        ) : (
-          <Field label="Email address" required error={form.errors.email}>
-            <Input type="email" autoComplete="off" {...form.bind('email')} placeholder="name@restaurant.com" data-autofocus />
-          </Field>
-        )}
+        <Field label="Email address" required error={form.errors.email}>
+          <Input type="email" autoComplete="off" {...form.bind('email')} placeholder="name@restaurant.com" data-autofocus />
+        </Field>
         <div className="field">
           <span className="field__label">Role</span>
           <div className="choice-grid" role="radiogroup" aria-label="Role">
@@ -95,16 +76,15 @@ function InviteModal({ open, onClose, onAdded, rid }) {
             ))}
           </div>
         </div>
-        {!API_MODE && <Alert tone="info">Try a demo account: yusuf.demir@olea.demo is already a member at Olea. Use priya@saffronsmoke.demo to add someone new.</Alert>}
+        <Alert tone="info">Try a demo account: yusuf.demir@olea.demo is already a member at Olea. Use priya@saffronsmoke.demo to add someone new.</Alert>
       </form>
     </Modal>
   )
 }
 
 export default function Team() {
-  const { user } = useData()
-  const gateway = useGateway()
-  const { rid, restaurant, can, allowed } = useWorkspace()
+  const { db, version, actions, user } = useData()
+  const { rid, restaurant, can } = useWorkspace()
   const toast = useToast()
   const [inviting, setInviting] = useState(false)
   const [query, setQuery] = useState('')
@@ -114,20 +94,19 @@ export default function Team() {
   const now = useNow()
   const owner = can('owner')
 
-  const team = useTeam(restaurant, { includeOwner: owner })
   const members = useMemo(
-    () => (team.data ?? []).slice().sort((a, b) => ['owner', 'manager', 'staff'].indexOf(a.role) - ['owner', 'manager', 'staff'].indexOf(b.role)),
-    [team.data],
+    () =>
+      db.memberships
+        .filter((m) => m.restaurant_id === rid)
+        .map((m) => ({ ...m, user: db.users.find((u) => u.id === m.user_id) }))
+        .sort((a, b) => ['owner', 'manager', 'staff'].indexOf(a.role) - ['owner', 'manager', 'staff'].indexOf(b.role)),
+    [db, version, rid], // eslint-disable-line react-hooks/exhaustive-deps
   )
   const visible = members.filter((m) => (role === 'all' || m.role === role) && `${fullName(m.user)} ${m.email}`.toLowerCase().includes(query.toLowerCase()))
   const member = selected && members.find((m) => m.id === selected)
-  const activity = useMemberActivity(rid, member?.user_id, { enabled: Boolean(member) && allowed('viewAudit') }).data ?? []
-  // The API does not expose account status or sign-in times for members.
-  const known = (m) => m.user?.last_login !== undefined
+  const activity = member ? db.audit.filter((e) => e.actor_id === member.user_id && (e.restaurant_id === rid || e.restaurant_id === null)).slice(0, 5) : []
 
-  const changeRole = async (m, next) => {
-    if (await attempt(() => gateway.changeMemberRole(rid, m.id, next), { toast, success: `${fullName(m.user)} is now ${next}` })) team.reload()
-  }
+  const changeRole = (m, next) => attempt(() => actions.changeMemberRole(m.id, next), { toast, success: `${fullName(m.user)} is now ${next}` })
 
   return (
     <>
@@ -140,19 +119,13 @@ export default function Team() {
         <StatCard label="Team members" icon="users" value={members.length} hint="Including the owner" />
         <StatCard label="Managers" icon="shield" value={members.filter((m) => m.role === 'manager').length} hint="Full operational access" />
         <StatCard label="Staff" icon="user" value={members.filter((m) => m.role === 'staff').length} hint="Service access" />
-        <StatCard
-          label="Active this week"
-          icon="activity"
-          value={API_MODE ? '—' : members.filter((m) => m.user?.last_login && now - new Date(m.user.last_login) < 7 * DAY_MS).length}
-          hint={API_MODE ? 'Sign-in times are not available yet' : 'Signed in within 7 days'}
-        />
+        <StatCard label="Active this week" icon="activity" value={members.filter((m) => m.user?.last_login && now - new Date(m.user.last_login) < 7 * DAY_MS).length} hint="Signed in within 7 days" />
       </div>
       {!owner && (
         <div style={{ marginBottom: 16 }}>
           <Alert tone="info">Only the restaurant owner can add members or change roles.</Alert>
         </div>
       )}
-      <QueryState query={team} label="the team">
       <Card flush>
         <div className="toolbar">
           <SearchInput label="Search team" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -190,8 +163,8 @@ export default function Team() {
               ),
             },
             { key: 'role', header: 'Role', render: (m) => <StatusBadge status={m.role} /> },
-            { key: 'status', header: 'Status', render: (m) => (known(m) ? <StatusBadge status={m.user?.is_active ? 'active' : 'deactivated'} /> : <span className="text-subtle">—</span>) },
-            { key: 'last', header: 'Last active', render: (m) => (!known(m) ? '—' : m.user?.last_login ? formatRelative(m.user.last_login) : 'Never') },
+            { key: 'status', header: 'Status', render: (m) => <StatusBadge status={m.user?.is_active ? 'active' : 'deactivated'} /> },
+            { key: 'last', header: 'Last active', render: (m) => (m.user?.last_login ? formatRelative(m.user.last_login) : 'Never') },
             { key: 'joined', header: 'Member since', mobile: false, render: (m) => formatDate(m.created_at) },
             {
               key: 'actions',
@@ -214,7 +187,6 @@ export default function Team() {
           ]}
         />
       </Card>
-      </QueryState>
 
       <Drawer
         open={Boolean(member)}
@@ -236,10 +208,9 @@ export default function Team() {
             <DetailList
               items={[
                 ['Role', <StatusBadge key="r" status={member.role} />],
-                ['Account', known(member) ? <StatusBadge key="s" status={member.user?.is_active ? 'active' : 'deactivated'} /> : '—'],
-                ['Account ID', member.user_id],
+                ['Account', <StatusBadge key="s" status={member.user?.is_active ? 'active' : 'deactivated'} />],
                 ['Member since', formatDate(member.created_at)],
-                ['Last sign-in', !known(member) ? '—' : member.user?.last_login ? formatRelative(member.user.last_login) : 'Never'],
+                ['Last sign-in', member.user?.last_login ? formatRelative(member.user.last_login) : 'Never'],
               ]}
             />
             {owner && member.role !== 'owner' && (
@@ -274,17 +245,14 @@ export default function Team() {
         )}
       </Drawer>
 
-      {inviting && <InviteModal open onClose={() => setInviting(false)} onAdded={team.reload} rid={rid} />}
+      {inviting && <InviteModal open onClose={() => setInviting(false)} rid={rid} />}
       <ConfirmDialog
         open={Boolean(removing)}
         onClose={() => setRemoving(null)}
-        onConfirm={async () => {
-          const target = removing
+        onConfirm={() => {
+          attempt(() => actions.removeMember(removing.id), { toast, success: `${fullName(removing.user)} removed from the team` })
           setRemoving(null)
-          if (await attempt(() => gateway.removeMember(rid, target.id), { toast, success: `${fullName(target.user)} removed from the team` })) {
-            setSelected(null)
-            team.reload()
-          }
+          setSelected(null)
         }}
         title={`Remove ${removing ? fullName(removing.user) : ''}?`}
         body={`They lose access to ${restaurant.name} immediately. Their past orders, payments and audit history are kept.`}

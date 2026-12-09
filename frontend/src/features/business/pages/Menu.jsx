@@ -12,7 +12,6 @@ import {
   Input,
   Modal,
   PageHeader,
-  QueryState,
   SearchInput,
   SegmentedControl,
   Select,
@@ -25,35 +24,27 @@ import {
   useToast,
 } from '../../../components/ui'
 import { useWorkspace } from '../../../context/AppContexts'
-import { attempt } from '../../../data/store'
-import { useGateway, useItemSales, useMenu } from '../../../data/gateway'
+import { attempt, useData } from '../../../data/store'
+import { itemSales, menuCategories, menuItems, ordersInRange } from '../../../data/selectors'
 import { cx } from '../../../utils/cx'
 import { addDays, formatDate, formatMoney, toISODate, today } from '../../../utils/format'
-import { useSubmit } from '../../../utils/useAsync'
 
 // Field limits of the menu API (backend/domain/menu/models.py).
 const maxLength = (n) => (v) => (String(v ?? '').length > n ? `Use ${n} characters or fewer.` : '')
 const MAX_PRICE = 99999999.99
 
-function CategoryModal({ open, onClose, onSaved, category, rid, nextPosition }) {
-  const gateway = useGateway()
+function CategoryModal({ open, onClose, category, rid }) {
+  const { actions } = useData()
   const toast = useToast()
   const form = useForm({ name: category?.name ?? '', description: category?.description ?? '' }, schema({ name: [rules.required('Category name'), maxLength(100)] }))
-  const [submit, saving] = useSubmit(
-    form.handleSubmit(async (values) => {
-      // The demo store numbers new categories itself; the API takes the position from the request.
-      const fields = category ? values : { ...values, position: nextPosition }
-      const ok = await attempt(() => gateway.saveCategory(rid, fields, category?.id), {
-        toast,
-        setErrors: form.setErrors,
-        success: category ? 'Category updated' : 'Category created',
-      })
-      if (ok) {
-        onSaved()
-        onClose()
-      }
-    }),
-  )
+  const submit = form.handleSubmit(async (values) => {
+    const ok = await attempt(() => actions.saveCategory(rid, values, category?.id), {
+      toast,
+      setErrors: form.setErrors,
+      success: category ? 'Category updated' : 'Category created',
+    })
+    if (ok) onClose()
+  })
   return (
     <Modal
       open={open}
@@ -65,7 +56,7 @@ function CategoryModal({ open, onClose, onSaved, category, rid, nextPosition }) 
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="category-form" loading={saving}>
+          <Button type="submit" form="category-form">
             {category ? 'Save changes' : 'Create category'}
           </Button>
         </>
@@ -83,8 +74,8 @@ function CategoryModal({ open, onClose, onSaved, category, rid, nextPosition }) 
   )
 }
 
-function DishEditor({ open, onClose, onSaved, dish, categories, defaultCategory }) {
-  const gateway = useGateway()
+function DishEditor({ open, onClose, dish, categories, defaultCategory }) {
+  const { actions } = useData()
   const toast = useToast()
   const form = useForm(
     {
@@ -103,19 +94,14 @@ function DishEditor({ open, onClose, onSaved, dish, categories, defaultCategory 
       ],
     }),
   )
-  const [submit, saving] = useSubmit(
-    form.handleSubmit(async (values) => {
-      const ok = await attempt(() => gateway.saveItem(values, dish?.id), {
-        toast,
-        setErrors: form.setErrors,
-        success: dish ? ['Dish updated', values.name] : ['Dish added to the menu', values.name],
-      })
-      if (ok) {
-        onSaved()
-        onClose()
-      }
-    }),
-  )
+  const submit = form.handleSubmit(async (values) => {
+    const ok = await attempt(() => actions.saveItem(values, dish?.id), {
+      toast,
+      setErrors: form.setErrors,
+      success: dish ? ['Dish updated', values.name] : ['Dish added to the menu', values.name],
+    })
+    if (ok) onClose()
+  })
   return (
     <Drawer
       open={open}
@@ -127,7 +113,7 @@ function DishEditor({ open, onClose, onSaved, dish, categories, defaultCategory 
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="dish-form" loading={saving}>
+          <Button type="submit" form="dish-form">
             {dish ? 'Save changes' : 'Add dish'}
           </Button>
         </>
@@ -162,7 +148,7 @@ function DishEditor({ open, onClose, onSaved, dish, categories, defaultCategory 
   )
 }
 
-function DishDetails({ dish, category, sales, showSales, editable, onClose, onEdit }) {
+function DishDetails({ dish, category, sales, onClose, onEdit }) {
   return (
     <Drawer
       open={Boolean(dish)}
@@ -170,11 +156,9 @@ function DishDetails({ dish, category, sales, showSales, editable, onClose, onEd
       title={dish?.name}
       description={category?.name}
       footer={
-        editable && (
-          <Button icon="edit" onClick={onEdit}>
-            Edit dish
-          </Button>
-        )
+        <Button icon="edit" onClick={onEdit}>
+          Edit dish
+        </Button>
       }
     >
       {dish && (
@@ -184,10 +168,9 @@ function DishDetails({ dish, category, sales, showSales, editable, onClose, onEd
             items={[
               ['Price', <span key="p" className="price">{formatMoney(dish.price)}</span>],
               ['Availability', dish.is_available ? <Badge key="a" tone="success" dot>Available</Badge> : <Badge key="a" dot>Unavailable</Badge>],
-              ['Sold · last 30 days', showSales ? sales?.quantity_sold ?? 0 : '—'],
-              ['Revenue · last 30 days', showSales ? formatMoney(sales?.gross_sales ?? 0) : '—'],
-              // The public menu (read by managers and staff) carries no dates.
-              ['Added', dish.created_at ? formatDate(dish.created_at) : '—'],
+              ['Sold · last 30 days', sales?.quantity_sold ?? 0],
+              ['Revenue · last 30 days', formatMoney(sales?.gross_sales ?? 0)],
+              ['Added', formatDate(dish.created_at)],
             ]}
           />
         </div>
@@ -197,12 +180,10 @@ function DishDetails({ dish, category, sales, showSales, editable, onClose, onEd
 }
 
 export default function Menu() {
-  const gateway = useGateway()
+  const { db, version, actions } = useData()
   const { rid, allowed } = useWorkspace()
   const toast = useToast()
   const editable = allowed('manageMenu')
-  // Sales figures come from the reports API, which staff may not read.
-  const showSales = allowed('viewReports')
   const [activeCategory, setActiveCategory] = useState('all')
   const [query, setQuery] = useState('')
   const [availability, setAvailability] = useState('all')
@@ -211,11 +192,14 @@ export default function Menu() {
   const [viewing, setViewing] = useState(null)
   const [deleting, setDeleting] = useState(null)
 
-  const menu = useMenu(rid, { manage: editable })
-  const salesQuery = useItemSales(rid, toISODate(addDays(new Date(), -29)), today(), { enabled: showSales })
-  const categories = menu.data?.categories ?? []
-  const items = menu.data?.items ?? []
-  const sales = useMemo(() => new Map((salesQuery.data ?? []).map((s) => [s.menu_item_id, s])), [salesQuery.data])
+  const { categories, items, sales } = useMemo(() => {
+    const orders = ordersInRange(db, rid, toISODate(addDays(new Date(), -29)), today())
+    return {
+      categories: menuCategories(db, rid),
+      items: menuItems(db, rid),
+      sales: new Map(itemSales(orders).map((s) => [s.menu_item_id, s])),
+    }
+  }, [db, version, rid]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const visible = items.filter(
     (i) =>
@@ -227,32 +211,19 @@ export default function Menu() {
   const avgPrice = items.length ? items.reduce((s, i) => s + Number(i.price), 0) / items.length : 0
   const currentCategory = categories.find((c) => c.id === activeCategory)
 
-  const toggleAvailability = async (dish) => {
-    const ok = await attempt(() => gateway.saveItem({ ...dish, is_available: !dish.is_available }, dish.id), {
+  const toggleAvailability = (dish) =>
+    attempt(() => actions.saveItem({ ...dish, is_available: !dish.is_available }, dish.id), {
       toast,
       success: [`${dish.name} ${dish.is_available ? 'marked unavailable' : 'is available again'}`],
     })
-    if (ok) menu.reload()
-  }
 
-  const setCategoryVisible = async (is_active) => {
-    const ok = await attempt(() => gateway.saveCategory(rid, { ...currentCategory, is_active }, currentCategory.id), {
-      toast,
-      success: is_active ? 'Category visible to guests' : 'Category hidden from guests',
-    })
-    if (ok) menu.reload()
-  }
-
-  const confirmDelete = async () => {
-    const target = deleting
+  const confirmDelete = () => {
+    if (deleting.type === 'dish') attempt(() => actions.deleteItem(deleting.item.id), { toast, success: 'Dish deleted' })
+    else {
+      attempt(() => actions.deleteCategory(deleting.item.id), { toast, success: 'Category deleted' })
+      setActiveCategory('all')
+    }
     setDeleting(null)
-    const ok =
-      target.type === 'dish'
-        ? await attempt(() => gateway.deleteItem(target.item.id), { toast, success: 'Dish deleted' })
-        : await attempt(() => gateway.deleteCategory(target.item.id), { toast, success: 'Category deleted' })
-    if (!ok) return
-    if (target.type === 'category') setActiveCategory('all')
-    menu.reload()
   }
 
   return (
@@ -274,7 +245,6 @@ export default function Menu() {
         }
       />
 
-      <QueryState query={menu} label="the menu">
       <div className="grid grid--4" style={{ marginBottom: 24 }}>
         <StatCard label="Categories" icon="tag" value={categories.length} hint={`${categories.filter((c) => !c.is_active).length} hidden`} />
         <StatCard label="Dishes" icon="utensils" value={items.length} hint="Across all categories" />
@@ -319,7 +289,7 @@ export default function Menu() {
                   <Switch
                     checked={currentCategory.is_active}
                     label={`Show ${currentCategory.name} on menu`}
-                    onChange={setCategoryVisible}
+                    onChange={(is_active) => attempt(() => actions.saveCategory(rid, { ...currentCategory, is_active }, currentCategory.id), { toast, success: is_active ? 'Category visible to guests' : 'Category hidden from guests' })}
                   />
                 </div>
                 <DropdownMenu
@@ -354,10 +324,7 @@ export default function Menu() {
                       )}
                     </div>
                     <p className="dish-card__desc">{dish.description}</p>
-                    <p className="text-xs text-subtle">
-                      {categories.find((c) => c.id === dish.category)?.name}
-                      {showSales && ` · ${sales.get(dish.id)?.quantity_sold ?? 0} sold in 30 days`}
-                    </p>
+                    <p className="text-xs text-subtle">{categories.find((c) => c.id === dish.category)?.name} · {sales.get(dish.id)?.quantity_sold ?? 0} sold in 30 days</p>
                     <div className="dish-card__foot">
                       <span className="price">{formatMoney(dish.price)}</span>
                       <div className="row" style={{ '--gap': '8px' }}>
@@ -379,27 +346,15 @@ export default function Menu() {
           </div>
         </Card>
       </div>
-      </QueryState>
 
       {editor && (
-        <DishEditor open onClose={() => setEditor(null)} onSaved={menu.reload} dish={editor.dish} categories={categories} defaultCategory={currentCategory?.id} />
+        <DishEditor open onClose={() => setEditor(null)} dish={editor.dish} categories={categories} defaultCategory={currentCategory?.id} />
       )}
-      {categoryModal && (
-        <CategoryModal
-          open
-          onClose={() => setCategoryModal(null)}
-          onSaved={menu.reload}
-          category={categoryModal.id ? categoryModal : null}
-          rid={rid}
-          nextPosition={Math.max(-1, ...categories.map((c) => c.position)) + 1}
-        />
-      )}
+      {categoryModal && <CategoryModal open onClose={() => setCategoryModal(null)} category={categoryModal.id ? categoryModal : null} rid={rid} />}
       <DishDetails
         dish={viewing}
         category={categories.find((c) => c.id === viewing?.category)}
         sales={viewing && sales.get(viewing.id)}
-        showSales={showSales}
-        editable={editable}
         onClose={() => setViewing(null)}
         onEdit={() => {
           setEditor({ dish: viewing })

@@ -132,3 +132,46 @@ class RestaurantMembershipAPITests(TestCase):
         )
         self.client.defaults.pop("HTTP_AUTHORIZATION")
         self.assertEqual(self.client.get(self.members_url()).status_code, 401)
+
+
+class AddMemberByEmailTests(TestCase):
+    """Owners may identify a new member by the email of an existing account."""
+
+    def setUp(self):
+        self.owner = User.objects.create_user("owner@example.com", "Secure-password-123")
+        self.manager = User.objects.create_user("manager@example.com", "Secure-password-123")
+        self.newcomer = User.objects.create_user("New.Cook@example.com", "Secure-password-123")
+        self.restaurant = Restaurant.objects.create(owner=self.owner, name="Cafe A")
+        RestaurantMembership.objects.create(
+            restaurant=self.restaurant, user=self.manager, role=RestaurantMembership.Role.MANAGER
+        )
+        self.url = f"/api/v1/restaurants/{self.restaurant.id}/members/"
+
+    def post(self, user, data):
+        token = RefreshToken.for_user(user).access_token
+        return self.client.post(self.url, data, HTTP_AUTHORIZATION=f"Bearer {token}")
+
+    def test_owner_adds_existing_account_by_email_case_insensitively(self):
+        response = self.post(self.owner, {"email": "new.cook@EXAMPLE.com", "role": "staff"})
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["user_id"], self.newcomer.id)
+
+    def test_unknown_email_and_missing_identity_are_field_errors(self):
+        unknown = self.post(self.owner, {"email": "ghost@example.com", "role": "staff"})
+        self.assertEqual(unknown.status_code, 400)
+        self.assertIn("email", unknown.json())
+        missing = self.post(self.owner, {"role": "staff"})
+        self.assertEqual(missing.status_code, 400)
+        self.assertIn("user_id", missing.json())
+
+    def test_existing_member_and_owner_emails_are_rejected(self):
+        for email in ("manager@example.com", "owner@example.com"):
+            with self.subTest(email=email):
+                response = self.post(self.owner, {"email": email, "role": "staff"})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("email", response.json())
+
+    def test_manager_cannot_add_members_by_email(self):
+        response = self.post(self.manager, {"email": "new.cook@example.com", "role": "staff"})
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(RestaurantMembership.objects.filter(user=self.newcomer).exists())
