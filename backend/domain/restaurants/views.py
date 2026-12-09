@@ -46,7 +46,7 @@ class RestaurantViewSet(viewsets.ModelViewSet):
         return restaurants_for_owner(owner=self.request.user)
 
     def perform_create(self, serializer):
-        create_restaurant(owner=self.request.user, **serializer.validated_data)
+        serializer.instance = create_restaurant(owner=self.request.user, **serializer.validated_data)
 
     @action(detail=True, methods=["get"], permission_classes=[AllowAny], url_path="menu")
     def public_menu(self, request, pk=None):
