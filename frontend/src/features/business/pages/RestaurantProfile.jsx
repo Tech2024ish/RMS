@@ -1,4 +1,4 @@
-import { Button, Card, DetailList, Field, Input, PageHeader, StatusBadge, Textarea, rules, schema, useForm, useToast } from '../../../components/ui'
+import { Button, Card, DetailList, Field, Input, PageHeader, Select, StatusBadge, Textarea, rules, schema, useForm, useToast } from '../../../components/ui'
 import { useWorkspace } from '../../../context/AppContexts'
 import { attempt, useData } from '../../../data/store'
 import { formatDate } from '../../../utils/format'
@@ -18,16 +18,40 @@ export default function RestaurantProfile() {
       address: restaurant.address,
       phone: restaurant.phone,
       cuisine: restaurant.listing?.cuisine ?? '',
+      neighborhood: restaurant.listing?.neighborhood ?? '',
+      price_level: String(restaurant.listing?.price_level ?? 2),
+      image: restaurant.listing?.image ?? '',
+      tags: (restaurant.listing?.tags ?? []).join(', '),
     },
-    schema({ name: rules.required('Restaurant name'), phone: (v) => (v && !/^[+\d][\d\s()-]{6,}$/.test(v) ? 'Enter a valid phone number.' : '') }),
+    schema({
+      name: rules.required('Restaurant name'),
+      phone: (v) => (v && !/^[+\d][\d\s()-]{6,}$/.test(v) ? 'Enter a valid phone number.' : ''),
+      image: (v) => (v && !/^https?:\/\//.test(v) ? 'Use a web address starting with https://' : ''),
+    }),
   )
 
-  const save = form.handleSubmit(({ cuisine, ...values }) =>
-    attempt(() => actions.updateRestaurant(restaurant.id, { ...values, listing: { ...restaurant.listing, cuisine } }), {
+  const save = form.handleSubmit(({ cuisine, neighborhood, price_level, image, tags, ...values }) =>
+    attempt(
+      () =>
+        actions.updateRestaurant(restaurant.id, {
+          ...values,
+          listing: {
+            cuisine,
+            neighborhood,
+            price_level: Number(price_level),
+            image,
+            tags: tags
+              .split(',')
+              .map((t) => t.trim())
+              .filter(Boolean),
+          },
+        }),
+      {
       toast,
       setErrors: form.setErrors,
       success: 'Restaurant profile saved',
-    }),
+      },
+    ),
   )
 
   return (
@@ -45,8 +69,25 @@ export default function RestaurantProfile() {
             <Field label="Phone" error={form.errors.phone}>
               <Input type="tel" {...form.bind('phone')} disabled={!editable} />
             </Field>
-            <Field label="Address" className="span-2">
+            <Field label="Address">
               <Input {...form.bind('address')} disabled={!editable} />
+            </Field>
+            <Field label="Neighbourhood" hint="Helps guests find you nearby.">
+              <Input {...form.bind('neighborhood')} disabled={!editable} />
+            </Field>
+            <Field label="Price level">
+              <Select {...form.bind('price_level')} disabled={!editable}>
+                <option value="1">$ · Budget</option>
+                <option value="2">$$ · Moderate</option>
+                <option value="3">$$$ · Upscale</option>
+                <option value="4">$$$$ · Fine dining</option>
+              </Select>
+            </Field>
+            <Field label="Tags" hint="Comma separated, e.g. Outdoor seating, Vegan options." error={form.errors.tags}>
+              <Input {...form.bind('tags')} disabled={!editable} />
+            </Field>
+            <Field label="Cover photo URL" hint="A link to a landscape photo of your food or dining room." error={form.errors.image} className="span-2">
+              <Input type="url" {...form.bind('image')} disabled={!editable} />
             </Field>
             <Field label="Description" hint="A sentence or two about your food and atmosphere." className="span-2">
               <Textarea rows={4} {...form.bind('description')} disabled={!editable} />

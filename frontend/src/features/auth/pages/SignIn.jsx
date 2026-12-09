@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Alert, Button, Checkbox, Field, Input, PasswordInput, rules, schema, useForm } from '../../../components/ui'
-import { DEMO_ACCOUNTS, HOME } from '../../../config/routes'
+import { HOME } from '../../../config/routes'
 import { attempt, useData } from '../../../data/store'
 import { AuthLayout } from '../AuthLayout'
 
@@ -41,24 +41,26 @@ export function SignIn({ experience }) {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const copy = COPY[experience]
-  const form = useForm({ email: '', password: '', remember: true }, schema({ email: rules.email, password: rules.required('Password') }))
+  // Accounts with two-step verification are asked for an authenticator code after the password.
+  const [needsCode, setNeedsCode] = useState(false)
+  const form = useForm({ email: '', password: '', remember: true, otp: '' }, schema({ email: rules.email, password: rules.required('Password') }))
 
   const submit = form.handleSubmit(async (values) => {
     setError('')
     setLoading(true)
-    const user = await attempt(() => actions.login(values.email, values.password, experience, values.remember), {
-      setErrors: (e) => setError(e.detail ?? Object.values(e)[0]),
+    const user = await attempt(() => actions.login(values.email, values.password, experience, values.remember, values.otp.trim()), {
+      setErrors: (e) => {
+        if (e.otp) {
+          setNeedsCode(true)
+          if (values.otp) form.setErrors({ otp: e.otp })
+          return
+        }
+        setError(e.detail ?? Object.values(e)[0])
+      },
     })
     setLoading(false)
     if (user) navigate(location.state?.from ?? HOME[experience], { replace: true })
   })
-
-  // Teams and customers authenticate against the API. Only the admin console is a demo preview.
-  const demo = experience === 'admin' ? DEMO_ACCOUNTS.admin : null
-  const fillDemo = () => {
-    form.setValues((v) => ({ ...v, ...demo }))
-    setError('')
-  }
 
   return (
     <AuthLayout variant={experience}>
@@ -84,27 +86,16 @@ export function SignIn({ experience }) {
         >
           <PasswordInput {...form.bind('password')} />
         </Field>
+        {needsCode && (
+          <Field label="Authenticator code" required error={form.errors.otp} hint="Two-step verification is on. Enter the 6-digit code from your authenticator app.">
+            <Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus {...form.bind('otp')} />
+          </Field>
+        )}
         <Checkbox label="Keep me signed in on this device" {...form.bind('remember')} checked={form.values.remember} />
         <Button type="submit" size="lg" block loading={loading} variant={experience === 'admin' ? 'ink' : 'primary'}>
           {loading ? 'Signing in…' : 'Sign in'}
         </Button>
       </form>
-
-      {demo && (
-        <div className="demo-hint" style={{ marginTop: 24 }}>
-          <div className="row row--between">
-            <span className="truncate">
-              <span className="strong">Preview with demo data</span>
-              <span className="text-muted truncate" style={{ display: 'block' }}>
-                This area is not connected to the server yet. {demo.email} · {demo.password}
-              </span>
-            </span>
-            <Button variant="secondary" size="sm" onClick={fillDemo}>
-              Use demo
-            </Button>
-          </div>
-        </div>
-      )}
 
       {copy.footer && <p className="text-sm text-muted" style={{ marginTop: 24, textAlign: 'center' }}>{copy.footer}</p>}
       {copy.switch && (

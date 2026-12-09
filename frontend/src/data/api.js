@@ -21,6 +21,7 @@ const REFRESH_KEY = 'rms.refresh'
 let accessToken = null
 let refreshPromise = null
 const expiredListeners = new Set()
+const maintenanceListeners = new Set()
 
 export class ApiError extends Error {
   /**
@@ -91,6 +92,12 @@ export function clearTokens() {
   storeRefresh(null)
 }
 
+/** Called with the message when the platform answers 503 for maintenance. */
+export function onMaintenance(listener) {
+  maintenanceListeners.add(listener)
+  return () => maintenanceListeners.delete(listener)
+}
+
 /** Called when a refresh fails: the UI signs the user out. */
 export function onSessionExpired(listener) {
   expiredListeners.add(listener)
@@ -148,8 +155,39 @@ async function send(method, path, { body, query, auth = true } = {}) {
       data = text
     }
   }
+  if (res.status === 503 && data?.maintenance) maintenanceListeners.forEach((fn) => fn(data.detail))
   if (!res.ok) throw new ApiError(res.status, normalizeErrors(res.status, data), data)
   return data
+}
+
+/** Downloads a file (e.g. a CSV export) with the signed-in user's token and saves it. */
+export async function downloadFile(path, query, fallbackName = 'export.csv') {
+  if (!accessToken && storedRefresh()) await refreshAccessToken()
+  const get = () => fetch(buildUrl(path, query), { headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {} })
+  let res = await get().catch(() => null)
+  if (res?.status === 401) {
+    await refreshAccessToken()
+    res = await get().catch(() => null)
+  }
+  if (!res) throw new ApiError(0, normalizeErrors(0))
+  if (!res.ok) {
+    const text = await res.text()
+    let data
+    try {
+      data = JSON.parse(text)
+    } catch {
+      data = text
+    }
+    throw new ApiError(res.status, normalizeErrors(res.status, data), data)
+  }
+  const name = /filename="?([^";]+)"?/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? fallbackName
+  const url = URL.createObjectURL(await res.blob())
+  const link = Object.assign(document.createElement('a'), { href: url, download: name })
+  document.body.append(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  return name
 }
 
 /** Authenticated request; on 401 refreshes the access token once and retries. */
@@ -181,6 +219,7 @@ export const api = {
   get: (path, query) => request('GET', path, { query }),
   post: (path, body) => request('POST', path, { body: body ?? {} }),
   patch: (path, body) => request('PATCH', path, { body }),
+  put: (path, body) => request('PUT', path, { body }),
   delete: (path) => request('DELETE', path),
   getAll,
 }

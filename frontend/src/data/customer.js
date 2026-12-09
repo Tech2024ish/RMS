@@ -2,17 +2,15 @@
  * API-backed data for the customer area (/eat).
  * ---------------------------------------------------------------------------
  * Browsing uses the public endpoints (no sign-in): /public/restaurants/,
- * /restaurants/:id/menu/ and /public/restaurants/:id/availability/.
- * A signed-in customer books and orders through /me/reservations/ and
- * /me/orders/, which the restaurant team then sees in /app.
+ * /restaurants/:id/menu/, /public/restaurants/:id/availability/ and reviews.
+ * A signed-in customer books, orders, saves favourites and reviews through
+ * /me/*, which the restaurant team then sees in /app.
  *
- * Collections use the demo database's shapes so the existing customer screens
- * and selectors work unchanged. Favourites and taste preferences are UI
- * preferences with no backend model: they stay in localStorage per account.
+ * Collections use the frontend data model's shapes so the existing customer
+ * screens and selectors work unchanged. Nothing here is kept in the browser.
  */
 import { api, ApiError } from './api.js'
-
-const LISTING = { cuisine: '', price_level: 2, rating: 0, review_count: 0, neighborhood: '', image: '', accepts_reservations: true, opening_hours: '', tags: [] }
+import { mapRestaurant as mapApiRestaurant } from './remote.js'
 
 export const createCustomerDb = () => ({
   users: [],
@@ -24,32 +22,22 @@ export const createCustomerDb = () => ({
   payments: [],
   tables: [],
   memberships: [],
+  /** Restaurant ids the signed-in guest saved. */
+  favorites: [],
+  /** { cuisines: [], notifications: {...} } from /auth/me/preferences/ */
+  preferences: null,
+  /** rid → public reviews */
+  reviews: {},
+  myReviews: [],
+  /** Restaurants where the guest may leave a review (ordered from or visited). */
+  reviewable: [],
   /** `${rid}|${date}|${party}` → slots from the availability endpoint */
   availability: {},
   menusLoaded: {},
   restaurantsLoaded: false,
 })
 
-function mapRestaurant(r) {
-  const neighborhood = (r.address ?? '').split(',').map((s) => s.trim()).filter(Boolean).at(-1) ?? ''
-  return { ...r, is_active: true, review_state: 'approved', listing: { ...LISTING, neighborhood }, settings: {} }
-}
-
-const prefsKey = (uid) => `rms.customer-prefs.${uid}`
-export function readPrefs(uid) {
-  try {
-    return JSON.parse(localStorage.getItem(prefsKey(uid))) ?? {}
-  } catch {
-    return {}
-  }
-}
-function writePrefs(uid, prefs) {
-  try {
-    localStorage.setItem(prefsKey(uid), JSON.stringify(prefs))
-  } catch {
-    /* ignore */
-  }
-}
+const mapRestaurant = (r) => mapApiRestaurant({ ...r, is_active: true, review_state: 'approved' })
 
 export function createCustomerActions(getDb, getUser, commit) {
   const db = getDb
@@ -75,12 +63,55 @@ export function createCustomerActions(getDb, getUser, commit) {
     commit()
   }
 
+  const stamp = (rows) => rows.map((r) => `${r.id}:${r.status}:${r.updated_at}`).join('|')
+
+  /** Reads the customer's orders and bookings; returns those whose status changed since the last read. */
   async function loadMine() {
     me()
     const [orders, reservations] = await Promise.all([api.getAll('/me/orders/'), api.getAll('/me/reservations/')])
+    const before = { orders: db().orders, reservations: db().reservations }
+    const changed = (prev, next) =>
+      next.filter((row) => {
+        const old = prev.find((p) => p.id === row.id)
+        return old && old.status !== row.status
+      })
+    const updates = db().mineLoaded ? { orders: changed(before.orders, orders), reservations: changed(before.reservations, reservations) } : { orders: [], reservations: [] }
+    if (db().mineLoaded && stamp(orders) === stamp(before.orders) && stamp(reservations) === stamp(before.reservations)) return updates
     db().orders = orders
     db().reservations = reservations.map((r) => ({ ...r, customer_id: getUser().id }))
+    if (!db().mineLoaded) await loadAccount()
+    else setPayments(await api.getAll('/me/payments/'))
+    db().mineLoaded = true
     commit()
+    return updates
+  }
+
+  /** Favourites, preferences, payment records and reviews: read once per sign-in and after changes. */
+  async function loadAccount() {
+    const [favorites, preferences, payments, reviews] = await Promise.all([
+      api.get('/me/favorites/'),
+      api.get('/auth/me/preferences/'),
+      api.getAll('/me/payments/'),
+      api.get('/me/reviews/', { page_size: 100 }),
+    ])
+    db().favorites = favorites.restaurant_ids
+    db().preferences = preferences
+    setPayments(payments)
+    db().myReviews = reviews.results
+    db().reviewable = reviews.reviewable_restaurant_ids
+    commit()
+  }
+
+  /** Payment records, with refunds as rows so balances match the restaurant's. */
+  function setPayments(payments) {
+    db().payments = payments
+    db().refunds = payments.filter((p) => Number(p.refunded_amount) > 0).map((p) => ({ id: p.id, order_id: p.order_id, amount: p.refunded_amount }))
+  }
+
+  async function loadReviews(rid) {
+    db().reviews[rid] = await api.getAll(`/public/restaurants/${rid}/reviews/`)
+    commit()
+    return db().reviews[rid]
   }
 
   return {
@@ -104,6 +135,32 @@ export function createCustomerActions(getDb, getUser, commit) {
       await api.delete(`/me/reservations/${id}/`)
       await loadMine()
     },
+    /** Free times for moving a booking (its own table time counts as free). */
+    loadRescheduleAvailability: async (id, date, partySize) => (await api.get(`/me/reservations/${id}/availability/`, { date, party_size: partySize })).slots,
+    rescheduleReservation: async (id, changes) => {
+      me()
+      const res = await api.patch(`/me/reservations/${id}/`, changes)
+      await loadMine()
+      return res
+    },
+    /** Withdraw an order the restaurant has not accepted yet. */
+    cancelMyOrder: async (id) => {
+      me()
+      await api.delete(`/me/orders/${id}/`)
+      await loadMine()
+    },
+    loadReviews,
+    postReview: async (rid, { rating, comment = '' }) => {
+      me()
+      const review = await api.post('/me/reviews/', { restaurant_id: rid, rating: Number(rating), comment })
+      await Promise.all([loadAccount(), loadReviews(rid), loadRestaurants()])
+      return review
+    },
+    deleteReview: async (review) => {
+      me()
+      await api.delete(`/me/reviews/${review.id}/`)
+      await Promise.all([loadAccount(), loadReviews(review.restaurant_id), loadRestaurants()])
+    },
     placeOrder: async (rid, { notes = '', items, reservation_id = null }) => {
       me()
       const order = await api.post('/me/orders/', { restaurant_id: rid, notes, reservation_id, items })
@@ -111,20 +168,19 @@ export function createCustomerActions(getDb, getUser, commit) {
       return order
     },
     toggleFavorite: async (rid) => {
-      const user = me()
-      const prefs = readPrefs(user.id)
-      const favorites = new Set(prefs.favorites ?? [])
-      if (favorites.has(rid)) favorites.delete(rid)
-      else favorites.add(rid)
-      writePrefs(user.id, { ...prefs, favorites: [...favorites] })
+      me()
+      const saved = db().favorites.includes(rid)
+      if (saved) await api.delete(`/me/favorites/${rid}/`)
+      else await api.put(`/me/favorites/${rid}/`)
+      db().favorites = saved ? db().favorites.filter((x) => x !== rid) : [...db().favorites, rid]
       commit()
     },
-    updateProfile: async ({ preferences, ...fields }) => {
-      const user = me()
-      if (Object.keys(fields).some((k) => k !== 'phone')) throw new ApiError(405, { detail: 'Profile editing is not available yet: the API exposes the profile read-only.' })
-      // Only taste preferences are kept, on this device; the API profile is read-only.
-      if (preferences) writePrefs(user.id, { ...readPrefs(user.id), preferences })
+    /** Favourite cuisines and notification choices (PATCH /auth/me/preferences/). */
+    savePreferences: async ({ cuisines, notifications }) => {
+      me()
+      db().preferences = await api.patch('/auth/me/preferences/', { ...(cuisines ? { cuisines } : {}), ...(notifications ? { notifications } : {}) })
       commit()
+      return db().preferences
     },
   }
 }

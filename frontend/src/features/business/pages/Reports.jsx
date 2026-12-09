@@ -3,7 +3,7 @@ import { Button, Card, DataTable, PageHeader, SegmentedControl, StatCard, Status
 import { BarChart, DonutChart, TrendChart } from '../../../components/charts/Charts'
 import { DateRangeFilter, useDateRange } from '../../../components/DateRange'
 import { useWorkspace } from '../../../context/AppContexts'
-import { useData } from '../../../data/store'
+import { attempt, useData } from '../../../data/store'
 import {
   change,
   inventoryFor,
@@ -28,7 +28,7 @@ const STATUS_COLORS = {
 }
 
 export default function Reports() {
-  const { db, version } = useData()
+  const { db, version, actions } = useData()
   const { rid, restaurant } = useWorkspace()
   const toast = useToast()
   const range = useDateRange('30d')
@@ -62,6 +62,10 @@ export default function Reports() {
     toast.success('Export ready', `${rows.length} rows downloaded as CSV`)
   }
 
+  /** Server-side CSV (the authoritative figures; each export is recorded in the audit log). */
+  const serverExport = (report, extra = {}) =>
+    attempt(() => actions.exportReport(rid, report, { start_date: range.start, end_date: range.end, ...extra }), { toast, success: 'Export downloaded' })
+
   const resStatus = (s) => r.reservations.filter((x) => x.status === s).length
   const covers = r.reservations.filter((x) => x.status !== 'cancelled').reduce((s, x) => s + x.party_size, 0)
   const weekday = Array.from({ length: 7 }, (_, i) => {
@@ -77,7 +81,17 @@ export default function Reports() {
       <PageHeader
         title="Reports"
         description="Business results for any period, ready to export for your accountant or investors."
-        actions={<DateRangeFilter range={range} />}
+        actions={
+          <>
+            <Button variant="secondary" icon="download" onClick={() => serverExport('reports/financial-summary')}>
+              Financial summary
+            </Button>
+            <Button variant="secondary" icon="download" onClick={() => serverExport('reports/outstanding-payments')}>
+              Unpaid orders
+            </Button>
+            <DateRangeFilter range={range} />
+          </>
+        }
       />
       <Card flush>
         <div style={{ padding: '0 16px' }}>
@@ -120,7 +134,7 @@ export default function Reports() {
                         { value: 'month', label: 'Month' },
                       ]}
                     />
-                    <Button variant="secondary" size="sm" icon="download" onClick={() => exportCsv(r.trend.map((t) => ({ period: t.period, orders: t.order_count, gross_sales: t.gross_sales.toFixed(2), collected: t.paid_amount.toFixed(2), outstanding: t.outstanding_amount.toFixed(2) })), 'sales-trends')}>
+                    <Button variant="secondary" size="sm" icon="download" onClick={() => serverExport('analytics/sales-trends', { group_by: grouping })}>
                       CSV
                     </Button>
                   </div>
@@ -157,7 +171,7 @@ export default function Reports() {
                 </Card>
                 <Card
                   title="Payment methods"
-                  action={<Button variant="secondary" size="sm" icon="download" onClick={() => exportCsv(r.methods.map((m) => ({ method: m.payment_method, transactions: m.transaction_count, amount: m.total_amount_paid.toFixed(2) })), 'payment-methods')}>CSV</Button>}
+                  action={<Button variant="secondary" size="sm" icon="download" onClick={() => serverExport('reports/payment-methods')}>CSV</Button>}
                 >
                   <DonutChart
                     data={r.methods.map((m, i) => ({ label: m.label, value: m.total_amount_paid, color: `var(--chart-${i + 1})` }))}
@@ -184,7 +198,7 @@ export default function Reports() {
                 </Card>
                 <Card
                   title="Order statuses"
-                  action={<Button variant="secondary" size="sm" icon="download" onClick={() => exportCsv(r.statuses.map((s) => ({ status: s.status, orders: s.order_count, value: s.total_order_value.toFixed(2) })), 'order-statuses')}>CSV</Button>}
+                  action={<Button variant="secondary" size="sm" icon="download" onClick={() => serverExport('reports/order-statuses')}>CSV</Button>}
                 >
                   <DonutChart
                     data={r.statuses.filter((s) => s.order_count).map((s) => ({ label: humanize(s.status), value: s.order_count, color: STATUS_COLORS[s.status] }))}

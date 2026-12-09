@@ -4,7 +4,6 @@ import {
   Alert,
   Button,
   Card,
-  Checkbox,
   ConfirmDialog,
   DetailList,
   Field,
@@ -24,6 +23,16 @@ import { useWorkspace } from '../../../context/AppContexts'
 import { useI18n } from '../../../i18n/I18nProvider'
 import { attempt, useData } from '../../../data/store'
 import { formatDate, formatRelative } from '../../../utils/format'
+import { EmailSetting, NotificationSettings, SignOutOthers, TwoFactorSettings } from '../../shared/AccountSecurity'
+
+const TEAM_NOTIFICATIONS = [
+  { key: 'orders', label: 'New and pending orders', description: 'When a guest places an order online.' },
+  { key: 'reservations', label: 'Reservation requests', description: 'When a guest books or cancels.' },
+  { key: 'stock', label: 'Low stock', description: 'When an item falls to its reorder level.' },
+  { key: 'digest', label: 'Weekly performance digest', description: 'Every Monday morning, by email.' },
+]
+
+const CURRENCIES = ['RWF', 'USD', 'EUR', 'GBP', 'KES', 'UGX', 'TZS']
 
 function SettingRow({ title, body, children }) {
   return (
@@ -63,9 +72,11 @@ export function RestaurantSettings() {
             </SettingRow>
             <SettingRow title="Default sitting length" body="How long a table is held for each booking.">
               <Select value={settings.sitting ?? '120'} disabled={!owner} onChange={(e) => update({ sitting: e.target.value }, 'Sitting length updated')} style={{ width: 140 }}>
+                <option value="60">1 hour</option>
                 <option value="90">90 minutes</option>
                 <option value="120">2 hours</option>
                 <option value="150">2.5 hours</option>
+                <option value="180">3 hours</option>
               </Select>
             </SettingRow>
             <SettingRow title="Confirm bookings automatically" body="Otherwise new bookings wait as pending until staff confirm them.">
@@ -87,9 +98,22 @@ export function RestaurantSettings() {
         </div>
         <div className="stack">
           <Card title="Regional">
+            <SettingRow title="Currency" body="Prices, payments and reports for this restaurant.">
+              <Select
+                value={restaurant.currency ?? 'USD'}
+                disabled={!owner}
+                onChange={(e) => attempt(() => actions.updateRestaurant(restaurant.id, { currency: e.target.value }), { toast, success: 'Currency updated' })}
+                style={{ width: 140 }}
+              >
+                {[...new Set([restaurant.currency ?? 'USD', ...CURRENCIES])].map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </Select>
+            </SettingRow>
             <DetailList
               items={[
-                ['Currency', 'USD ($)'],
                 ['Time zone', Intl.DateTimeFormat().resolvedOptions().timeZone],
                 ['Date format', 'Month day, year'],
               ]}
@@ -132,9 +156,8 @@ export function AccountSettings() {
   const { user, actions } = useData()
   const { t } = useI18n()
   const toast = useToast()
-  const form = useForm({ first_name: user.first_name, last_name: user.last_name }, schema({ first_name: rules.required('First name') }))
-  const [prefs, setPrefs] = useState({ orders: true, reservations: true, stock: true, digest: false })
-  const save = form.handleSubmit(async (values) => attempt(() => actions.updateProfile(values), { toast, success: 'Profile updated' }))
+  const form = useForm({ first_name: user.first_name, last_name: user.last_name, phone: user.phone ?? '' }, schema({ first_name: rules.required('First name') }))
+  const save = form.handleSubmit(async (values) => attempt(() => actions.updateProfile(values), { toast, setErrors: form.setErrors, success: 'Profile updated' }))
   return (
     <>
       <PageHeader title="Account" description="Your personal details and preferences across every restaurant." />
@@ -148,26 +171,17 @@ export function AccountSettings() {
               <Field label="Last name">
                 <Input autoComplete="family-name" {...form.bind('last_name')} />
               </Field>
-              <Field label="Email" hint="Contact support to change the email you sign in with." className="span-2">
-                <Input value={user.email} disabled />
+              <Field label="Phone" error={form.errors.phone} className="span-2">
+                <Input type="tel" autoComplete="tel" {...form.bind('phone')} />
               </Field>
+              <EmailSetting />
               <div className="form-actions span-2">
                 <Button type="submit">Save profile</Button>
               </div>
             </form>
           </Card>
           <Card title="Notifications" subtitle="What we alert you about in the app and by email.">
-            <div className="stack">
-              <Checkbox label="New and pending orders" description="When an order is waiting for confirmation." checked={prefs.orders} onChange={(e) => setPrefs((p) => ({ ...p, orders: e.target.checked }))} />
-              <Checkbox label="Reservation requests" description="When a guest books or cancels." checked={prefs.reservations} onChange={(e) => setPrefs((p) => ({ ...p, reservations: e.target.checked }))} />
-              <Checkbox label="Low stock" description="When an item drops below a quarter of a full delivery." checked={prefs.stock} onChange={(e) => setPrefs((p) => ({ ...p, stock: e.target.checked }))} />
-              <Checkbox label="Weekly performance digest" description="Every Monday morning, by email." checked={prefs.digest} onChange={(e) => setPrefs((p) => ({ ...p, digest: e.target.checked }))} />
-              <div>
-                <Button variant="secondary" onClick={() => toast.success('Notification preferences saved')}>
-                  Save preferences
-                </Button>
-              </div>
-            </div>
+            <NotificationSettings options={TEAM_NOTIFICATIONS} />
           </Card>
         </div>
         <Card title="Appearance">
@@ -189,7 +203,6 @@ export function AccountSettings() {
 export function SecuritySettings() {
   const { user, actions } = useData()
   const toast = useToast()
-  const [signOutAll, setSignOutAll] = useState(false)
   const form = useForm(
     { current_password: '', new_password: '', confirm: '' },
     schema({
@@ -233,28 +246,14 @@ export function SecuritySettings() {
               ]}
             />
             <div style={{ marginTop: 16 }}>
-              <Button variant="secondary" onClick={() => setSignOutAll(true)}>
-                Sign out other sessions
-              </Button>
+              <SignOutOthers />
             </div>
           </Card>
-          <Card title="Two-step verification" subtitle="Coming soon">
-            <p className="text-sm text-muted">Add a code from an authenticator app when you sign in. Available once the authentication service supports it.</p>
+          <Card title="Two-step verification" subtitle="A code from your phone at every sign-in.">
+            <TwoFactorSettings />
           </Card>
         </div>
       </div>
-      <ConfirmDialog
-        open={signOutAll}
-        tone="warning"
-        onClose={() => setSignOutAll(false)}
-        onConfirm={() => {
-          setSignOutAll(false)
-          toast.success('Other sessions signed out')
-        }}
-        title="Sign out everywhere else?"
-        body="Any other browser or device signed in to your account will need to sign in again."
-        confirmLabel="Sign out others"
-      />
     </>
   )
 }

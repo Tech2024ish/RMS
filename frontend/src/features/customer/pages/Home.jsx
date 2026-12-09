@@ -87,7 +87,7 @@ export default function Home() {
             <span className="spacer">
               <span className="strong" style={{ display: 'block' }}>Your order is waiting</span>
               <span className="text-sm text-muted">
-                {cart.count} items · {formatMoney(cart.subtotal)} from {db.restaurants.find((r) => r.id === cart.restaurantId)?.name}
+                {cart.count} items · {formatMoney(cart.subtotal, { currency: db.restaurants.find((r) => r.id === cart.restaurantId)?.currency })} from {db.restaurants.find((r) => r.id === cart.restaurantId)?.name}
               </span>
             </span>
             <Icon name="chevronRight" />
@@ -122,7 +122,7 @@ export default function Home() {
               <span style={{ minWidth: 0 }}>
                 <span className="strong truncate" style={{ display: 'block' }}>{item.name}</span>
                 <span className="text-sm text-muted truncate" style={{ display: 'block' }}>{restaurant.name}</span>
-                <span className="price text-sm">{formatMoney(item.price)}</span>
+                <span className="price text-sm">{formatMoney(item.price, { currency: restaurant.currency })}</span>
               </span>
             </Link>
           ))}
@@ -161,7 +161,7 @@ export default function Home() {
                     </span>
                     <span className="spacer" style={{ minWidth: 0 }}>
                       <span className="strong truncate" style={{ display: 'block' }}>{r?.name}</span>
-                      <span className="text-xs text-muted">{formatRelative(o.created_at)} · {formatMoney(o.total)}</span>
+                      <span className="text-xs text-muted">{formatRelative(o.created_at)} · {formatMoney(o.total, { currency: r?.currency })}</span>
                     </span>
                     <StatusBadge status={o.status} />
                   </Link>

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Alert,
   Button,
@@ -10,7 +10,6 @@ import {
   Icon,
   PageHeader,
   Pagination,
-  ProgressBar,
   SegmentedControl,
   Select,
   StatCard,
@@ -160,30 +159,64 @@ export function SecurityEvents() {
   )
 }
 
+const HEALTH_COMPONENTS = [
+  ['api', 'API (Django REST)', 'server'],
+  ['database', 'Database', 'layers'],
+  ['authentication', 'Authentication (JWT)', 'key'],
+  ['reports', 'Reports', 'download'],
+  ['email', 'Email notifications', 'mail'],
+]
+const HEALTH_POLL_MS = 30000
+
+/** Measured checks from GET /admin/health/, refreshed every 30 seconds. */
 export function SystemHealth() {
-  const components = [
-    { name: 'API (Django REST)', status: 'operational', latency: 84, uptime: 99.98, icon: 'server' },
-    { name: 'PostgreSQL primary', status: 'operational', latency: 6, uptime: 99.99, icon: 'layers' },
-    { name: 'Authentication (JWT)', status: 'operational', latency: 41, uptime: 100, icon: 'key' },
-    { name: 'Report exports', status: 'degraded', latency: 1840, uptime: 99.71, icon: 'download' },
-    { name: 'Email notifications', status: 'operational', latency: 310, uptime: 99.9, icon: 'mail' },
-  ]
-  const degraded = components.filter((c) => c.status !== 'operational')
+  const { db, actions } = useData()
+  const { loadHealth } = actions
+  const [error, setError] = useState('')
+  const [checkedAt, setCheckedAt] = useState(null)
+  useEffect(() => {
+    let cancelled = false
+    const check = () =>
+      loadHealth()
+        .then(() => {
+          if (cancelled) return
+          setError('')
+          setCheckedAt(new Date())
+        })
+        .catch((err) => !cancelled && setError(err.message))
+    check()
+    const timer = setInterval(() => !document.hidden && check(), HEALTH_POLL_MS)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [loadHealth])
+  const health = db.health
+  const components = health ? HEALTH_COMPONENTS.map(([key, name, icon]) => ({ key, name, icon, ...health.components[key] })) : []
+  const down = components.filter((c) => c.status === 'down')
   return (
     <>
-      <PageHeader title="System health" description="Live status of platform services." actions={<span className="text-sm text-muted row" style={{ '--gap': '6px' }}><span className="live-dot" /> Checked every 30 seconds</span>} />
-      {degraded.length > 0 ? (
-        <div style={{ marginBottom: 20 }}>
-          <Alert tone="warning" title={`${degraded.length} service degraded`}>Report exports are slower than usual. Orders, bookings and payments are unaffected.</Alert>
-        </div>
-      ) : (
-        <div style={{ marginBottom: 20 }}>
+      <PageHeader
+        title="System health"
+        description="Measured checks of platform services."
+        actions={
+          <span className="text-sm text-muted row" style={{ '--gap': '6px' }}>
+            <span className="live-dot" /> {checkedAt ? `Checked ${formatRelative(checkedAt.toISOString())} · every 30 seconds` : 'Checking…'}
+          </span>
+        }
+      />
+      <div style={{ marginBottom: 20 }}>
+        {error ? (
+          <Alert tone="danger" title="The health check could not run">{error}</Alert>
+        ) : !health ? null : down.length > 0 ? (
+          <Alert tone="danger" title={`${down.length} service${down.length > 1 ? 's' : ''} failing`}>{down.map((c) => `${c.name}: ${c.detail}`).join(' · ')}</Alert>
+        ) : (
           <Alert tone="success" title="All systems operational" />
-        </div>
-      )}
+        )}
+      </div>
       <div className="grid grid--3">
         {components.map((c) => (
-          <Card key={c.name}>
+          <Card key={c.key}>
             <div className="row row--between" style={{ marginBottom: 16 }}>
               <span className="row">
                 <span className="stat__icon">
@@ -191,18 +224,22 @@ export function SystemHealth() {
                 </span>
                 <span className="strong">{c.name}</span>
               </span>
-              <StatusBadge status={c.status} />
+              <StatusBadge status={c.status === 'development' ? 'degraded' : c.status} />
             </div>
-            <DetailList items={[['Response time', `${c.latency} ms`], ['Uptime · 30 days', `${c.uptime}%`]]} />
-            <div style={{ marginTop: 12 }}>
-              <ProgressBar value={c.uptime - 99} max={1} tone={c.status === 'operational' ? 'success' : 'warning'} label={`${c.name} uptime`} />
-            </div>
+            <DetailList
+              items={[
+                ['Response time', c.key === 'api' ? 'This request' : `${c.latency_ms} ms`],
+                ['Detail', c.status === 'development' ? 'Development: emails are printed to the server log, not sent.' : c.detail],
+              ]}
+            />
           </Card>
         ))}
       </div>
-      <p className="text-xs text-subtle" style={{ marginTop: 16 }}>
-        The API already exposes <span className="mono">/health/live</span> and <span className="mono">/health/ready</span>. A per-service breakdown endpoint is needed to replace these sample figures.
-      </p>
+      {health && (
+        <p className="text-xs text-subtle" style={{ marginTop: 16 }}>
+          {health.counts.users} accounts · {health.counts.restaurants} restaurants · {health.counts.open_security_events} open security events. Uptime history needs an external monitor; these are live checks only.
+        </p>
+      )}
     </>
   )
 }

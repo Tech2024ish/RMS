@@ -126,7 +126,7 @@ export function RestaurantDetail() {
 
   const ACTIONS = {
     approve: { title: `Approve ${r.name}?`, body: 'The restaurant becomes visible to guests and can accept online bookings and orders. The owner is notified by email.', label: 'Approve restaurant', tone: 'primary', run: () => actions.setRestaurantReview(r.id, 'approved'), done: 'Restaurant approved' },
-    suspend: { title: `Suspend ${r.name}?`, body: 'Guests can no longer find, book or order. The team keeps read-only access to their data. Use this for policy or payment violations, and record the reason in the audit log.', label: 'Suspend restaurant', tone: 'danger', run: () => actions.setRestaurantReview(r.id, 'suspended'), done: 'Restaurant suspended' },
+    suspend: { title: `Suspend ${r.name}?`, body: 'Guests can no longer find, book or order. The team can still sign in and see their data. The owner is told by email, and the change is recorded in the audit log.', label: 'Suspend restaurant', tone: 'danger', run: () => actions.setRestaurantReview(r.id, 'suspended'), done: 'Restaurant suspended' },
     reinstate: { title: `Reinstate ${r.name}?`, body: 'The restaurant returns to approved status and becomes visible to guests again.', label: 'Reinstate', tone: 'primary', run: () => actions.setRestaurantReview(r.id, 'approved'), done: 'Restaurant reinstated' },
   }
   const act = ACTIONS[confirm]

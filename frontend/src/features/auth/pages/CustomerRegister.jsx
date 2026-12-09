@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { Alert, Button, Checkbox, Field, Icon, Input, PasswordInput, rules, schema, useForm, useToast } from '../../../components/ui'
 import { attempt, useData } from '../../../data/store'
 import { AuthLayout } from '../AuthLayout'
+import { CUISINES } from '../../shared/cuisines'
 
 export function CustomerRegister() {
   const { actions } = useData()
@@ -59,17 +60,6 @@ export function CustomerRegister() {
   )
 }
 
-const CUISINES = [
-  ['Mediterranean', 'leaf'],
-  ['Asian', 'fish'],
-  ['Indian', 'flame'],
-  ['Pizza', 'utensils'],
-  ['Japanese', 'fish'],
-  ['Steakhouse', 'flame'],
-  ['Burgers', 'utensils'],
-  ['Healthy', 'leaf'],
-  ['Coffee & brunch', 'coffee'],
-]
 
 /** Profile setup after customer registration. */
 export function Welcome() {

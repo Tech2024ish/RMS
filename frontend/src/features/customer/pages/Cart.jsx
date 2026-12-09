@@ -2,7 +2,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Button, ButtonLink, Card, ConfirmDialog, EmptyState, Field, Icon, PageHeader, Textarea } from '../../../components/ui'
 import { useCart } from '../../../context/AppContexts'
 import { useData } from '../../../data/store'
-import { formatMoney } from '../../../utils/format'
+import { formatMoney, useCurrency } from '../../../utils/format'
 import { useState } from 'react'
 
 export function QtyControl({ value, onChange, label }) {
@@ -48,6 +48,7 @@ export default function Cart() {
   const navigate = useNavigate()
   const [clearing, setClearing] = useState(false)
   const restaurant = db.restaurants.find((r) => r.id === cart.restaurantId)
+  useCurrency(restaurant?.currency)
 
   if (!cart.count) {
     return (

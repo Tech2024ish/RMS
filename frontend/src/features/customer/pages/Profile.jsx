@@ -4,10 +4,10 @@ import {
   Avatar,
   Button,
   Card,
-  Checkbox,
   DataTable,
   EmptyState,
   Field,
+  Icon,
   Input,
   PasswordInput,
   ThemePicker,
@@ -21,13 +21,20 @@ import {
 import { attempt, useData } from '../../../data/store'
 import { PAYMENT_METHODS } from '../../../data/selectors'
 import { formatDate, formatDateTime, formatMoney, fullName } from '../../../utils/format'
+import { CUISINES } from '../../shared/cuisines'
+import { EmailSetting, NotificationSettings, SignOutOthers, TwoFactorSettings } from '../../shared/AccountSecurity'
+
+const GUEST_NOTIFICATIONS = [
+  { key: 'orders', label: 'Order updates', description: 'When your order is accepted, ready or cancelled.' },
+  { key: 'bookings', label: 'Booking updates', description: 'When a restaurant confirms, changes or cancels your booking.' },
+  { key: 'offers', label: 'News and offers', description: 'Occasional emails from restaurants you favourite.' },
+]
 
 export default function Profile() {
   const { db, user, actions } = useData()
   const navigate = useNavigate()
   const toast = useToast()
   const [tab, setTab] = useState('personal')
-  const [prefs, setPrefs] = useState({ orders: true, bookings: true, offers: false })
   const form = useForm(
     { first_name: user.first_name, last_name: user.last_name, phone: user.phone ?? '' },
     schema({ first_name: rules.required('First name') }),
@@ -90,17 +97,15 @@ export default function Profile() {
         </div>
         <div style={{ padding: 20 }}>
           {tab === 'personal' && (
-            <form className="form-grid form-grid--2" style={{ maxWidth: 640 }} noValidate onSubmit={form.handleSubmit((v) => attempt(() => actions.updateProfile(v), { toast, success: 'Profile saved' }))}>
+            <form className="form-grid form-grid--2" style={{ maxWidth: 640 }} noValidate onSubmit={form.handleSubmit((v) => attempt(() => actions.updateProfile(v), { toast, setErrors: form.setErrors, success: 'Profile saved' }))}>
               <Field label="First name" required error={form.errors.first_name}>
                 <Input autoComplete="given-name" {...form.bind('first_name')} />
               </Field>
               <Field label="Last name">
                 <Input autoComplete="family-name" {...form.bind('last_name')} />
               </Field>
-              <Field label="Email" hint="Contact support to change it.">
-                <Input value={user.email} disabled />
-              </Field>
-              <Field label="Mobile number">
+              <EmailSetting />
+              <Field label="Mobile number" error={form.errors.phone}>
                 <Input type="tel" autoComplete="tel" {...form.bind('phone')} />
               </Field>
               <div className="span-2">
@@ -108,9 +113,10 @@ export default function Profile() {
               </div>
             </form>
           )}
+          {tab === 'personal' && <TasteSettings />}
           {tab === 'payments' && (
             <>
-              <p className="text-sm text-muted" style={{ marginBottom: 12 }}>Payments restaurants have recorded for your orders. Payments are made at the restaurant.</p>
+              <p className="text-sm text-muted" style={{ marginBottom: 12 }}>Payments restaurants have recorded for your orders, including any refunds. Payments are made at the restaurant.</p>
               <DataTable
                 caption="Payment records"
                 rows={payments}
@@ -120,19 +126,24 @@ export default function Profile() {
                   { key: 'restaurant', header: 'Restaurant', render: (p) => db.restaurants.find((r) => r.id === p.restaurant_id)?.name },
                   { key: 'order', header: 'Order', render: (p) => <Link to={`/eat/orders/${p.order_id}`}>#{p.order_id}</Link> },
                   { key: 'method', header: 'Method', render: (p) => PAYMENT_METHODS.find((m) => m.value === p.payment_method)?.label },
-                  { key: 'amount', header: 'Amount', align: 'right', render: (p) => <span className="price">{formatMoney(p.amount)}</span> },
+                  {
+                    key: 'amount',
+                    header: 'Amount',
+                    align: 'right',
+                    render: (p) => (
+                      <span className="price">
+                        {formatMoney(p.amount, { currency: p.currency })}
+                        {Number(p.refunded_amount) > 0 && <span className="text-xs text-muted"> ({formatMoney(p.refunded_amount, { currency: p.currency })} refunded)</span>}
+                      </span>
+                    ),
+                  },
                 ]}
               />
             </>
           )}
           {tab === 'notifications' && (
-            <div className="stack" style={{ maxWidth: 560 }}>
-              <Checkbox label="Order updates" description="When your order is accepted, ready or delayed." checked={prefs.orders} onChange={(e) => setPrefs((p) => ({ ...p, orders: e.target.checked }))} />
-              <Checkbox label="Booking reminders" description="A reminder the day before and confirmation changes." checked={prefs.bookings} onChange={(e) => setPrefs((p) => ({ ...p, bookings: e.target.checked }))} />
-              <Checkbox label="News and offers" description="Occasional emails from restaurants you favourite." checked={prefs.offers} onChange={(e) => setPrefs((p) => ({ ...p, offers: e.target.checked }))} />
-              <div>
-                <Button variant="secondary" onClick={() => toast.success('Notification preferences saved')}>Save preferences</Button>
-              </div>
+            <div style={{ maxWidth: 560 }}>
+              <NotificationSettings options={GUEST_NOTIFICATIONS} />
             </div>
           )}
           {tab === 'account' && (
@@ -155,6 +166,15 @@ export default function Profile() {
                 </div>
               </form>
               <div className="stack">
+                <h3 className="card__title">Two-step verification</h3>
+                <TwoFactorSettings />
+                <hr className="divider" />
+                <h3 className="card__title">Sessions</h3>
+                <p className="text-sm text-muted">Last sign-in {user.last_login ? formatDateTime(user.last_login) : '—'}</p>
+                <div>
+                  <SignOutOthers />
+                </div>
+                <hr className="divider" />
                 <h3 className="card__title">Appearance</h3>
                 <ThemePicker />
                 <LanguagePicker />
@@ -174,6 +194,33 @@ export default function Profile() {
           )}
         </div>
       </Card>
+    </div>
+  )
+}
+
+/** Favourite cuisines, used to recommend restaurants on the home page. */
+function TasteSettings() {
+  const { user, actions } = useData()
+  const toast = useToast()
+  const [likes, setLikes] = useState(user.preferences?.cuisines ?? [])
+  const toggle = (c) => setLikes((l) => (l.includes(c) ? l.filter((x) => x !== c) : [...l, c]))
+  return (
+    <div className="stack" style={{ marginTop: 32, maxWidth: 640 }}>
+      <h3 className="card__title">Favourite cuisines</h3>
+      <p className="text-sm text-muted">We use these to recommend restaurants.</p>
+      <div className="choice-grid">
+        {CUISINES.map(([c, icon]) => (
+          <button key={c} type="button" className="choice" aria-pressed={likes.includes(c)} onClick={() => toggle(c)}>
+            <Icon name={icon} />
+            <span className="strong text-sm">{c}</span>
+          </button>
+        ))}
+      </div>
+      <div>
+        <Button variant="secondary" onClick={() => attempt(() => actions.savePreferences({ cuisines: likes }), { toast, success: 'Favourite cuisines saved' })}>
+          Save cuisines
+        </Button>
+      </div>
     </div>
   )
 }

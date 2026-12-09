@@ -1,16 +1,49 @@
 /* Locale-aware formatting. One place to change currency and locale. */
 export const LOCALE = 'en-US'
-export const CURRENCY = 'USD'
+export let CURRENCY = 'USD'
 
-const money = new Intl.NumberFormat(LOCALE, { style: 'currency', currency: CURRENCY })
-const moneyCompact = new Intl.NumberFormat(LOCALE, { style: 'currency', currency: CURRENCY, notation: 'compact', maximumFractionDigits: 1 })
+/**
+ * The currency amounts are shown in: the selected restaurant's currency in the
+ * business workspace, the platform default elsewhere (set from the API).
+ */
+let PLATFORM_CURRENCY = 'USD'
+const isCode = (code) => typeof code === 'string' && /^[A-Z]{3}$/.test(code)
+export function setCurrency(code) {
+  if (isCode(code)) CURRENCY = code
+}
+/** The platform default (from /platform/status/), used where no restaurant is in view. */
+export function setPlatformCurrency(code) {
+  if (isCode(code)) PLATFORM_CURRENCY = CURRENCY = code
+}
+/**
+ * Called while rendering a screen about one restaurant (or none): amounts below
+ * it use that restaurant's currency, or the platform default.
+ */
+export function useCurrency(code) {
+  CURRENCY = isCode(code) ? code : PLATFORM_CURRENCY
+}
+
+const formatters = new Map()
+function moneyFormat(currency, compact) {
+  const key = `${currency}|${compact}`
+  if (!formatters.has(key)) {
+    let format
+    try {
+      format = new Intl.NumberFormat(LOCALE, { style: 'currency', currency, ...(compact ? { notation: 'compact', maximumFractionDigits: 1 } : {}) })
+    } catch {
+      format = new Intl.NumberFormat(LOCALE, { style: 'currency', currency: 'USD' })
+    }
+    formatters.set(key, format)
+  }
+  return formatters.get(key)
+}
 
 export const toNumber = (v) => {
   const n = typeof v === 'number' ? v : Number(v)
   return Number.isFinite(n) ? n : 0
 }
 
-export const formatMoney = (v, { compact = false } = {}) => (compact ? moneyCompact : money).format(toNumber(v))
+export const formatMoney = (v, { compact = false, currency = CURRENCY } = {}) => moneyFormat(currency, compact).format(toNumber(v))
 
 export const formatNumber = (v, digits = 0) => new Intl.NumberFormat(LOCALE, { maximumFractionDigits: digits }).format(toNumber(v))
 

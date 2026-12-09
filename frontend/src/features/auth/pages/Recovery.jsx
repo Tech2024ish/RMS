@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Alert, Button, Field, Icon, Input, PasswordInput, rules, schema, useForm, useToast } from '../../../components/ui'
-import { SIGN_IN } from '../../../config/routes'
+import { HOME, SIGN_IN } from '../../../config/routes'
+import { attempt, useData } from '../../../data/store'
 import { AuthLayout } from '../AuthLayout'
 
 function StatusIcon({ name, tone = 'success' }) {
@@ -15,15 +16,16 @@ function StatusIcon({ name, tone = 'success' }) {
 export function ForgotPassword() {
   const [params] = useSearchParams()
   const type = params.get('type') === 'customer' ? 'customer' : 'business'
+  const { actions } = useData()
   const [sentTo, setSentTo] = useState(null)
   const [loading, setLoading] = useState(false)
   const form = useForm({ email: '' }, schema({ email: rules.email }))
-  const submit = form.handleSubmit(({ email }) => {
+  const submit = form.handleSubmit(async ({ email }) => {
     setLoading(true)
-    setTimeout(() => {
-      setLoading(false)
-      setSentTo(email)
-    }, 500)
+    // The API answers the same way whether or not the account exists.
+    const ok = await attempt(() => actions.requestPasswordReset(email), { setErrors: form.setErrors })
+    setLoading(false)
+    if (ok) setSentTo(email)
   })
   return (
     <AuthLayout variant={type}>
@@ -32,12 +34,9 @@ export function ForgotPassword() {
           <StatusIcon name="mail" tone="info" />
           <h1 className="auth__title">Check your email</h1>
           <p className="auth__subtitle">
-            If an account exists for <strong>{sentTo}</strong>, we have sent a link to reset your password. It expires in 1 hour.
+            If an account exists for <strong>{sentTo}</strong>, we have sent a link to reset your password. Open it on this device to choose a new password.
           </p>
           <div className="stack" style={{ marginTop: 28 }}>
-            <Link className="btn btn--primary btn--lg btn--block" to={`/reset-password?token=demo-token&type=${type}`}>
-              Open reset link (demo)
-            </Link>
             <Button variant="ghost" onClick={() => setSentTo(null)}>
               Use a different email
             </Button>
@@ -48,6 +47,7 @@ export function ForgotPassword() {
           <h1 className="auth__title">Reset your password</h1>
           <p className="auth__subtitle">Enter the email you sign in with and we will send you a reset link.</p>
           <form className="stack" style={{ '--gap': '18px', marginTop: 32 }} onSubmit={submit} noValidate>
+            {form.errors.detail && <Alert tone="danger">{form.errors.detail}</Alert>}
             <Field label="Email" required error={form.errors.email}>
               <Input type="email" autoComplete="email" {...form.bind('email')} />
             </Field>
@@ -77,20 +77,48 @@ function strength(pw) {
 
 export function ResetPassword() {
   const [params] = useSearchParams()
-  const navigate = useNavigate()
   const toast = useToast()
+  const { actions } = useData()
+  const [done, setDone] = useState(false)
   const type = params.get('type') === 'customer' ? 'customer' : 'business'
+  const uid = params.get('uid')
   const token = params.get('token')
+  const [saving, setSaving] = useState(false)
   const form = useForm(
     { password: '', confirm: '' },
     schema({ password: rules.password, confirm: (v, all) => (v !== all.password ? 'Passwords do not match.' : '') }),
   )
   const score = strength(form.values.password)
-  const submit = form.handleSubmit(() => {
+  const submit = form.handleSubmit(async ({ password }) => {
+    setSaving(true)
+    const ok = await attempt(() => actions.confirmPasswordReset({ uid, token, new_password: password }), {
+      // A bad or used link comes back as a token error; weak passwords on new_password.
+      setErrors: (e) => form.setErrors({ password: e.new_password, detail: e.token ?? e.uid ?? e.detail }),
+    })
+    setSaving(false)
+    if (!ok) return
     toast.success('Password updated', 'Sign in with your new password.')
-    navigate(SIGN_IN[type])
+    setDone(true)
   })
-  if (!token) {
+  if (done) {
+    // One account works on both sites, so offer both sign-in doors.
+    return (
+      <AuthLayout variant={type}>
+        <StatusIcon name="check" />
+        <h1 className="auth__title">Password updated</h1>
+        <p className="auth__subtitle">Your other sessions were signed out. Sign in with your new password.</p>
+        <div className="stack" style={{ marginTop: 28 }}>
+          <Link className="btn btn--primary btn--lg btn--block" to={SIGN_IN.customer}>
+            Sign in as a guest
+          </Link>
+          <Link className="btn btn--secondary btn--lg btn--block" to={SIGN_IN.business}>
+            Restaurant team sign-in
+          </Link>
+        </div>
+      </AuthLayout>
+    )
+  }
+  if (!token || !uid) {
     return (
       <AuthLayout variant={type}>
         <StatusIcon name="alert" tone="danger" />
@@ -107,6 +135,11 @@ export function ResetPassword() {
       <h1 className="auth__title">Choose a new password</h1>
       <p className="auth__subtitle">You will use it to sign in from now on.</p>
       <form className="stack" style={{ '--gap': '18px', marginTop: 32 }} onSubmit={submit} noValidate>
+        {form.errors.detail && (
+          <Alert tone="danger" title="This link cannot be used">
+            {form.errors.detail} <Link to={`/forgot-password?type=${type}`}>Request a new link</Link>
+          </Alert>
+        )}
         <Field label="New password" required error={form.errors.password}>
           <PasswordInput autoComplete="new-password" {...form.bind('password')} />
         </Field>
@@ -131,7 +164,7 @@ export function ResetPassword() {
         <Field label="Confirm password" required error={form.errors.confirm}>
           <PasswordInput autoComplete="new-password" {...form.bind('confirm')} />
         </Field>
-        <Button type="submit" size="lg" block>
+        <Button type="submit" size="lg" block loading={saving}>
           Update password
         </Button>
       </form>
@@ -139,91 +172,51 @@ export function ResetPassword() {
   )
 }
 
+/** Opened from the confirmation email: /verify-email?uid=…&token=… */
 export function VerifyEmail() {
   const [params] = useSearchParams()
-  const { state } = useLocation()
-  const navigate = useNavigate()
-  const next = params.get('next') ?? '/eat'
-  const variant = next.startsWith('/business') || next.startsWith('/app') ? 'business' : 'customer'
-  const [code, setCode] = useState(['', '', '', '', '', ''])
-  const [status, setStatus] = useState('idle')
-  const [cooldown, setCooldown] = useState(30)
-  const inputs = useRef([])
-
+  const { actions, session } = useData()
+  const uid = params.get('uid')
+  const token = params.get('token')
+  const [state, setState] = useState(uid && token ? 'checking' : 'invalid')
+  const [message, setMessage] = useState('')
   useEffect(() => {
-    if (cooldown <= 0) return undefined
-    const t = setTimeout(() => setCooldown((c) => c - 1), 1000)
-    return () => clearTimeout(t)
-  }, [cooldown])
-
-  const update = (i, v) => {
-    const digits = v.replace(/\D/g, '')
-    if (digits.length > 1) {
-      const next = [...code]
-      digits.slice(0, 6 - i).split('').forEach((d, k) => (next[i + k] = d))
-      setCode(next)
-      inputs.current[Math.min(5, i + digits.length)]?.focus()
-      return
+    if (!uid || !token) return undefined
+    let cancelled = false
+    actions
+      .confirmEmailVerification(uid, token)
+      .then(() => !cancelled && setState('verified'))
+      .catch((err) => {
+        if (cancelled) return
+        setMessage(err.fields?.token ?? err.message)
+        setState('invalid')
+      })
+    return () => {
+      cancelled = true
     }
-    const next = [...code]
-    next[i] = digits
-    setCode(next)
-    if (digits && i < 5) inputs.current[i + 1]?.focus()
-  }
-
-  const verify = (e) => {
-    e.preventDefault()
-    if (code.join('').length < 6) return setStatus('incomplete')
-    setStatus('loading')
-    setTimeout(() => setStatus('verified'), 600)
-  }
-
+  }, [uid, token]) // eslint-disable-line react-hooks/exhaustive-deps
+  const home = session ? HOME[session.experience] : '/'
   return (
-    <AuthLayout variant={variant}>
-      {status === 'verified' ? (
+    <AuthLayout variant="customer">
+      {state === 'checking' && <p className="auth__subtitle">Confirming your email address…</p>}
+      {state === 'verified' && (
         <>
-          <StatusIcon name="checkCircle" />
-          <h1 className="auth__title">Email verified</h1>
-          <p className="auth__subtitle">Thanks for confirming. Your account is ready.</p>
-          <Button size="lg" block style={{ marginTop: 28 }} onClick={() => navigate(next)} trailingIcon="arrowRight">
+          <StatusIcon name="check" />
+          <h1 className="auth__title">Email confirmed</h1>
+          <p className="auth__subtitle">Thank you. Your email address is confirmed.</p>
+          <Link className="btn btn--primary btn--lg btn--block" style={{ marginTop: 28 }} to={home}>
             Continue
-          </Button>
+          </Link>
         </>
-      ) : (
+      )}
+      {state === 'invalid' && (
         <>
-          <StatusIcon name="mail" tone="info" />
-          <h1 className="auth__title">Verify your email</h1>
-          <p className="auth__subtitle">
-            We sent a 6-digit code to <strong>{state?.email ?? 'your email'}</strong>. Enter it below. In this demo, any six digits work.
-          </p>
-          <form onSubmit={verify} style={{ marginTop: 28 }} className="stack">
-            <div className="row" style={{ '--gap': '8px' }} role="group" aria-label="Verification code">
-              {code.map((d, i) => (
-                <input
-                  key={i}
-                  ref={(el) => (inputs.current[i] = el)}
-                  className="input"
-                  style={{ width: 52, height: 56, textAlign: 'center', fontSize: 22, fontWeight: 600 }}
-                  inputMode="numeric"
-                  autoComplete={i === 0 ? 'one-time-code' : 'off'}
-                  aria-label={`Digit ${i + 1}`}
-                  value={d}
-                  onChange={(e) => update(i, e.target.value)}
-                  onKeyDown={(e) => e.key === 'Backspace' && !d && i > 0 && inputs.current[i - 1]?.focus()}
-                />
-              ))}
-            </div>
-            {status === 'incomplete' && <Alert tone="danger">Enter all six digits.</Alert>}
-            <Button type="submit" size="lg" block loading={status === 'loading'}>
-              Verify email
-            </Button>
-            <Button variant="ghost" disabled={cooldown > 0} onClick={() => setCooldown(30)}>
-              {cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}
-            </Button>
-            <Button variant="tertiary" onClick={() => navigate(next)}>
-              Verify later
-            </Button>
-          </form>
+          <StatusIcon name="alert" tone="danger" />
+          <h1 className="auth__title">This link cannot be used</h1>
+          <p className="auth__subtitle">{message || 'The confirmation link is incomplete or has expired.'} Sign in and use “Send a new link” in the banner at the top.</p>
+          <Link className="btn btn--primary btn--lg btn--block" style={{ marginTop: 28 }} to={home}>
+            Back to RMS
+          </Link>
         </>
       )}
     </AuthLayout>

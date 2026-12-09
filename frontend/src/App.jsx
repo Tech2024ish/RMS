@@ -1,8 +1,8 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useData } from './data/store'
 import { CartProvider, WorkspaceProvider } from './context/AppContexts'
-import { CustomerDataScope } from './data/store'
+import { AdminDataScope, CustomerDataScope } from './data/store'
 import { PageLoader } from './components/ui'
 import { AUTH_PATHS, HOME, SIGN_IN } from './config/routes'
 
@@ -55,6 +55,46 @@ function ScrollManager() {
   return null
 }
 
+/** Shown on every page while the platform is in maintenance mode. */
+function MaintenanceBanner() {
+  const { platform } = useData()
+  if (!platform?.maintenance) return null
+  return (
+    <div role="status" style={{ background: 'var(--color-warning-soft)', color: 'var(--color-text)', padding: '10px 16px', textAlign: 'center', fontSize: 'var(--text-sm)' }}>
+      <strong>Maintenance:</strong> {platform.message || 'RMS is being upgraded. Ordering and booking are paused for a short while.'}
+    </div>
+  )
+}
+
+/** Reminds a signed-in person to confirm their email address, with a resend button. */
+function VerifyEmailBanner() {
+  const { user, live, actions } = useData()
+  const { pathname } = useLocation()
+  const [state, setState] = useState('idle')
+  if (!live || !user || user.email_verified !== false || pathname.startsWith('/verify-email')) return null
+  const resend = async () => {
+    setState('sending')
+    try {
+      await actions.requestEmailVerification()
+      setState('sent')
+    } catch {
+      setState('failed')
+    }
+  }
+  return (
+    <div role="status" style={{ background: 'var(--color-info-soft)', padding: '8px 16px', textAlign: 'center', fontSize: 'var(--text-sm)' }}>
+      Please confirm your email address ({user.email}) with the link we sent you.{' '}
+      {state === 'sent' ? (
+        <strong>New link sent.</strong>
+      ) : (
+        <button type="button" className="link" onClick={resend} disabled={state === 'sending'} style={{ textDecoration: 'underline' }}>
+          {state === 'failed' ? 'Try again' : 'Send a new link'}
+        </button>
+      )}
+    </div>
+  )
+}
+
 export default function App() {
   return (
     <>
@@ -62,6 +102,8 @@ export default function App() {
         Skip to content
       </a>
       <ScrollManager />
+      <MaintenanceBanner />
+      <VerifyEmailBanner />
       <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route index element={<Marketing />} />
@@ -93,7 +135,9 @@ export default function App() {
             path="/admin/*"
             element={
               <RequireExperience experience="admin">
-                <Admin />
+                <AdminDataScope>
+                  <Admin />
+                </AdminDataScope>
               </RequireExperience>
             }
           />

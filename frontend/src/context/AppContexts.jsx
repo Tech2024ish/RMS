@@ -1,7 +1,9 @@
 /* Theme, active restaurant (workspace) and customer cart. */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { useData } from '../data/store'
+import { useToast } from '../components/ui/Toast'
 import { restaurantsForUser, roleIn } from '../data/selectors'
+import { useCurrency } from '../utils/format'
 import { allows } from '../config/permissions'
 
 function useStoredState(key, initial) {
@@ -90,6 +92,9 @@ export const useTheme = () => useContext(ThemeContext)
 
 const WorkspaceContext = createContext(null)
 
+/** How often the business workspace checks for new orders and bookings. */
+const LIVE_POLL_MS = 8000
+
 export function WorkspaceProvider({ children }) {
   const { db, user, version, live, actions } = useData()
   const [storedId, setStoredId] = useStoredState('ros.workspace', null)
@@ -97,12 +102,42 @@ export function WorkspaceProvider({ children }) {
   const restaurant = restaurants.find((r) => r.id === storedId) ?? restaurants[0] ?? null
   const role = restaurant && user ? roleIn(db, user.id, restaurant.id) : null
   const rid = restaurant?.id ?? null
+  useCurrency(restaurant?.currency)
 
   // Live workspace: (re)load the selected restaurant's data from the API.
   const { loadRestaurant } = actions
   useEffect(() => {
     if (live && rid) loadRestaurant(rid).catch(() => {})
   }, [live, rid, loadRestaurant])
+  // Live updates: poll the activity fingerprint while the tab is visible.
+  const { pollActivity } = actions
+  const toast = useToast()
+  const loaded = Boolean(live && rid && db.status[rid]?.loaded)
+  useEffect(() => {
+    if (!loaded) return undefined
+    let busy = false
+    const tick = async () => {
+      if (busy || document.hidden) return
+      busy = true
+      try {
+        const { newOrders, newReservations } = await pollActivity(rid)
+        if (newOrders) toast.info(newOrders === 1 ? 'New order received' : `${newOrders} new orders received`, 'Open Orders to confirm it.')
+        if (newReservations) toast.info(newReservations === 1 ? 'New table booking' : `${newReservations} new table bookings`, 'Open Reservations to confirm it.')
+      } catch {
+        /* offline or signed out: try again on the next tick */
+      } finally {
+        busy = false
+      }
+    }
+    const timer = setInterval(tick, LIVE_POLL_MS)
+    const onVisible = () => !document.hidden && tick()
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [loaded, rid, pollActivity, toast])
+
   const loadState = live && rid ? db.status[rid] : null
   const status = useMemo(() => (live ? { errors: {}, ...(loadState ?? { loading: true }) } : { loaded: true, errors: {} }), [live, loadState, version]) // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -2,12 +2,12 @@
  * API-backed data for the business workspace.
  * ---------------------------------------------------------------------------
  * Loaders read the Django API into a cache with the same collection shapes as
- * the demo database (seed.js), so the pure selectors in selectors.js and the
+ * the original frontend data model, so the pure selectors in selectors.js and the
  * existing screens work unchanged. Actions send mutations to the API and then
  * re-read the affected collections, so what is shown is what PostgreSQL holds.
  * Nothing in this cache is written to localStorage.
  */
-import { api, ApiError, clearTokens, request, setTokens } from './api.js'
+import { api, ApiError, clearTokens, downloadFile, request, setTokens } from './api.js'
 
 export const createRemoteDb = () => ({
   users: [],
@@ -19,10 +19,13 @@ export const createRemoteDb = () => ({
   reservations: [],
   orders: [],
   payments: [],
+  refunds: [],
   inventory: [],
   movements: [],
   audit: [],
   security: [],
+  /** rid → last activity fingerprint from GET /restaurants/:rid/activity/ */
+  activity: {},
   /** rid → { loading, loaded, errors: {collection: message} } */
   status: {},
 })
@@ -32,11 +35,88 @@ const ORDER_ACTIONS = { confirmed: 'confirm', preparing: 'prepare', ready: 'read
 const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]))
 const replaceFor = (rows, rid, key, next) => [...rows.filter((r) => r[key] !== rid), ...next]
 
-const LISTING_DEFAULTS = { cuisine: '', price_level: 2, rating: 0, review_count: 0, neighborhood: '', image: '', accepts_reservations: true, opening_hours: '', tags: [] }
+export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+const hhmm = (t) => String(t ?? '').slice(0, 5)
 
-function mapRestaurant(r, me) {
-  return { ...r, owner_id: r.role === 'owner' ? me.id : null, review_state: 'approved', listing: { ...LISTING_DEFAULTS }, settings: {} }
+/** API opening_hours [{weekday, opens_at, closes_at}] → the hours editor's rows; null when none are set. */
+export function hoursFromApi(rows = []) {
+  if (!rows.length) return null
+  return WEEKDAYS.map((day, weekday) => {
+    const h = rows.find((x) => x.weekday === weekday)
+    return { day, open: Boolean(h), from: h ? hhmm(h.opens_at) : '12:00', to: h ? hhmm(h.closes_at) : '22:00' }
+  })
 }
+
+/** "Mon–Fri 12:00–22:00 · Sat 12:00–23:30" style summary for listings. */
+export function hoursSummary(rows = []) {
+  if (!rows.length) return ''
+  const groups = []
+  for (const h of [...rows].sort((a, b) => a.weekday - b.weekday)) {
+    const span = `${hhmm(h.opens_at)}–${hhmm(h.closes_at)}`
+    const last = groups.at(-1)
+    if (last && last.span === span && last.to === h.weekday - 1) last.to = h.weekday
+    else groups.push({ from: h.weekday, to: h.weekday, span })
+  }
+  const short = (d) => WEEKDAYS[d].slice(0, 3)
+  return groups.map((g) => `${short(g.from)}${g.to > g.from ? `–${short(g.to)}` : ''} ${g.span}`).join(' · ')
+}
+
+/** The API restaurant in the shapes the screens use: `listing` (public page) and `settings` (service rules). */
+export function mapRestaurant(r, me) {
+  return {
+    ...r,
+    owner_id: r.role === 'owner' ? me?.id : (r.owner_id ?? null),
+    listing: {
+      cuisine: r.cuisine ?? '',
+      price_level: r.price_level ?? 2,
+      rating: r.rating ?? 0,
+      review_count: r.review_count ?? 0,
+      neighborhood: r.neighborhood ?? '',
+      image: r.image_url ?? '',
+      accepts_reservations: r.accepts_reservations ?? true,
+      opening_hours: hoursSummary(r.opening_hours),
+      tags: r.tags ?? [],
+    },
+    settings: {
+      hours: hoursFromApi(r.opening_hours),
+      sitting: String(r.booking_duration_minutes ?? 120),
+      autoConfirm: Boolean(r.auto_confirm_reservations),
+      onlineOrders: r.accepts_online_orders ?? true,
+      lateAfter: String(r.late_order_minutes ?? 30),
+    },
+  }
+}
+
+/** Screen-shaped restaurant changes → API fields (and the weekly hours, saved separately). */
+function restaurantBody(current, fields) {
+  const body = pick(fields, ['name', 'description', 'address', 'phone', 'is_active', 'currency'])
+  const listing = fields.listing
+  if (listing) {
+    if ('cuisine' in listing) body.cuisine = listing.cuisine ?? ''
+    if ('price_level' in listing) body.price_level = Number(listing.price_level)
+    if ('neighborhood' in listing) body.neighborhood = listing.neighborhood ?? ''
+    if ('image' in listing) body.image_url = listing.image ?? ''
+    if ('tags' in listing) body.tags = listing.tags ?? []
+    if ('accepts_reservations' in listing) body.accepts_reservations = Boolean(listing.accepts_reservations)
+  }
+  const settings = fields.settings
+  let hours = null
+  if (settings) {
+    if ('sitting' in settings) body.booking_duration_minutes = Number(settings.sitting)
+    if ('autoConfirm' in settings) body.auto_confirm_reservations = Boolean(settings.autoConfirm)
+    if ('onlineOrders' in settings) body.accepts_online_orders = Boolean(settings.onlineOrders)
+    if ('lateAfter' in settings) body.late_order_minutes = Number(settings.lateAfter)
+    if (settings.hours && JSON.stringify(settings.hours) !== JSON.stringify(current?.settings?.hours)) hours = settings.hours
+  }
+  // Only send what changed, so the audit log records real edits.
+  for (const [key, value] of Object.entries(body)) if (JSON.stringify(current?.[key]) === JSON.stringify(value)) delete body[key]
+  return { body, hours }
+}
+
+const hoursToApi = (hours) =>
+  hours
+    .map((h, weekday) => (h.open ? { weekday, opens_at: h.from, closes_at: h.to } : null))
+    .filter(Boolean)
 
 /** Walk-in guest details travel in reservation notes: the API records the signed-in user as customer. */
 const GUEST = /^Guest: (.+?)(?: \(([^)]*)\))?(?: — ([\s\S]*))?$/
@@ -124,16 +204,49 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
     db().orders = replaceFor(db().orders, rid, 'restaurant_id', orders)
     upsertUsers(db(), customersOf(orders))
     // Payment records are readable by owners and managers only.
-    if (!leader(rid)) return
-    // Payments are exposed per order; the API has no restaurant-wide payment list.
-    const lists = await Promise.all(orders.map((o) => api.getAll(`/restaurants/${rid}/orders/${o.id}/payments/`)))
-    db().payments = replaceFor(db().payments, rid, 'restaurant_id', lists.flat())
+    if (leader(rid)) await loadPayments(rid)
+  }
+
+  async function loadPayments(rid) {
+    const [payments, refunds] = await Promise.all([api.getAll(`/restaurants/${rid}/payments/`), api.getAll(`/restaurants/${rid}/refunds/`)])
+    db().payments = replaceFor(db().payments, rid, 'restaurant_id', payments)
+    db().refunds = replaceFor(db().refunds, rid, 'restaurant_id', refunds)
+  }
+
+  const sameStamp = (a, b) => a?.count === b?.count && a?.latest === b?.latest
+
+  /**
+   * Live updates: compares the restaurant's activity fingerprint with the last
+   * one seen and reloads only the collections that changed. Returns how many
+   * orders and reservations arrived since the previous poll.
+   */
+  async function pollActivity(rid) {
+    const next = await api.get(`/restaurants/${rid}/activity/`)
+    const prev = db().activity[rid]
+    db().activity[rid] = next
+    if (!prev) return { newOrders: 0, newReservations: 0 }
+    const jobs = []
+    if (!sameStamp(prev.orders, next.orders)) jobs.push(loadOrders(rid))
+    else if (next.payments && !sameStamp(prev.payments, next.payments)) jobs.push(loadPayments(rid))
+    if (!sameStamp(prev.reservations, next.reservations)) jobs.push(loadReservations(rid))
+    if (jobs.length) {
+      await Promise.all(jobs)
+      commit()
+    }
+    return {
+      newOrders: Math.max(0, next.orders.count - prev.orders.count),
+      newReservations: Math.max(0, next.reservations.count - prev.reservations.count),
+    }
   }
 
   async function loadOrder(rid, orderId) {
     const order = await api.get(`/restaurants/${rid}/orders/${orderId}/`)
     db().orders = [...db().orders.filter((o) => o.id !== order.id), order]
-    if (leader(rid)) await loadOrderPayments(rid, order.id)
+    if (leader(rid)) {
+      await loadOrderPayments(rid, order.id)
+      const refunds = await api.getAll(`/restaurants/${rid}/orders/${order.id}/refunds/`)
+      db().refunds = [...db().refunds.filter((x) => x.order_id !== order.id), ...refunds]
+    }
     return order
   }
 
@@ -169,6 +282,12 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
     if (!rid) return
     const status = (db().status[rid] = { ...(db().status[rid] ?? {}), loading: true, errors: {} })
     commit()
+    // Take the fingerprint first, so anything that changes during the load shows up on the next poll.
+    try {
+      db().activity[rid] = await api.get(`/restaurants/${rid}/activity/`)
+    } catch {
+      delete db().activity[rid]
+    }
     const jobs = {
       tables: loadTables,
       menu: loadMenu,
@@ -196,10 +315,11 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
   return {
     loadWorkspaces,
     loadRestaurant,
+    pollActivity,
 
     // identity — /auth/*
-    login: async (email, password, experience, remember = true) => {
-      const tokens = await request('POST', '/auth/token/', { body: { email: String(email).trim().toLowerCase(), password }, auth: false })
+    login: async (email, password, experience, remember = true, otp = '') => {
+      const tokens = await request('POST', '/auth/token/', { body: { email: String(email).trim().toLowerCase(), password, ...(otp ? { otp } : {}) }, auth: false })
       setTokens(tokens, remember)
       const user = await api.get('/auth/me/')
       setApiSession(user, experience)
@@ -213,8 +333,29 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
       setApiSession(user, kind === 'customer' ? 'customer' : 'business')
       return user
     },
-    updateProfile: async () => {
-      throw new ApiError(405, { detail: 'Profile editing is not available yet: the API exposes the profile read-only.' })
+    updateProfile: async (fields) => {
+      const user = await api.patch('/auth/me/', pick(fields, ['first_name', 'last_name', 'phone', 'email', 'current_password']))
+      setApiSession(user)
+      return user
+    },
+    loadPreferences: () => api.get('/auth/me/preferences/'),
+    savePreferences: (prefs) => api.patch('/auth/me/preferences/', prefs),
+    /** Signs out every other browser and device; this one keeps working with fresh tokens. */
+    revokeOtherSessions: async () => {
+      setTokens(await api.post('/auth/sessions/revoke/'))
+    },
+    requestEmailVerification: () => api.post('/auth/verify-email/request/'),
+    confirmEmailVerification: async (uid, token) => {
+      const user = await request('POST', '/auth/verify-email/confirm/', { body: { uid, token }, auth: false })
+      if (me()?.id === user.id) setApiSession(user)
+      return user
+    },
+    startTwoFactor: () => api.post('/auth/2fa/setup/'),
+    enableTwoFactor: async (code) => {
+      setApiSession(await api.post('/auth/2fa/enable/', { code }))
+    },
+    disableTwoFactor: async ({ password, code }) => {
+      setApiSession(await api.post('/auth/2fa/disable/', { password, code }))
     },
     changePassword: async ({ current_password, new_password }) => {
       await api.post('/auth/change-password/', { current_password, new_password })
@@ -225,7 +366,11 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
 
     // restaurants — /restaurants/
     createRestaurant: async (fields) => {
-      const r = await api.post('/restaurants/', pick(fields, ['name', 'description', 'address', 'phone']))
+      const body = pick(fields, ['name', 'description', 'address', 'phone', 'cuisine', 'accepts_reservations', 'tags', 'currency'])
+      if (fields.city) body.neighborhood = fields.city
+      if (fields.settings?.onlineOrders !== undefined) body.accepts_online_orders = Boolean(fields.settings.onlineOrders)
+      const r = await api.post('/restaurants/', body)
+      if (fields.settings?.hours) await api.put(`/restaurants/${r.id}/opening-hours/`, { days: hoursToApi(fields.settings.hours) })
       for (let n = 1; n <= (fields.table_count ?? 0); n++) {
         await api.post(`/restaurants/${r.id}/tables/`, { table_number: n, capacity: 4, status: 'available' })
       }
@@ -233,9 +378,10 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
       return db().restaurants.find((x) => x.id === r.id)
     },
     updateRestaurant: async (rid, fields) => {
-      const body = pick(fields, ['name', 'description', 'address', 'phone', 'is_active'])
-      if (!Object.keys(body).length) throw new ApiError(405, { detail: 'This setting is not stored by the server yet, so it was not saved.' })
-      await api.patch(`/restaurants/${rid}/`, body)
+      const current = db().restaurants.find((r) => r.id === rid)
+      const { body, hours } = restaurantBody(current, fields)
+      if (Object.keys(body).length) await api.patch(`/restaurants/${rid}/`, body)
+      if (hours) await api.put(`/restaurants/${rid}/opening-hours/`, { days: hoursToApi(hours) })
       await loadWorkspaces()
     },
 
@@ -368,9 +514,44 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
       return p
     },
 
+    // refunds — /restaurants/:rid/orders/:oid/refunds/ (owners and managers)
+    recordRefund: async (oid, { payment_id, amount, reason, idempotency_key }) => {
+      const rid = ridOf('orders', oid)
+      const refund = await api.post(`/restaurants/${rid}/orders/${oid}/refunds/`, {
+        payment_id: Number(payment_id),
+        amount: Number(amount).toFixed(2),
+        reason,
+        idempotency_key: idempotency_key ?? crypto.randomUUID(),
+      })
+      await reload(() => loadOrder(rid, Number(oid)))
+      return refund
+    },
+
+    // order items — only while pending or confirmed and before any payment
+    addOrderItem: async (oid, { menu_item_id, quantity = 1 }) => {
+      const rid = ridOf('orders', oid)
+      await api.post(`/restaurants/${rid}/orders/${oid}/items/`, { menu_item_id: Number(menu_item_id), quantity: Number(quantity) })
+      await reload(() => loadOrder(rid, Number(oid)))
+    },
+    updateOrderItem: async (oid, itemId, quantity) => {
+      const rid = ridOf('orders', oid)
+      await api.patch(`/restaurants/${rid}/orders/${oid}/items/${itemId}/`, { quantity: Number(quantity) })
+      await reload(() => loadOrder(rid, Number(oid)))
+    },
+    removeOrderItem: async (oid, itemId) => {
+      const rid = ridOf('orders', oid)
+      await api.delete(`/restaurants/${rid}/orders/${oid}/items/${itemId}/`)
+      await reload(() => loadOrder(rid, Number(oid)))
+    },
+
+    // reports — server-side CSV files
+    exportReport: (rid, report, query) => downloadFile(`/restaurants/${rid}/${report}/export/`, query, `${report.replace('/', '-')}.csv`),
+
     // inventory — /restaurants/:rid/inventory/items/
     saveInventoryItem: async (rid, fields, id) => {
-      const body = pick(fields, ['name', 'unit', 'is_active'])
+      const body = pick(fields, ['name', 'unit', 'is_active', 'reorder_level'])
+      if (body.reorder_level === '') body.reorder_level = null
+      else if (body.reorder_level !== undefined && body.reorder_level !== null) body.reorder_level = Number(body.reorder_level).toFixed(3)
       const item = id ? await api.patch(`/restaurants/${rid}/inventory/items/${id}/`, body) : await api.post(`/restaurants/${rid}/inventory/items/`, body)
       await reload(() => loadInventory(rid))
       return item

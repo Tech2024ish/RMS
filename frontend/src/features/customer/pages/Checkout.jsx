@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import { Alert, Button, Card, Field, Input, PageHeader, SegmentedControl, rules, schema, useForm, useToast } from '../../../components/ui'
 import { useCart } from '../../../context/AppContexts'
 import { attempt, useData } from '../../../data/store'
+import { useCurrency } from '../../../utils/format'
 import { OrderSummary } from './Cart'
 
 export default function Checkout() {
@@ -22,6 +23,7 @@ export default function Checkout() {
     }),
   )
   const restaurant = db.restaurants.find((r) => r.id === cart.restaurantId)
+  useCurrency(restaurant?.currency)
   if (!cart.count) return <Navigate to="/eat/cart" replace />
 
   const place = form.handleSubmit(async (values) => {

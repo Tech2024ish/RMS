@@ -8,7 +8,8 @@
  * restaurant, so it never changes existing data.
  */
 import assert from 'node:assert/strict'
-import { before, describe, test } from 'node:test'
+import { createHmac } from 'node:crypto'
+import { after, before, describe, test } from 'node:test'
 
 const API = process.env.RMS_API_URL ?? 'http://localhost:8000/api/v1'
 globalThis.RMS_API_BASE_URL = API
@@ -51,6 +52,28 @@ async function signIn(role) {
   return s
 }
 
+/** RFC 6238 code for a base32 secret, as an authenticator app computes it. */
+function totp(secret, offsetSteps = 0) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+  let bits = ''
+  for (const c of secret.replace(/=+$/, '').toUpperCase()) bits += alphabet.indexOf(c).toString(2).padStart(5, '0')
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)))
+  const step = Math.floor(Date.now() / 30000) + offsetSteps
+  const msg = Buffer.alloc(8)
+  msg.writeBigUInt64BE(BigInt(step))
+  const h = createHmac('sha1', key).update(msg).digest()
+  const o = h[h.length - 1] & 0xf
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0')
+}
+
+/** The next date (at least `days` ahead) that falls on `weekday` (0 = Monday). */
+function nextWeekday(weekday, days = 3) {
+  for (let d = days; ; d++) {
+    const date = new Date(Date.now() + d * 86400000).toISOString().slice(0, 10)
+    if ((new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7 === weekday) return date
+  }
+}
+
 const future = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10)
 
 describe('RMS frontend ↔ backend integration', { concurrency: false }, () => {
@@ -62,6 +85,15 @@ describe('RMS frontend ↔ backend integration', { concurrency: false }, () => {
   before(async () => {
     const res = await fetch(API.replace(/\/api\/v1$/, '/health/ready'))
     assert.equal(res.status, 200, `backend not ready at ${API}`)
+  })
+
+  // The test restaurant keeps its history (payments are immutable), so it cannot be
+  // deleted. Deactivate it so it never appears in the public customer listing.
+  after(async () => {
+    if (!rid) return
+    await signIn('owner')
+    await client.api.patch(`/restaurants/${rid}/`, { is_active: false })
+    client.clearTokens()
   })
 
   test('registration and JWT sign-in return the authenticated user', async () => {
@@ -246,6 +278,223 @@ describe('RMS frontend ↔ backend integration', { concurrency: false }, () => {
     await guest.actions.cancelMyReservation(booking.id)
     assert.equal(guest.db.reservations.find((r) => r.id === booking.id).status, 'cancelled')
     assert.ok((await guest.actions.loadAvailability(rid, day, 2)).find((x) => x.time === '19:00').available)
+  })
+
+  test('live updates: the owner poll picks up a new customer order and the customer sees it accepted', async () => {
+    const team = await signIn('owner')
+    await team.actions.loadRestaurant(rid)
+    assert.deepEqual(await team.actions.pollActivity(rid), { newOrders: 0, newReservations: 0 })
+    const commitsBefore = team.commits
+    await team.actions.pollActivity(rid)
+    assert.equal(team.commits, commitsBefore, 'an unchanged fingerprint reloads nothing')
+
+    // A customer orders from another browser.
+    client.clearTokens()
+    const customer = session()
+    await customer.actions.login(email('customer'), PASSWORD, 'customer')
+    const guest = { db: createCustomerDb(), user: customer.user }
+    guest.actions = createCustomerActions(() => guest.db, () => guest.user, () => {})
+    await guest.actions.loadMine()
+    const order = await guest.actions.placeOrder(rid, { items: [{ menu_item_id: dish.id, quantity: 1 }] })
+
+    // The owner's next poll reports it and the order is in the cache, pending.
+    client.clearTokens()
+    await team.actions.login(email('owner'), PASSWORD, 'business', false)
+    const { newOrders } = await team.actions.pollActivity(rid)
+    assert.equal(newOrders, 1)
+    assert.equal(team.db.orders.find((o) => o.id === order.id).status, 'pending')
+    await team.actions.transitionOrder(order.id, 'confirmed')
+
+    // The customer's next read reports the status change.
+    client.clearTokens()
+    await customer.actions.login(email('customer'), PASSWORD, 'customer')
+    const updates = await guest.actions.loadMine()
+    assert.deepEqual(updates.orders.map((o) => [o.id, o.status]), [[order.id, 'confirmed']])
+  })
+
+  test('restaurant listing, service rules and opening hours are stored and shape the public listing', async () => {
+    const team = await signIn('owner')
+    const hours = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((day, i) => ({ day, open: i < 6, from: '11:00', to: '23:00' }))
+    await team.actions.updateRestaurant(rid, {
+      currency: 'RWF',
+      listing: { cuisine: 'Rwandan', price_level: 3, neighborhood: 'Kimihurura', image: 'https://example.com/cover.jpg', tags: ['Grill', 'grill', 'Outdoor'] },
+      settings: { hours, sitting: '90', autoConfirm: false, onlineOrders: true, lateAfter: '45' },
+    })
+    const r = team.db.restaurants.find((x) => x.id === rid)
+    assert.equal(r.currency, 'RWF')
+    assert.deepEqual(r.listing.tags, ['Grill', 'Outdoor'])
+    assert.equal(r.listing.price_level, 3)
+    assert.equal(r.settings.sitting, '90')
+    assert.equal(r.settings.lateAfter, '45')
+    // Closed days keep no times on the server, so only the open days round-trip exactly.
+    assert.deepEqual(r.settings.hours.slice(0, 6), hours.slice(0, 6))
+    assert.equal(r.settings.hours[6].open, false)
+    assert.equal(r.listing.opening_hours, 'Mon–Sat 11:00–23:00')
+
+    client.clearTokens()
+    const guest = { db: createCustomerDb(), user: null }
+    guest.actions = createCustomerActions(() => guest.db, () => guest.user, () => {})
+    await guest.actions.loadRestaurants()
+    const listed = guest.db.restaurants.find((x) => x.id === rid)
+    assert.equal(listed.listing.neighborhood, 'Kimihurura')
+    assert.equal(listed.listing.image, 'https://example.com/cover.jpg')
+    // Closed on Sunday: nothing to book. Open Monday: the last seating is an hour before closing.
+    assert.ok((await guest.actions.loadAvailability(rid, nextWeekday(6), 2)).every((x) => !x.available))
+    const monday = (await guest.actions.loadAvailability(rid, nextWeekday(0), 2)).map((x) => x.time)
+    assert.equal(monday[0], '11:00')
+    assert.equal(monday.at(-1), '22:00')
+  })
+
+  test('account: profile, notification preferences and signing out other sessions', async () => {
+    const team = await signIn('owner')
+    const user = await team.actions.updateProfile({ first_name: 'Ida', phone: '+250 788 000 111' })
+    assert.equal(user.phone, '+250 788 000 111')
+    assert.equal(team.user.phone, '+250 788 000 111')
+    await assert.rejects(team.actions.updateProfile({ email: email('elsewhere') }), (err) => err.status === 400 && /current password/i.test(err.message))
+    const prefs = await team.actions.savePreferences({ notifications: { digest: true, stock: false } })
+    assert.equal(prefs.notifications.digest, true)
+    assert.equal((await team.actions.loadPreferences()).notifications.stock, false)
+
+    const before = globalThis.sessionStorage.getItem('rms.refresh')
+    await team.actions.revokeOtherSessions()
+    assert.notEqual(globalThis.sessionStorage.getItem('rms.refresh'), before)
+    assert.equal((await client.api.get('/auth/me/')).id, user.id, 'this browser stays signed in')
+    await assert.rejects(client.request('POST', '/auth/token/refresh/', { body: { refresh: before }, auth: false }), (err) => err.status === 401)
+  })
+
+  test('two-step verification: sign-in asks for the authenticator code once it is on', async () => {
+    client.clearTokens()
+    const s = session()
+    await s.actions.register({ email: email('twofa'), password: PASSWORD, first_name: 'Tess' })
+    const { secret, otpauth_url } = await s.actions.startTwoFactor()
+    assert.match(otpauth_url, /^otpauth:\/\/totp\//)
+    await assert.rejects(s.actions.enableTwoFactor('000000'), (err) => err.status === 400)
+    await s.actions.enableTwoFactor(totp(secret))
+    assert.equal(s.user.two_factor_enabled, true)
+
+    client.clearTokens()
+    const again = session()
+    await assert.rejects(again.actions.login(email('twofa'), PASSWORD, 'business', false), (err) => 'otp' in err.fields)
+    await assert.rejects(again.actions.login(email('twofa'), PASSWORD, 'business', false, '123456'), (err) => 'otp' in err.fields)
+    const user = await again.actions.login(email('twofa'), PASSWORD, 'business', false, totp(secret, 1))
+    assert.equal(user.email, email('twofa'))
+  })
+
+  test('refunds: recorded once per key, capped at what was paid, and required before cancelling a paid order', async () => {
+    const team = await signIn('owner')
+    await team.actions.loadRestaurant(rid)
+    const order = await team.actions.createOrder(rid, { items: [{ menu_item_id: dish.id, quantity: 2 }] })
+    await team.actions.transitionOrder(order.id, 'confirmed')
+    const payment = await team.actions.recordPayment(order.id, { amount: 25, payment_method: 'cash' })
+    await assert.rejects(team.actions.transitionOrder(order.id, 'cancelled'), (err) => /refund/i.test(err.message))
+
+    const key = crypto.randomUUID()
+    await team.actions.recordRefund(order.id, { payment_id: payment.id, amount: 10, reason: 'Dish returned', idempotency_key: key })
+    await team.actions.recordRefund(order.id, { payment_id: payment.id, amount: 10, reason: 'Dish returned', idempotency_key: key })
+    assert.equal(team.db.refunds.filter((x) => x.order_id === order.id).length, 1)
+    await assert.rejects(team.actions.recordRefund(order.id, { payment_id: payment.id, amount: 20, reason: 'Too much' }), (err) => err.status === 400)
+    const summary = await client.api.get(`/restaurants/${rid}/orders/${order.id}/payment-summary/`)
+    assert.equal(summary.refunded_total, '10.00')
+    assert.equal(summary.net_paid_total, '15.00')
+
+    await team.actions.recordRefund(order.id, { payment_id: payment.id, amount: 15, reason: 'Order cancelled' })
+    assert.equal((await team.actions.transitionOrder(order.id, 'cancelled')).status, 'cancelled')
+  })
+
+  test('order items can be added, changed and removed until the order is paid', async () => {
+    const team = await signIn('owner')
+    await team.actions.loadRestaurant(rid)
+    const order = await team.actions.createOrder(rid, { items: [{ menu_item_id: dish.id, quantity: 1 }] })
+    await team.actions.addOrderItem(order.id, { menu_item_id: dish.id, quantity: 1 })
+    let current = team.db.orders.find((o) => o.id === order.id)
+    const added = current.items.find((i) => i.id !== order.items[0].id) ?? current.items[0]
+    await team.actions.updateOrderItem(order.id, added.id, 3)
+    current = team.db.orders.find((o) => o.id === order.id)
+    assert.equal(current.items.reduce((n, i) => n + i.quantity, 0), current.items.length === 1 ? 3 : 4)
+    if (current.items.length > 1) await team.actions.removeOrderItem(order.id, order.items[0].id)
+    current = team.db.orders.find((o) => o.id === order.id)
+    assert.equal(current.total, '37.50')
+    await team.actions.recordPayment(order.id, { amount: 5, payment_method: 'card' })
+    await assert.rejects(team.actions.updateOrderItem(order.id, current.items[0].id, 1), (err) => err.status === 400)
+  })
+
+  test('inventory reorder level is stored and drives the low-stock status', async () => {
+    const team = await signIn('owner')
+    await team.actions.loadRestaurant(rid)
+    const item = await team.actions.saveInventoryItem(rid, { name: 'Charcoal', unit: 'kg', reorder_level: '5' })
+    assert.equal(item.reorder_level, '5.000')
+    assert.equal(team.db.inventory.find((i) => i.id === item.id).reorder_level, '5.000')
+    await team.actions.saveInventoryItem(rid, { name: 'Charcoal', reorder_level: '' }, item.id)
+    assert.equal(team.db.inventory.find((i) => i.id === item.id).reorder_level, null)
+  })
+
+  test('guest account: favourites, cancelling an order, moving a booking, payments with refunds, and reviews', async () => {
+    client.clearTokens()
+    const customer = session()
+    await customer.actions.login(email('customer'), PASSWORD, 'customer')
+    const guest = { db: createCustomerDb(), user: customer.user }
+    guest.actions = createCustomerActions(() => guest.db, () => guest.user, () => {})
+    await guest.actions.loadRestaurants()
+    await guest.actions.loadMine()
+
+    await guest.actions.toggleFavorite(rid)
+    assert.deepEqual((await client.api.get('/me/favorites/')).restaurant_ids, [rid])
+    await guest.actions.toggleFavorite(rid)
+    assert.deepEqual((await client.api.get('/me/favorites/')).restaurant_ids, [])
+    const prefs = await guest.actions.savePreferences({ cuisines: ['Asian', 'Pizza'] })
+    assert.deepEqual(prefs.cuisines, ['Asian', 'Pizza'])
+
+    const withdrawn = await guest.actions.placeOrder(rid, { items: [{ menu_item_id: dish.id, quantity: 1 }] })
+    await guest.actions.cancelMyOrder(withdrawn.id)
+    assert.equal(guest.db.orders.find((o) => o.id === withdrawn.id).status, 'cancelled')
+
+    const day = nextWeekday(1)
+    const booking = await guest.actions.bookTable(rid, { reservation_date: day, start_time: '19:00', party_size: 2 })
+    const slots = await guest.actions.loadRescheduleAvailability(booking.id, day, 4)
+    assert.ok(slots.find((x) => x.time === '20:00').available)
+    await guest.actions.rescheduleReservation(booking.id, { start_time: '20:00', party_size: 4 })
+    const moved = guest.db.reservations.find((r) => r.id === booking.id)
+    assert.equal(String(moved.start_time).slice(0, 5), '20:00')
+    assert.equal(moved.party_size, 4)
+
+    assert.ok(!guest.db.reviewable.includes(rid) || guest.db.orders.some((o) => ['served', 'completed'].includes(o.status)))
+    await assert.rejects(guest.actions.postReview(rid, { rating: 5 }), (err) => err.status === 400 || err.status === 403)
+
+    // The restaurant serves and settles an order, then gives part of it back.
+    const order = await guest.actions.placeOrder(rid, { items: [{ menu_item_id: dish.id, quantity: 2 }] })
+    const team = await signIn('owner')
+    await team.actions.loadRestaurant(rid)
+    for (const step of ['confirmed', 'preparing', 'ready', 'served']) await team.actions.transitionOrder(order.id, step)
+    const payment = await team.actions.recordPayment(order.id, { amount: 25, payment_method: 'mobile_money' })
+    await team.actions.recordRefund(order.id, { payment_id: payment.id, amount: 5, reason: 'Late order' })
+
+    client.clearTokens()
+    await customer.actions.login(email('customer'), PASSWORD, 'customer')
+    const fresh = { db: createCustomerDb(), user: customer.user }
+    fresh.actions = createCustomerActions(() => fresh.db, () => fresh.user, () => {})
+    await fresh.actions.loadRestaurants()
+    await fresh.actions.loadMine()
+    const record = fresh.db.payments.find((p) => p.id === payment.id)
+    assert.equal(record.currency, 'RWF')
+    assert.equal(record.refunded_amount, '5.00')
+    assert.ok(fresh.db.reviewable.includes(rid))
+
+    await fresh.actions.postReview(rid, { rating: 4, comment: 'Great brochettes' })
+    await fresh.actions.postReview(rid, { rating: 5, comment: 'Even better the second time' })
+    assert.equal(fresh.db.myReviews.filter((r) => r.restaurant_id === rid).length, 1)
+    const listed = fresh.db.restaurants.find((r) => r.id === rid)
+    assert.equal(listed.listing.rating, 5)
+    assert.equal(listed.listing.review_count, 1)
+    assert.equal(fresh.db.reviews[rid][0].author, 'Claire')
+    await fresh.actions.deleteReview(fresh.db.myReviews[0])
+    assert.equal(fresh.db.restaurants.find((r) => r.id === rid).listing.review_count, 0)
+  })
+
+  test('platform status is public and the admin API refuses accounts that are not administrators', async () => {
+    const status = await client.request('GET', '/platform/status/', { auth: false })
+    assert.equal(status.maintenance, false)
+    await signIn('owner')
+    await assert.rejects(client.api.get('/admin/users/'), (err) => err.status === 403)
   })
 
   test('logout blacklists the refresh token', async () => {

@@ -192,7 +192,7 @@ function Wizard({ path, signedIn }) {
         } catch {
           /* ignore */
         }
-        toast.success(`${restaurant.name} is ready`, 'Your listing is in review. You can start setting up straight away.')
+        toast.success(`${restaurant.name} is ready`, restaurant.review_state === 'pending_review' ? 'Your listing is in review. You can start setting up straight away.' : 'Your listing is live. Start with your menu and tables.')
         navigate('/app')
       }
     }
