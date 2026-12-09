@@ -8,6 +8,7 @@ payments, reservations, audit), so the console loads a bounded window.
 import time
 
 from django.conf import settings
+from django.core.mail import get_connection
 from django.db import connection
 from django.db.models import Exists, OuterRef, Q
 from django.utils.dateparse import parse_date
@@ -267,6 +268,12 @@ class HealthView(APIView):
             backend = settings.EMAIL_BACKEND.rsplit(".", 2)[-2]
             if backend in ("console", "locmem", "dummy"):
                 raise RuntimeError(f"{backend} backend: emails are not delivered")
+            if backend == "smtp":
+                # Connect and sign in to the mail server without sending anything.
+                connection = get_connection(fail_silently=False)
+                connection.open()
+                connection.close()
+                return f"SMTP {settings.EMAIL_HOST}:{settings.EMAIL_PORT}, signed in"
             return f"{backend} backend"
 
         email_check = _timed(email)

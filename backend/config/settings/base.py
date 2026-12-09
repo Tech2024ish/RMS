@@ -2,6 +2,7 @@ import os
 from datetime import timedelta
 from pathlib import Path
 
+from .email import SMTP_BACKEND, email_settings
 from .production_validation import read_environment_integer
 
 BASE_DIR = Path(__file__).resolve().parents[3]
@@ -115,6 +116,9 @@ CORS_ALLOWED_ORIGINS = [
 ]
 # Public URL of the web frontend, used in emails (password reset links).
 FRONTEND_URL = os.environ.get("RMS_FRONTEND_URL", "http://localhost:5173")
+
+# Outgoing email: SMTP when EMAIL_HOST is set (see config/settings/email.py and .env.example).
+globals().update(email_settings(os.environ, fallback_backend=SMTP_BACKEND))
 
 CORS_URLS_REGEX = r"^/api/.*$"
 CORS_ALLOW_CREDENTIALS = False
