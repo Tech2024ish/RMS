@@ -1,19 +1,13 @@
-import { useMemo, useState } from 'react'
-import { Button, Card, DataTable, PageHeader, SegmentedControl, StatCard, StatusBadge, Tabs, useToast } from '../../../components/ui'
+import { useState } from 'react'
+import { Button, Card, DataTable, PageHeader, QueryState, SegmentedControl, StatCard, StatusBadge, Tabs, useToast } from '../../../components/ui'
 import { BarChart, DonutChart, TrendChart } from '../../../components/charts/Charts'
 import { DateRangeFilter, useDateRange } from '../../../components/DateRange'
 import { useWorkspace } from '../../../context/AppContexts'
-import { useData } from '../../../data/store'
-import {
-  change,
-  inventoryFor,
-  itemSales,
-  methodBreakdown,
-  ordersInRange,
-  performance,
-  salesTrend,
-  statusBreakdown,
-} from '../../../data/selectors'
+import { attempt } from '../../../data/store'
+import { useInventoryReport, useReservationReport, useSalesReport } from '../../../data/gateway'
+import { change } from '../../../data/selectors'
+import { API_MODE } from '../../../api/config'
+import { exportCsv as serverExport } from '../../../api/services/insights'
 import { downloadCsv } from '../../../utils/csv'
 import { formatMoney, formatNumber, formatPercent, formatShortDate, humanize, parseDate, toNumber } from '../../../utils/format'
 
@@ -28,39 +22,27 @@ const STATUS_COLORS = {
 }
 
 export default function Reports() {
-  const { db, version } = useData()
   const { rid, restaurant } = useWorkspace()
   const toast = useToast()
   const range = useDateRange('30d')
   const [tab, setTab] = useState('revenue')
   const [grouping, setGrouping] = useState('day')
 
-  const r = useMemo(() => {
-    const orders = ordersInRange(db, rid, range.start, range.end)
-    const reservations = db.reservations.filter((x) => x.restaurant_id === rid && x.reservation_date >= range.start && x.reservation_date <= range.end)
-    const prevReservations = db.reservations.filter((x) => x.restaurant_id === rid && x.reservation_date >= range.previous.start && x.reservation_date <= range.previous.end)
-    const inventory = inventoryFor(db, rid)
-    const movements = db.movements.filter((m) => m.restaurant_id === rid && m.created_at.slice(0, 10) >= range.start && m.created_at.slice(0, 10) <= range.end)
-    return {
-      orders,
-      perf: performance(db, orders),
-      prev: performance(db, ordersInRange(db, rid, range.previous.start, range.previous.end)),
-      trend: salesTrend(db, orders, range.start, range.end, grouping),
-      items: itemSales(orders),
-      methods: methodBreakdown(db, orders),
-      statuses: statusBreakdown(orders),
-      reservations,
-      prevReservations,
-      inventory,
-      movements,
-    }
-  }, [db, version, rid, range.start, range.end, range.previous.start, range.previous.end, grouping]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Reservation and inventory reports load only when their tab is open (see gateway).
+  const sales = useSalesReport(rid, range, grouping)
+  const bookings = useReservationReport(rid, range, { enabled: tab === 'reservations' })
+  const stock = useInventoryReport(rid, range, { enabled: tab === 'inventory' })
+  const current = tab === 'reservations' ? bookings : tab === 'inventory' ? stock : sales
+  const r = { reservations: [], prevReservations: [], inventory: [], movements: [], ...sales.data, ...bookings.data, ...stock.data }
 
   const slug = `${restaurant.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${range.start}-to-${range.end}`
   const exportCsv = (rows, name) => {
     downloadCsv(rows, `${name}-${slug}`)
     toast.success('Export ready', `${rows.length} rows downloaded as CSV`)
   }
+  /** API mode downloads the server's CSV export of `report` (its own columns); demo mode builds `rows`. */
+  const exportReport = (report, rows, extra) =>
+    API_MODE ? attempt(() => serverExport(rid, report, range, extra), { toast, success: 'Export ready' }) : exportCsv(rows, report)
 
   const resStatus = (s) => r.reservations.filter((x) => x.status === s).length
   const covers = r.reservations.filter((x) => x.status !== 'cancelled').reduce((s, x) => s + x.party_size, 0)
@@ -98,6 +80,10 @@ export default function Reports() {
             {range.label} · compared with {formatShortDate(range.previous.start)} – {formatShortDate(range.previous.end)}
           </p>
 
+          <QueryState query={current} label="this report">
+          {current.data && (
+          <>
+
           {tab === 'revenue' && (
             <>
               <div className="grid grid--4">
@@ -120,7 +106,7 @@ export default function Reports() {
                         { value: 'month', label: 'Month' },
                       ]}
                     />
-                    <Button variant="secondary" size="sm" icon="download" onClick={() => exportCsv(r.trend.map((t) => ({ period: t.period, orders: t.order_count, gross_sales: t.gross_sales.toFixed(2), collected: t.paid_amount.toFixed(2), outstanding: t.outstanding_amount.toFixed(2) })), 'sales-trends')}>
+                    <Button variant="secondary" size="sm" icon="download" onClick={() => exportReport('sales-trends', r.trend.map((t) => ({ period: t.period, orders: t.order_count, gross_sales: t.gross_sales.toFixed(2), collected: t.paid_amount.toFixed(2), outstanding: t.outstanding_amount.toFixed(2) })), { group_by: grouping })}>
                       CSV
                     </Button>
                   </div>
@@ -140,7 +126,7 @@ export default function Reports() {
                 <Card
                   flush
                   title="Revenue by dish"
-                  action={<Button variant="secondary" size="sm" icon="download" onClick={() => exportCsv(r.items.map((i) => ({ item: i.item_name, quantity_sold: i.quantity_sold, orders: i.order_count, gross_sales: i.gross_sales.toFixed(2) })), 'revenue-by-menu-item')}>CSV</Button>}
+                  action={<Button variant="secondary" size="sm" icon="download" onClick={() => exportReport('revenue-by-menu-item', r.items.map((i) => ({ item: i.item_name, quantity_sold: i.quantity_sold, orders: i.order_count, gross_sales: i.gross_sales.toFixed(2) })))}>CSV</Button>}
                 >
                   <DataTable
                     caption="Revenue by dish"
@@ -157,7 +143,7 @@ export default function Reports() {
                 </Card>
                 <Card
                   title="Payment methods"
-                  action={<Button variant="secondary" size="sm" icon="download" onClick={() => exportCsv(r.methods.map((m) => ({ method: m.payment_method, transactions: m.transaction_count, amount: m.total_amount_paid.toFixed(2) })), 'payment-methods')}>CSV</Button>}
+                  action={<Button variant="secondary" size="sm" icon="download" onClick={() => exportReport('payment-methods', r.methods.map((m) => ({ method: m.payment_method, transactions: m.transaction_count, amount: m.total_amount_paid.toFixed(2) })))}>CSV</Button>}
                 >
                   <DonutChart
                     data={r.methods.map((m, i) => ({ label: m.label, value: m.total_amount_paid, color: `var(--chart-${i + 1})` }))}
@@ -174,7 +160,7 @@ export default function Reports() {
             <>
               <div className="grid grid--4">
                 <StatCard label="Orders" value={formatNumber(r.perf.total_orders)} delta={change(r.perf.total_orders, r.prev.total_orders)} />
-                <StatCard label="Cancelled" value={formatNumber(r.perf.cancelled_orders)} hint={formatPercent(r.orders.length ? r.perf.cancelled_orders / r.orders.length : 0, 1) + ' cancellation rate'} />
+                <StatCard label="Cancelled" value={formatNumber(r.perf.cancelled_orders)} hint={formatPercent(r.order_count ? r.perf.cancelled_orders / r.order_count : 0, 1) + ' cancellation rate'} />
                 <StatCard label="Fully paid" value={formatNumber(r.perf.paid_order_count)} hint="Orders with no balance" />
                 <StatCard label="Items per order" value={formatNumber(r.perf.total_orders ? r.items.reduce((s, i) => s + i.quantity_sold, 0) / r.perf.total_orders : 0, 1)} hint="Average basket size" />
               </div>
@@ -184,11 +170,11 @@ export default function Reports() {
                 </Card>
                 <Card
                   title="Order statuses"
-                  action={<Button variant="secondary" size="sm" icon="download" onClick={() => exportCsv(r.statuses.map((s) => ({ status: s.status, orders: s.order_count, value: s.total_order_value.toFixed(2) })), 'order-statuses')}>CSV</Button>}
+                  action={<Button variant="secondary" size="sm" icon="download" onClick={() => exportReport('order-statuses', r.statuses.map((s) => ({ status: s.status, orders: s.order_count, value: s.total_order_value.toFixed(2) })))}>CSV</Button>}
                 >
                   <DonutChart
                     data={r.statuses.filter((s) => s.order_count).map((s) => ({ label: humanize(s.status), value: s.order_count, color: STATUS_COLORS[s.status] }))}
-                    centerValue={formatNumber(r.orders.length)}
+                    centerValue={formatNumber(r.order_count)}
                     centerLabel="orders"
                   />
                 </Card>
@@ -259,6 +245,9 @@ export default function Reports() {
               </Card>
             </>
           )}
+          </>
+          )}
+          </QueryState>
         </div>
       </Card>
     </>

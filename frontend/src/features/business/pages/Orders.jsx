@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Button,
@@ -7,6 +7,7 @@ import {
   Input,
   PageHeader,
   Pagination,
+  QueryState,
   SearchInput,
   SegmentedControl,
   StatCard,
@@ -16,8 +17,9 @@ import {
   useToast,
 } from '../../../components/ui'
 import { useWorkspace } from '../../../context/AppContexts'
-import { attempt, useData } from '../../../data/store'
-import { NEXT_STEP, ordersFor, paymentSummary } from '../../../data/selectors'
+import { attempt } from '../../../data/store'
+import { useActiveOrders, useGateway, useOrderCount, useOrders, usePaymentSummary, useTables } from '../../../data/gateway'
+import { NEXT_STEP } from '../../../data/selectors'
 import { cx } from '../../../utils/cx'
 import { formatDateTime, formatMoney, formatRelative, today } from '../../../utils/format'
 import { NewOrderModal } from '../components/NewOrderModal'
@@ -38,6 +40,13 @@ const TABS = [
   { value: 'cancelled', label: 'Cancelled', statuses: ['cancelled'] },
   { value: 'all', label: 'All orders', statuses: null },
 ]
+
+/** Payment state of one order. The summary API is for owners and managers; others see a dash. */
+function PaymentCell({ rid, order, enabled }) {
+  const summary = usePaymentSummary(rid, order, { enabled: enabled && order.status !== 'cancelled' })
+  if (!summary.data) return <span className="text-subtle">—</span>
+  return <StatusBadge status={summary.data.payment_status} />
+}
 
 function Ticket({ order, tableNumber, onAdvance, now }) {
   const minutes = Math.round((now - new Date(order.created_at)) / 60000)
@@ -73,8 +82,8 @@ function Ticket({ order, tableNumber, onAdvance, now }) {
 }
 
 export default function Orders() {
-  const { db, version, actions } = useData()
-  const { rid } = useWorkspace()
+  const gateway = useGateway()
+  const { rid, allowed } = useWorkspace()
   const toast = useToast()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
@@ -84,8 +93,21 @@ export default function Orders() {
   const [date, setDate] = useState('')
   const now = useNow()
 
-  const orders = useMemo(() => ordersFor(db, rid), [db, version, rid]) // eslint-disable-line react-hooks/exhaustive-deps
-  const tableNo = (id) => db.tables.find((t) => t.id === id)?.table_number
+  // Orders in service load together; the other tabs load when opened, filtered by the API.
+  const activeQuery = useActiveOrders(rid)
+  const todayQuery = useOrders(rid, { date_from: today(), date_to: today() })
+  const closedTab = ['completed', 'cancelled', 'all'].includes(tab)
+  const closedQuery = useOrders(
+    rid,
+    { status: tab === 'all' ? undefined : tab, date_from: date || undefined, date_to: date || undefined },
+    { enabled: closedTab },
+  )
+  const completedCount = useOrderCount(rid, 'completed')
+  const cancelledCount = useOrderCount(rid, 'cancelled')
+  const tables = useTables(rid).data ?? []
+  const source = closedTab ? closedQuery : activeQuery
+  const orders = source.data ?? []
+  const tableNo = (id) => tables.find((t) => t.id === id)?.table_number
   const current = TABS.find((t) => t.value === tab)
   const filtered = orders.filter(
     (o) =>
@@ -94,11 +116,18 @@ export default function Orders() {
       (!query || `#${o.id} ${o.items.map((i) => i.item_name).join(' ')} table ${tableNo(o.table_id) ?? ''}`.toLowerCase().includes(query.toLowerCase())),
   )
   const pager = usePagination(filtered, 12)
-  const todays = orders.filter((o) => o.created_at.slice(0, 10) === today())
-  const active = orders.filter((o) => TABS[0].statuses.includes(o.status))
+  const todays = todayQuery.data ?? []
+  const active = activeQuery.data ?? []
   const showBoard = tab === 'active' && view === 'board'
+  const counts = { active: active.length, pending: active.filter((o) => o.status === 'pending').length, completed: completedCount.data, cancelled: cancelledCount.data }
 
-  const advance = (order, next) => attempt(() => actions.transitionOrder(order.id, next), { toast, success: `Order #${order.id} → ${next}` })
+  const advance = async (order, next) => {
+    if (await attempt(() => gateway.transitionOrder(rid, order.id, next), { toast, success: `Order #${order.id} → ${next}` })) {
+      activeQuery.reload()
+      todayQuery.reload()
+      if (next === 'completed') completedCount.reload()
+    }
+  }
 
   return (
     <>
@@ -123,7 +152,7 @@ export default function Orders() {
               setTab(v)
               pager.setPage(1)
             }}
-            tabs={TABS.map((t) => ({ value: t.value, label: t.label, count: t.statuses ? orders.filter((o) => t.statuses.includes(o.status)).length : undefined }))}
+            tabs={TABS.map((t) => ({ value: t.value, label: t.label, count: counts[t.value] }))}
           />
         </div>
         <div className="toolbar">
@@ -147,6 +176,7 @@ export default function Orders() {
             />
           )}
         </div>
+        <QueryState query={source} label="orders">
         {showBoard ? (
           <div className="board" style={{ padding: 16 }}>
             {BOARD.map((col) => {
@@ -177,13 +207,14 @@ export default function Orders() {
                 { key: 'table', header: 'Table', render: (o) => (o.table_id ? `Table ${tableNo(o.table_id)}` : 'Counter') },
                 { key: 'items', header: 'Items', mobile: false, render: (o) => <span className="text-muted">{o.items.reduce((s, i) => s + i.quantity, 0)} items</span> },
                 { key: 'status', header: 'Status', render: (o) => <StatusBadge status={o.status} /> },
-                { key: 'payment', header: 'Payment', render: (o) => o.status === 'cancelled' ? <span className="text-subtle">—</span> : <StatusBadge status={paymentSummary(db, o).payment_status} /> },
+                { key: 'payment', header: 'Payment', render: (o) => <PaymentCell rid={rid} order={o} enabled={allowed('viewPayments')} /> },
                 { key: 'total', header: 'Total', align: 'right', render: (o) => <span className="price">{formatMoney(o.total)}</span> },
               ]}
             />
             <Pagination {...pager} />
           </>
         )}
+        </QueryState>
       </Card>
 
       {params.get('new') && (

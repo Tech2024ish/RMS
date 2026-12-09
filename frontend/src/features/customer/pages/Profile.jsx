@@ -141,7 +141,7 @@ export default function Profile() {
                 className="stack"
                 style={{ maxWidth: 420 }}
                 noValidate
-                onSubmit={pw.handleSubmit((v) => attempt(() => actions.changePassword(v), { toast, setErrors: pw.setErrors, success: 'Password changed' }) && pw.reset())}
+                onSubmit={pw.handleSubmit(async (v) => (await attempt(() => actions.changePassword(v), { toast, setErrors: pw.setErrors, success: 'Password changed' })) && pw.reset())}
               >
                 <h3 className="card__title">Change password</h3>
                 <Field label="Current password" required error={pw.errors.current_password}>

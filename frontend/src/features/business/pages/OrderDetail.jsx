@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { Alert, Button, ButtonLink, Card, ConfirmDialog, DataTable, DetailList, EmptyState, PageHeader, StatusBadge, useToast } from '../../../components/ui'
+import { Alert, Button, ButtonLink, Card, ConfirmDialog, DataTable, DetailList, EmptyState, PageHeader, QueryState, StatusBadge, useToast } from '../../../components/ui'
 import { useWorkspace } from '../../../context/AppContexts'
-import { attempt, useData } from '../../../data/store'
-import { NEXT_STEP, ORDER_TRANSITIONS, PAYMENT_METHODS, paymentSummary, paymentsFor } from '../../../data/selectors'
+import { attempt } from '../../../data/store'
+import { useGateway, useOrder, usePayments, usePaymentSummary, usePeople, useRecordHistory, useTables } from '../../../data/gateway'
+import { NEXT_STEP, ORDER_TRANSITIONS, PAYMENT_METHODS } from '../../../data/selectors'
 import { cx } from '../../../utils/cx'
 import { formatDateTime, formatMoney, fullName, humanize, pluralize } from '../../../utils/format'
 import { RecordPaymentModal } from '../components/RecordPaymentModal'
@@ -12,29 +13,59 @@ const FLOW = ['pending', 'confirmed', 'preparing', 'ready', 'served', 'completed
 
 export default function OrderDetail() {
   const { orderId } = useParams()
-  const { db, actions } = useData()
+  const { rid } = useWorkspace()
+  const query = useOrder(rid, Number(orderId))
+  return (
+    <QueryState query={query} label="this order">
+      {query.data ? (
+        <OrderView order={query.data} onChanged={query.reload} />
+      ) : (
+        <EmptyState
+          icon="receipt"
+          title="Order not found"
+          body="It may belong to another restaurant, or your role cannot open it."
+          action={<ButtonLink to="/app/orders" variant="secondary">Back to orders</ButtonLink>}
+        />
+      )}
+    </QueryState>
+  )
+}
+
+function OrderView({ order, onChanged }) {
+  const gateway = useGateway()
   const { rid, allowed } = useWorkspace()
   const toast = useToast()
   const [paying, setPaying] = useState(false)
   const [cancelling, setCancelling] = useState(false)
+  // Payment records, the payment summary and history are for owners and managers in the API.
+  const leader = allowed('viewPayments')
 
-  const order = db.orders.find((o) => o.id === Number(orderId) && o.restaurant_id === rid)
-  if (!order) {
-    return <EmptyState icon="receipt" title="Order not found" body="It may belong to another restaurant." action={<ButtonLink to="/app/orders" variant="secondary">Back to orders</ButtonLink>} />
-  }
-
-  const summary = paymentSummary(db, order)
-  const payments = paymentsFor(db, order.id)
-  const table = db.tables.find((t) => t.id === order.table_id)
-  const customer = db.users.find((u) => u.id === order.customer_id)
+  const summaryQuery = usePaymentSummary(rid, order, { enabled: leader })
+  const paymentsQuery = usePayments(rid, order.id, { enabled: leader })
+  const historyQuery = useRecordHistory(rid, 'order', order.id, { enabled: allowed('viewAudit') })
+  const people = usePeople(rid, { enabled: allowed('viewMembers') })
+  const summary = summaryQuery.data
+  const payments = paymentsQuery.data ?? []
+  const table = (useTables(rid).data ?? []).find((t) => t.id === order.table_id)
   const step = NEXT_STEP[order.status]
   const currentIndex = FLOW.indexOf(order.status)
-  const history = db.audit.filter((e) => e.resource_type === 'order' && e.resource_id === String(order.id))
-  // Staff move orders forward; only owners and managers may cancel (backend: can_manage_orders).
-  const cancellable = allowed('manageOrders') && ORDER_TRANSITIONS[order.status].includes('cancelled')
-  const recorder = (id) => fullName(db.users.find((u) => u.id === id))
+  const history = historyQuery.data ?? []
+  // Staff move orders forward; only owners and managers may cancel (backend: can_manage_orders),
+  // and the API refuses to cancel an order with recorded payments.
+  const cancellable = allowed('manageOrders') && ORDER_TRANSITIONS[order.status].includes('cancelled') && summary?.paid_total === 0
+  // Staff cannot read the balance; they may still record a payment and the API caps it.
+  const payable = order.status !== 'cancelled' && (summary ? summary.outstanding_total > 0 : !leader)
 
-  const advance = () => attempt(() => actions.transitionOrder(order.id, step.next), { toast, success: `Order moved to ${step.next}` })
+  const refresh = () => {
+    onChanged()
+    summaryQuery.reload()
+    paymentsQuery.reload()
+    historyQuery.reload()
+  }
+
+  const advance = async () => {
+    if (await attempt(() => gateway.transitionOrder(rid, order.id, step.next), { toast, success: `Order moved to ${step.next}` })) refresh()
+  }
 
   return (
     <>
@@ -49,7 +80,7 @@ export default function OrderDetail() {
                 Cancel order
               </Button>
             )}
-            {summary.outstanding_total > 0 && order.status !== 'cancelled' && (
+            {payable && (
               <Button variant="secondary" icon="card" onClick={() => setPaying(true)}>
                 Record payment
               </Button>
@@ -109,20 +140,29 @@ export default function OrderDetail() {
             )}
           </Card>
 
+          {leader && (
           <Card title="Payments" subtitle="Internal payment records for this order" flush>
             <DataTable
               caption="Payments"
               rows={payments}
-              empty={<EmptyState icon="card" title="No payments recorded" body="Record a payment once the guest has paid." />}
+              loading={paymentsQuery.loading && !paymentsQuery.data}
+              empty={
+                paymentsQuery.error ? (
+                  <EmptyState icon="alert" title="Payments could not be loaded" body={paymentsQuery.error.message} action={<Button variant="secondary" size="sm" onClick={paymentsQuery.reload}>Try again</Button>} />
+                ) : (
+                  <EmptyState icon="card" title="No payments recorded" body="Record a payment once the guest has paid." />
+                )
+              }
               columns={[
                 { key: 'created_at', header: 'Recorded', primary: true, render: (p) => formatDateTime(p.created_at) },
                 { key: 'payment_method', header: 'Method', render: (p) => PAYMENT_METHODS.find((m) => m.value === p.payment_method)?.label },
                 { key: 'reference', header: 'Reference', render: (p) => <span className="mono">{p.reference || '—'}</span> },
-                { key: 'by', header: 'By', mobile: false, render: (p) => recorder(p.recorded_by_id) },
+                { key: 'by', header: 'By', mobile: false, render: (p) => people(p.recorded_by_id) },
                 { key: 'amount', header: 'Amount', align: 'right', render: (p) => <span className="price">{formatMoney(p.amount)}</span> },
               ]}
             />
           </Card>
+          )}
         </div>
 
         <div className="stack">
@@ -130,15 +170,21 @@ export default function OrderDetail() {
             <DetailList
               items={[
                 ['Status', <StatusBadge key="s" status={order.status} />],
-                ['Payment', <StatusBadge key="p" status={summary.payment_status} />],
-                ['Order total', formatMoney(summary.order_total)],
-                ['Paid', formatMoney(summary.paid_total)],
-                ['Outstanding', <span key="o" className="strong" style={{ color: summary.outstanding_total > 0 ? 'var(--color-danger)' : undefined }}>{formatMoney(summary.outstanding_total)}</span>],
+                ['Order total', formatMoney(order.total)],
+                ...(summary
+                  ? [
+                      ['Payment', <StatusBadge key="p" status={summary.payment_status} />],
+                      ['Paid', formatMoney(summary.paid_total)],
+                      ['Outstanding', <span key="o" className="strong" style={{ color: summary.outstanding_total > 0 ? 'var(--color-danger)' : undefined }}>{formatMoney(summary.outstanding_total)}</span>],
+                    ]
+                  : [['Payment', <span key="p" className="text-subtle">{leader ? (summaryQuery.error ? 'Could not load' : 'Loading…') : 'Visible to owners and managers'}</span>]]),
                 ['Table', table ? `Table ${table.table_number}` : '—'],
-                ['Customer', customer ? fullName(customer) : 'Walk-in guest'],
+                // The API exposes only the customer's user ID; orders taken by staff have none.
+                ['Customer', order.customer_id ? people(order.customer_id) : 'Walk-in guest'],
               ]}
             />
           </Card>
+          {allowed('viewAudit') && (
           <Card title="History">
             {history.length ? (
               history.map((e) => (
@@ -163,19 +209,22 @@ export default function OrderDetail() {
               <p className="text-sm text-muted">Created {formatDateTime(order.created_at)}. Status changes made from now on appear here.</p>
             )}
           </Card>
+          )}
         </div>
       </div>
 
-      {paying && <RecordPaymentModal open onClose={() => setPaying(false)} order={order} outstanding={summary.outstanding_total} />}
+      {paying && (
+        <RecordPaymentModal open onClose={() => setPaying(false)} onRecorded={refresh} rid={rid} order={order} outstanding={summary ? summary.outstanding_total : null} />
+      )}
       <ConfirmDialog
         open={cancelling}
         onClose={() => setCancelling(false)}
-        onConfirm={() => {
-          attempt(() => actions.transitionOrder(order.id, 'cancelled'), { toast, success: `Order #${order.id} cancelled` })
+        onConfirm={async () => {
           setCancelling(false)
+          if (await attempt(() => gateway.transitionOrder(rid, order.id, 'cancelled'), { toast, success: `Order #${order.id} cancelled` })) refresh()
         }}
         title={`Cancel order #${order.id}?`}
-        body={summary.paid_total > 0 ? `${formatMoney(summary.paid_total)} has already been recorded for this order. Cancelling does not refund it. Settle refunds separately.` : 'The kitchen stops work on this order. This cannot be undone.'}
+        body="The kitchen stops work on this order. This cannot be undone."
         confirmLabel="Cancel order"
       />
     </>

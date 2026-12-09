@@ -4,8 +4,11 @@ What the Django API supports today, what the frontend shows, and where the two d
 Sources: `docs/api/README.md`, `backend/config/urls.py`, `backend/domain/restaurants/permissions.py`
 (`RestaurantRolePolicy`), `backend/domain/menu/*`, model enums. Checked 2026-12-08.
 
-The frontend currently runs on an in-browser demo store (`src/data/store.jsx`). No screen calls the
-API yet. Role rules in the frontend now mirror the backend through one file:
+The frontend runs on an in-browser demo store (`src/data/store.jsx`) by default. With
+`VITE_DATA_MODE=api` the business app uses the API through `src/data/gateway.js` (see the README).
+Re-checked against the backend code on 2026-12-09: `docs/api/README.md` says authorized users may list
+payments, but the views restrict listing and the summary to owners and managers; the table below
+follows the code. Role rules in the frontend now mirror the backend through one file:
 `src/config/permissions.js`. Change it whenever `RestaurantRolePolicy` changes.
 
 ## 1. Role permissions (verified against `RestaurantRolePolicy`)
@@ -23,7 +26,8 @@ API yet. Role rules in the frontend now mirror the backend through one file:
 | Update / confirm / cancel reservations | ✓ | ✓ | – | same; `DELETE` cancels; overlap → HTTP 409 |
 | View / create orders, valid status transitions | ✓ | ✓ | ✓ | `/restaurants/{id}/orders/` |
 | Edit order notes, cancel orders | ✓ | ✓ | – | same; `DELETE` cancels |
-| Record and list payments | ✓ | ✓ | ✓ | `/restaurants/{id}/orders/{oid}/payments/` (needs `idempotency_key` UUID) |
+| Record payments | ✓ | ✓ | ✓ | `POST /restaurants/{id}/orders/{oid}/payments/` (needs `idempotency_key` UUID) |
+| List payments, payment summary | ✓ | ✓ | – | `GET …/payments/`, `GET …/payment-summary/` (`access="manage"`; staff get 404) |
 | View inventory | ✓ | ✓ | ✓ | `/restaurants/{id}/inventory/items/` |
 | Create items, record movements | ✓ | ✓ | – | same + `/movements/` |
 | Reports, analytics, CSV export | ✓ | ✓ | – | `/reports/*`, `/analytics/*`, `*/export/` |
@@ -69,10 +73,10 @@ were implemented"), these must be wired to new endpoints, hidden, or clearly mar
 
 | Spec | Status |
 | --- | --- |
-| 7.1 Central API client (base URL, auth header, error normalisation, 401 refresh, 403/404 handling) | Not built. Next step. |
-| 7.2 Login, logout, token refresh, session expiry | Demo only. Needs B1 for managers and staff. |
+| 7.1 Central API client (base URL, auth header, error normalisation, 401 refresh, 403/404 handling) | Done: `src/api/client.js`. |
+| 7.2 Login, logout, token refresh, session expiry | Done in API mode for owners. Needs B1 for managers and staff. |
 | 7.3 Types from real contracts | Project is JavaScript. Use JSDoc types or migrate to TypeScript (the spec recommends it but doesn't require it). |
-| 3.1 / 7.4 Figures from the backend only | Demo store calculates totals, revenue and balances in the browser. Replace them with API values when integrating. |
+| 3.1 / 7.4 Figures from the backend only | API mode reads totals, revenue and balances from the reports and analytics endpoints. Weekday/hour patterns are derived from the order list (no report provides them). |
 | 12 Tests | No frontend test setup. Add Vitest + Testing Library, starting with the permissions map, API client and forms. |
 | 2.4 / 4.2 Permission-aware navigation and actions | Done, mirrored in `src/config/permissions.js`. |
 | 3.6 Reservation conflict and future-time rules | Mirrored in the demo store. The API's 409 must show the same message. |

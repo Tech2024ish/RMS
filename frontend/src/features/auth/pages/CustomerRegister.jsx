@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
-import { Button, Checkbox, Field, Icon, Input, PasswordInput, rules, schema, useForm, useToast } from '../../../components/ui'
+import { Alert, Button, Checkbox, Field, Icon, Input, PasswordInput, rules, schema, useForm, useToast } from '../../../components/ui'
 import { attempt, useData } from '../../../data/store'
 import { AuthLayout } from '../AuthLayout'
 
@@ -16,9 +16,9 @@ export function CustomerRegister() {
       terms: (v) => (!v ? 'Please accept the terms to continue.' : ''),
     }),
   )
-  const submit = form.handleSubmit(({ first_name, last_name, email, password }) => {
+  const submit = form.handleSubmit(async ({ first_name, last_name, email, password }) => {
     const values = { first_name, last_name, email, password }
-    const ok = attempt(() => actions.register({ ...values, kind: 'customer' }), { setErrors: form.setErrors })
+    const ok = await attempt(() => actions.register({ ...values, kind: 'customer' }), { setErrors: form.setErrors })
     if (ok) navigate('/verify-email?next=/welcome', { state: { email: values.email } })
   })
   return (
@@ -26,6 +26,11 @@ export function CustomerRegister() {
       <h1 className="auth__title">Create your account</h1>
       <p className="auth__subtitle">Save favourites, book tables and track orders.</p>
       <form className="form-grid form-grid--2" style={{ marginTop: 32 }} onSubmit={submit} noValidate>
+        {form.errors.detail && (
+          <div className="span-2">
+            <Alert tone="danger">{form.errors.detail}</Alert>
+          </div>
+        )}
         <Field label="First name" required error={form.errors.first_name}>
           <Input autoComplete="given-name" {...form.bind('first_name')} />
         </Field>

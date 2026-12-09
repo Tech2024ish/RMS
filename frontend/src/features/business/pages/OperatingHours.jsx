@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Alert, Button, Card, Input, PageHeader, Switch, useToast } from '../../../components/ui'
 import { useWorkspace } from '../../../context/AppContexts'
 import { attempt, useData } from '../../../data/store'
+import { API_MODE } from '../../../api/config'
 
 export const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
@@ -36,7 +37,8 @@ export default function OperatingHours() {
   const { restaurant, allowed } = useWorkspace()
   const toast = useToast()
   const [hours, setHours] = useState(restaurant.settings?.hours ?? DEFAULT_HOURS)
-  const editable = allowed('editRestaurant')
+  // The API has no operating hours yet: the schedule is shown, but cannot be saved.
+  const editable = allowed('editRestaurant') && !API_MODE
 
   const invalid = hours.find((h) => h.open && h.to <= h.from && h.to !== '00:00')
 
@@ -65,6 +67,13 @@ export default function OperatingHours() {
             )
           }
         >
+          {API_MODE && (
+            <div style={{ marginBottom: 12 }}>
+              <Alert tone="info" title="Opening hours are not stored by RMS yet">
+                This is the default schedule. You will be able to set your own hours once the platform supports them.
+              </Alert>
+            </div>
+          )}
           {invalid && (
             <div style={{ marginBottom: 12 }}>
               <Alert tone="warning" title={`Check ${invalid.day}`}>

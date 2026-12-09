@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import {
+  Alert,
   Button,
   Card,
   ConfirmDialog,
@@ -11,6 +12,7 @@ import {
   Input,
   Modal,
   PageHeader,
+  QueryState,
   SegmentedControl,
   Select,
   StatCard,
@@ -23,38 +25,45 @@ import {
 } from '../../../components/ui'
 import { useWorkspace } from '../../../context/AppContexts'
 import { attempt, useData } from '../../../data/store'
-import { addDays, formatDate, formatTime, formatWeekday, fullName, parseDate, toISODate, today } from '../../../utils/format'
+import { useGateway, useReservationDays, useTables } from '../../../data/gateway'
+import { reservationGuest, reservationName as guestName } from '../../../data/selectors'
+import { API_MODE } from '../../../api/config'
+import { addDays, formatDate, formatTime, formatWeekday, parseDate, toISODate, today } from '../../../utils/format'
+import { useSubmit } from '../../../utils/useAsync'
 
 const OPEN_HOUR = 11
 const CLOSE_HOUR = 24
 
-function guestName(db, r) {
-  return r.guest_name || fullName(db.users.find((u) => u.id === r.customer_id))
-}
-
-function ReservationForm({ open, onClose, rid, tables, date }) {
-  const { actions } = useData()
+function ReservationForm({ open, onClose, onSaved, rid, tables, date }) {
+  const gateway = useGateway()
   const toast = useToast()
   const form = useForm(
     { guest_name: '', guest_phone: '', reservation_date: date, start_time: '19:00', end_time: '21:00', party_size: 2, table_id: '', notes: '' },
     schema({
       guest_name: rules.required('Guest name'),
       reservation_date: rules.required('Date'),
-      start_time: rules.required('Start time'),
+      // The API only accepts bookings that start in the future.
+      start_time: [rules.required('Start time'), (v, all) => (new Date(`${all.reservation_date}T${v}`) <= new Date() ? 'Choose a time later than now.' : '')],
       end_time: [rules.required('End time'), (v, all) => (v <= all.start_time ? 'End time must be after the start time.' : '')],
       party_size: (v) => (Number(v) < 1 ? 'At least one guest.' : ''),
       table_id: rules.required('Table'),
     }),
   )
   const fitting = tables.filter((t) => t.status !== 'inactive' && t.capacity >= Number(form.values.party_size || 1))
-  const submit = form.handleSubmit((values) => {
-    const ok = attempt(() => actions.createReservation(rid, { ...values, party_size: Number(values.party_size), table_id: Number(values.table_id) }), {
-      toast,
-      setErrors: form.setErrors,
-      success: ['Reservation created', `${values.guest_name}, ${formatDate(values.reservation_date)} at ${formatTime(values.start_time)}`],
-    })
-    if (ok) onClose()
-  })
+  const [submit, saving] = useSubmit(
+    form.handleSubmit(async (values) => {
+      // 409: another pending or confirmed booking holds this table; the toast explains.
+      const ok = await attempt(() => gateway.createReservation(rid, { ...values, party_size: Number(values.party_size), table_id: Number(values.table_id) }), {
+        toast,
+        setErrors: form.setErrors,
+        success: ['Reservation created', `${values.guest_name}, ${formatDate(values.reservation_date)} at ${formatTime(values.start_time)}`],
+      })
+      if (ok) {
+        onSaved()
+        onClose()
+      }
+    }),
+  )
   return (
     <Modal
       open={open}
@@ -67,13 +76,18 @@ function ReservationForm({ open, onClose, rid, tables, date }) {
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="reservation-form">
+          <Button type="submit" form="reservation-form" loading={saving}>
             Create reservation
           </Button>
         </>
       }
     >
       <form id="reservation-form" className="form-grid form-grid--2" onSubmit={submit} noValidate>
+        {API_MODE && (
+          <div className="span-2">
+            <Alert tone="info">The guest’s name and phone are saved at the top of the booking notes. RMS does not store them separately yet.</Alert>
+          </div>
+        )}
         <Field label="Guest name" required error={form.errors.guest_name}>
           <Input {...form.bind('guest_name')} autoComplete="off" data-autofocus />
         </Field>
@@ -157,7 +171,8 @@ function Timeline({ reservations, tables, onSelect, isToday, db }) {
 }
 
 export default function Reservations() {
-  const { db, version, actions } = useData()
+  const { db } = useData()
+  const gateway = useGateway()
   const { rid, allowed } = useWorkspace()
   const canManage = allowed('manageReservations')
   const toast = useToast()
@@ -168,21 +183,22 @@ export default function Reservations() {
   const [creating, setCreating] = useState(false)
   const [cancelling, setCancelling] = useState(null)
 
-  const { tables, all } = useMemo(
-    () => ({
-      tables: db.tables.filter((t) => t.restaurant_id === rid && t.status !== 'inactive').sort((a, b) => a.table_number - b.table_number),
-      all: db.reservations.filter((r) => r.restaurant_id === rid),
-    }),
-    [db, version, rid], // eslint-disable-line react-hooks/exhaustive-deps
-  )
+  const tables = (useTables(rid).data ?? []).filter((t) => t.status !== 'inactive')
+  const days = useMemo(() => Array.from({ length: 14 }, (_, i) => toISODate(addDays(parseDate(today()), i - 3))), [])
+  // The date strip shows these days only, so one load covers every day the page can show.
+  const byDay = useReservationDays(rid, days)
+  const all = Object.values(byDay.data ?? {}).flat()
 
-  const days = Array.from({ length: 14 }, (_, i) => toISODate(addDays(parseDate(today()), i - 3)))
-  const dayRows = all.filter((r) => r.reservation_date === date).sort((a, b) => a.start_time.localeCompare(b.start_time))
+  const dayRows = (byDay.data?.[date] ?? []).slice().sort((a, b) => a.start_time.localeCompare(b.start_time))
   const visible = dayRows.filter((r) => (statusFilter === 'active' ? ['pending', 'confirmed'].includes(r.status) : statusFilter === 'all' || r.status === statusFilter))
   const selected = all.find((r) => r.id === selectedId)
+  const selectedGuest = selected ? reservationGuest(selected) : null
   const guests = dayRows.filter((r) => r.status !== 'cancelled').reduce((s, r) => s + r.party_size, 0)
 
-  const setStatus = (r, status, message) => attempt(() => actions.updateReservation(r.id, { status }), { toast, success: message })
+  const update = async (r, fields, message) => {
+    if (await attempt(() => gateway.updateReservation(rid, r.id, fields), { toast, success: message })) byDay.reload()
+  }
+  const setStatus = (r, status, message) => update(r, { status }, message)
 
   return (
     <>
@@ -205,6 +221,7 @@ export default function Reservations() {
         })}
       </div>
 
+      <QueryState query={byDay} label="reservations">
       <div className="grid grid--4" style={{ marginBottom: 24 }}>
         <StatCard label="Bookings" icon="calendar" value={dayRows.filter((r) => r.status !== 'cancelled').length} hint={formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })} />
         <StatCard label="Guests expected" icon="users" value={guests} hint="Excluding cancellations" />
@@ -253,11 +270,12 @@ export default function Reservations() {
               { key: 'party_size', header: 'Party', align: 'right' },
               { key: 'table_number', header: 'Table', render: (r) => `Table ${r.table_number}` },
               { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
-              { key: 'notes', header: 'Notes', mobile: false, render: (r) => <span className="text-muted truncate" style={{ maxWidth: 220, display: 'inline-block' }}>{r.notes || '—'}</span> },
+              { key: 'notes', header: 'Notes', mobile: false, render: (r) => <span className="text-muted truncate" style={{ maxWidth: 220, display: 'inline-block' }}>{reservationGuest(r).notes || '—'}</span> },
             ]}
           />
         )}
       </Card>
+      </QueryState>
 
       <Drawer
         open={Boolean(selected)}
@@ -294,14 +312,14 @@ export default function Reservations() {
                 ['Party size', `${selected.party_size} guests`],
                 ['Table', `Table ${selected.table_number}`],
                 ['Time', `${formatTime(selected.start_time)} – ${formatTime(selected.end_time)}`],
-                ['Phone', selected.guest_phone || '—'],
+                ['Phone', selectedGuest.guest_phone || '—'],
                 ['Reference', `RES-${selected.id}`],
                 ['Booked', formatDate(selected.created_at)],
               ]}
             />
             <div>
               <p className="field__label" style={{ marginBottom: 6 }}>Notes</p>
-              <p className="text-sm text-muted">{selected.notes || 'No notes.'}</p>
+              <p className="text-sm text-muted">{selectedGuest.notes || 'No notes.'}</p>
             </div>
             {!canManage && ['pending', 'confirmed'].includes(selected.status) && (
               <p className="text-sm text-muted">A manager or the owner confirms, moves or cancels bookings.</p>
@@ -310,9 +328,7 @@ export default function Reservations() {
               <Field label="Move to table">
                 <Select
                   value={selected.table_id}
-                  onChange={(e) =>
-                    attempt(() => actions.updateReservation(selected.id, { table_id: Number(e.target.value) }), { toast, success: 'Table changed' })
-                  }
+                  onChange={(e) => update(selected, { table_id: Number(e.target.value) }, 'Table changed')}
                 >
                   {tables
                     .filter((t) => t.capacity >= selected.party_size)
@@ -328,7 +344,9 @@ export default function Reservations() {
         )}
       </Drawer>
 
-      {creating && <ReservationForm open onClose={() => setCreating(false)} rid={rid} tables={tables} date={date < today() ? today() : date} />}
+      {creating && (
+        <ReservationForm open onClose={() => setCreating(false)} onSaved={byDay.reload} rid={rid} tables={tables} date={date < today() ? today() : date} />
+      )}
       <ConfirmDialog
         open={Boolean(cancelling)}
         onClose={() => setCancelling(null)}

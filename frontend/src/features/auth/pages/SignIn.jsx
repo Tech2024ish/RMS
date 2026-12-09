@@ -35,7 +35,7 @@ const COPY = {
 }
 
 export function SignIn({ experience }) {
-  const { actions } = useData()
+  const { actions, mode } = useData()
   const navigate = useNavigate()
   const location = useLocation()
   const [error, setError] = useState('')
@@ -43,15 +43,17 @@ export function SignIn({ experience }) {
   const copy = COPY[experience]
   const form = useForm({ email: '', password: '', remember: true }, schema({ email: rules.email, password: rules.required('Password') }))
 
-  const submit = form.handleSubmit((values) => {
+  const submit = form.handleSubmit(async (values) => {
+    if (loading) return
     setError('')
     setLoading(true)
-    // Short delay so the loading state is visible, as it will be against the real API.
-    setTimeout(() => {
-      const user = attempt(() => actions.login(values.email, values.password, experience), { setErrors: (e) => setError(e.detail ?? Object.values(e)[0]) })
-      setLoading(false)
-      if (user) navigate(location.state?.from ?? HOME[experience], { replace: true })
-    }, 450)
+    // Demo mode keeps a short delay so the loading state is visible, as it is against the real API.
+    if (mode === 'demo') await new Promise((resolve) => setTimeout(resolve, 450))
+    const user = await attempt(() => actions.login(values.email, values.password, experience, { remember: values.remember }), {
+      setErrors: (e) => setError(e.detail ?? Object.values(e)[0]),
+    })
+    setLoading(false)
+    if (user) navigate(location.state?.from ?? HOME[experience], { replace: true })
   })
 
   const [demoRole, setDemoRole] = useState('owner')
@@ -90,6 +92,7 @@ export function SignIn({ experience }) {
         </Button>
       </form>
 
+      {mode === 'demo' && (
       <div className="demo-hint" style={{ marginTop: 24 }}>
         {experience === 'business' && (
           <div style={{ marginBottom: 12 }}>
@@ -117,6 +120,7 @@ export function SignIn({ experience }) {
           </Button>
         </div>
       </div>
+      )}
 
       {copy.footer && <p className="text-sm text-muted" style={{ marginTop: 24, textAlign: 'center' }}>{copy.footer}</p>}
       {copy.switch && (

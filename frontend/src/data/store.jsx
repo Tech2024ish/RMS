@@ -4,24 +4,37 @@
  * The frontend is built ahead of the API. All reads go through
  * `useData()` + the pure functions in selectors.js, and all writes go through
  * the actions below. Each action is named after, and validates like, the
- * Django endpoint it will call (see docs/BACKEND_CAPABILITY_MATRIX.md). When the
- * backend is connected, only this file and selectors.js need to change.
+ * Django endpoint it will call (see docs/BACKEND_CAPABILITY_MATRIX.md).
+ *
+ * API mode (VITE_DATA_MODE=api, see src/api/config.js): sign-in, registration,
+ * sign-out and password changes go to the Django API. Pages get an EMPTY
+ * database, so no demo record is ever shown as real data, and demo-only
+ * writes are refused. Screens reach the API through data/gateway.js.
  */
-import { createContext, useCallback, useContext, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { toNumber } from '../utils/format'
 import { createSeed, DB_VERSION } from './seed'
 import { availability, balanceOf, categoryRestaurant, ORDER_TRANSITIONS, paymentSummary, roleIn } from './selectors'
 import { allows } from '../config/permissions'
+import { ValidationError } from './errors'
+import { API_MODE } from '../api/config'
+import { setAuthLostHandler } from '../api/client'
+import { tokens } from '../api/tokens'
+import * as auth from '../api/services/auth'
+
+export { ValidationError }
 
 const DB_KEY = 'ros.demo-db'
-const SESSION_KEY = 'ros.session'
+// Kept apart so switching modes never mixes a demo session with a real one.
+const SESSION_KEY = API_MODE ? 'ros.api-session' : 'ros.session'
 
-export class ValidationError extends Error {
-  constructor(fields) {
-    super(Object.values(fields)[0])
-    this.fields = fields
-  }
-}
+/** Experiences the API can serve today. Guest and platform-admin features have no API yet. */
+const API_EXPERIENCES = ['business']
+
+/** Store actions that work against the API; every other action is demo-only. */
+const API_ACTIONS = ['login', 'logout', 'register', 'changePassword', 'resetDemo']
+
+export const NOT_CONNECTED = 'This feature is not available with the RMS API yet.'
 
 const fail = (fields) => {
   throw new ValidationError(fields)
@@ -45,7 +58,13 @@ function write(key, value) {
   }
 }
 
+/** Same collections as the seed, all empty: what unconnected screens read in API mode. */
+function emptyDb() {
+  return Object.fromEntries(Object.entries(createSeed()).map(([key, value]) => [key, Array.isArray(value) ? [] : value]))
+}
+
 function loadDb() {
+  if (API_MODE) return emptyDb()
   const saved = read(DB_KEY)
   return saved?.version === DB_VERSION ? saved : createSeed()
 }
@@ -56,15 +75,58 @@ const DataContext = createContext(null)
 // and React only needs `version` to know when to re-read it.
 let database = null
 const getDb = () => (database ??= loadDb())
+const reseed = () => {
+  database = createSeed()
+}
 
 export function DataProvider({ children }) {
   const [version, setVersion] = useState(0)
-  const [session, setSession] = useState(() => read(SESSION_KEY))
+  const [session, setSession] = useState(() => {
+    const saved = read(SESSION_KEY)
+    // An API session without tokens (e.g. not "kept signed in" and the browser restarted) is over.
+    return API_MODE && saved && !tokens.has() ? null : saved
+  })
+  // API mode: the signed-in user comes from GET /auth/me/, loaded on start.
+  const [apiUser, setApiUser] = useState(null)
+  const [ready, setReady] = useState(!API_MODE || !session)
 
   const commit = useCallback(() => {
-    write(DB_KEY, getDb())
+    if (!API_MODE) write(DB_KEY, getDb())
     setVersion((v) => v + 1)
   }, [])
+
+  const endSession = useCallback(() => {
+    tokens.clear()
+    write(SESSION_KEY, null)
+    setSession(null)
+    setApiUser(null)
+    setReady(true)
+  }, [])
+
+  useEffect(() => {
+    if (!API_MODE) return undefined
+    setAuthLostHandler(endSession)
+    return () => setAuthLostHandler(() => {})
+  }, [endSession])
+
+  // Restores an API session after a reload.
+  useEffect(() => {
+    if (!API_MODE || !session || apiUser) return undefined
+    const controller = new AbortController()
+    auth
+      .me({ signal: controller.signal })
+      .then((user) => {
+        setApiUser(user)
+        setReady(true)
+      })
+      .catch((err) => {
+        if (err?.name === 'AbortError') return
+        // Offline or a server error keeps the session; anything else ends it.
+        if (err?.isNetwork || err?.status >= 500) setReady(true)
+        else endSession()
+      })
+    return () => controller.abort()
+  }, [session, apiUser, endSession])
 
   const actions = useMemo(() => {
     const db = getDb
@@ -173,7 +235,43 @@ export function DataProvider({ children }) {
       return result
     }
 
-    return {
+    const startApiSession = (user, experience) => {
+      const next = { userId: user.id, experience }
+      write(SESSION_KEY, next)
+      setApiUser(user)
+      setSession(next)
+      setReady(true)
+      return user
+    }
+
+    const requireApiExperience = (experience) => {
+      if (!API_EXPERIENCES.includes(experience)) {
+        fail({ detail: 'Guest and administrator accounts are not available with the RMS API yet. Use restaurant team sign-in.' })
+      }
+    }
+
+    /** API mode: authentication goes to /auth/*; nothing is written to the demo database. */
+    const apiActions = {
+      login: async (email, password, experience, { remember = true } = {}) => {
+        requireApiExperience(experience)
+        return startApiSession(await auth.signIn({ email, password, remember }), experience)
+      },
+      logout: () => {
+        auth.signOut()
+        endSession()
+      },
+      register: async ({ email, password, first_name = '', last_name = '', kind }) => {
+        requireApiExperience(kind)
+        return startApiSession(await auth.register({ email, password, first_name, last_name }), kind)
+      },
+      changePassword: async ({ current_password, new_password }) => {
+        await auth.changePassword({ current_password, new_password })
+        // The API revoked every refresh token: sign in again with the new password.
+        endSession()
+      },
+    }
+
+    const demoActions = {
       // identity — /auth/*
       login: (email, password, experience) => {
         const user = db().users.find((u) => u.email === String(email).trim().toLowerCase())
@@ -374,6 +472,8 @@ export function DataProvider({ children }) {
         const order = find('orders', oid)
         guard(order.restaurant_id, target === 'cancelled' ? 'manageOrders' : 'operateOrders')
         if (!ORDER_TRANSITIONS[order.status].includes(target)) fail({ status: `An order cannot move from ${order.status} to ${target}.` })
+        // Mirrors orders/services.py: an order with recorded payments cannot be cancelled.
+        if (target === 'cancelled' && paymentSummary(db(), order).paid_total > 0) fail({ detail: 'Orders with recorded payments cannot be cancelled.' })
         audit(order.restaurant_id, target === 'cancelled' ? 'order_cancelled' : 'order_status_changed', 'order', order.id, { from: order.status, to: target })
         order.status = target
         order.updated_at = now()
@@ -471,21 +571,28 @@ export function DataProvider({ children }) {
       resolveSecurityEvent: run((id, resolved) => Object.assign(find('security', id), { resolved })),
 
       resetDemo: () => {
+        if (API_MODE) return
         write(DB_KEY, null)
-        database = createSeed()
+        reseed()
         commit()
       },
     }
-  }, [commit, session])
+
+    if (!API_MODE) return demoActions
+    const refuse = () => fail({ detail: NOT_CONNECTED })
+    return Object.fromEntries(
+      Object.keys(demoActions).map((name) => [name, apiActions[name] ?? (API_ACTIONS.includes(name) ? demoActions[name] : refuse)]),
+    )
+  }, [commit, session, endSession])
 
   const value = useMemo(
     () => {
       const db = getDb()
-      const user = session ? db.users.find((u) => u.id === session.userId) ?? null : null
-      return { db, version, session, user, actions }
+      const user = API_MODE ? (session ? apiUser : null) : session ? db.users.find((u) => u.id === session.userId) ?? null : null
+      return { db, version, session, user, actions, ready, mode: API_MODE ? 'api' : 'demo' }
     },
     // `version` changes on every commit so consumers re-read the mutable db.
-    [version, session, actions],
+    [version, session, actions, apiUser, ready],
   )
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>
@@ -500,20 +607,28 @@ export function useData() {
 
 /**
  * Run an action and surface validation errors as a toast and/or field errors.
- * Returns the action's result, or undefined when it failed.
+ * Returns the action's result, or undefined when it failed. When the action
+ * returns a promise (API calls), so does attempt: `await attempt(...)`.
+ * API errors are ValidationErrors too (api/errors.js), handled the same way.
  */
 // eslint-disable-next-line react-refresh/only-export-components
 export function attempt(fn, { toast, setErrors, success } = {}) {
-  try {
-    const result = fn()
+  const done = (result) => {
     if (success && toast) toast.success(...[].concat(success))
     return result ?? true
-  } catch (err) {
+  }
+  const failed = (err) => {
     if (err instanceof ValidationError) {
       setErrors?.(err.fields)
       if (!setErrors || err.fields.detail) toast?.error(err.message)
       return undefined
     }
     throw err
+  }
+  try {
+    const result = fn()
+    return typeof result?.then === 'function' ? result.then(done, failed) : done(result)
+  } catch (err) {
+    return failed(err)
   }
 }

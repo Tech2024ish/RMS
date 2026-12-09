@@ -172,7 +172,8 @@ export function useForm(initial, validate) {
     setSubmitted(true)
     const found = validate ? validate(values) : {}
     setErrors(found)
-    if (Object.keys(found).length === 0) onValid(values)
+    // Returned so async handlers can be awaited (useSubmit blocks double submits until they settle).
+    return Object.keys(found).length === 0 ? onValid(values) : undefined
   }
 
   return { values, set, setValues, errors, setErrors, bind, handleSubmit, reset: () => setValues(initial) }

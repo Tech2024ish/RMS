@@ -3,6 +3,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { useData } from '../data/store'
 import { restaurantsForUser, roleIn } from '../data/selectors'
 import { allows } from '../config/permissions'
+import { API_MODE } from '../api/config'
+import * as restaurantsApi from '../api/services/restaurants'
+import { useQuery } from '../utils/useAsync'
 
 function useStoredState(key, initial) {
   const [value, setValue] = useState(() => {
@@ -93,9 +96,13 @@ const WorkspaceContext = createContext(null)
 export function WorkspaceProvider({ children }) {
   const { db, user, version } = useData()
   const [storedId, setStoredId] = useStoredState('ros.workspace', null)
-  const restaurants = useMemo(() => (user ? restaurantsForUser(db, user.id) : []), [db, user, version]) // eslint-disable-line react-hooks/exhaustive-deps
+  // API mode: GET /restaurants/ lists only the restaurants the user OWNS. The API
+  // has no way yet for managers and staff to find theirs, so they see none.
+  const owned = useQuery(API_MODE && user ? (signal) => restaurantsApi.listOwned(user, { signal }) : null, [user?.id])
+  const demoRestaurants = useMemo(() => (!API_MODE && user ? restaurantsForUser(db, user.id) : []), [db, user, version]) // eslint-disable-line react-hooks/exhaustive-deps
+  const restaurants = useMemo(() => (API_MODE ? owned.data ?? [] : demoRestaurants), [owned.data, demoRestaurants])
   const restaurant = restaurants.find((r) => r.id === storedId) ?? restaurants[0] ?? null
-  const role = restaurant && user ? roleIn(db, user.id, restaurant.id) : null
+  const role = !restaurant || !user ? null : API_MODE ? 'owner' : roleIn(db, user.id, restaurant.id)
 
   const value = useMemo(
     () => ({
@@ -103,6 +110,11 @@ export function WorkspaceProvider({ children }) {
       restaurant,
       rid: restaurant?.id ?? null,
       role,
+      /** API mode: true until the first list of restaurants has loaded. */
+      loading: API_MODE && owned.loading && owned.data === undefined,
+      error: API_MODE ? owned.error : null,
+      /** Re-reads the restaurant list (after creating or editing a restaurant). */
+      refresh: owned.reload,
       /** Mirrors the backend role policy: owner > manager > staff. */
       can: (minimum) => {
         const rank = { staff: 1, manager: 2, owner: 3 }
@@ -112,7 +124,7 @@ export function WorkspaceProvider({ children }) {
       allowed: (permission) => allows(role, permission),
       switchTo: setStoredId,
     }),
-    [restaurants, restaurant, role, setStoredId],
+    [restaurants, restaurant, role, setStoredId, owned.loading, owned.data, owned.error, owned.reload],
   )
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>
 }

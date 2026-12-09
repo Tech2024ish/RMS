@@ -1,18 +1,19 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import { Badge, ButtonLink, Card, EmptyState, Icon, ProgressBar, StatCard, StatusBadge } from '../../../components/ui'
+import { Alert, Badge, ButtonLink, Card, EmptyState, Icon, ProgressBar, StatCard, StatusBadge } from '../../../components/ui'
 import { RankedBars, TrendChart } from '../../../components/charts/Charts'
 import { useWorkspace } from '../../../context/AppContexts'
 import { useData } from '../../../data/store'
 import {
-  change,
-  inventoryFor,
-  itemSales,
-  ordersFor,
-  ordersInRange,
-  performance,
-  salesTrend,
-} from '../../../data/selectors'
+  useInventory,
+  useOrders,
+  useRecentActivity,
+  useRecentOrders,
+  useSalesReport,
+  useTables,
+  useUpcomingReservations,
+} from '../../../data/gateway'
+import { change, reservationName } from '../../../data/selectors'
 import { addDays, formatMoney, formatNumber, formatRelative, formatShortDate, formatTime, fullName, toISODate, today } from '../../../utils/format'
 
 function greeting() {
@@ -21,47 +22,47 @@ function greeting() {
 }
 
 export default function Overview() {
-  const { db, version, user } = useData()
+  const { db, user } = useData()
   const { rid, restaurant, can, allowed } = useWorkspace()
   // Sales figures come from the reports/analytics API and audit events from the audit API;
   // both are owner/manager only, so staff get an operational dashboard instead.
   const insights = allowed('viewReports')
   const auditVisible = allowed('viewAudit')
 
-  const data = useMemo(() => {
-    const end = today()
-    const start = toISODate(addDays(new Date(), -29))
-    const prevStart = toISODate(addDays(new Date(), -59))
-    const prevEnd = toISODate(addDays(new Date(), -30))
-    const current = ordersInRange(db, rid, start, end)
-    const previous = ordersInRange(db, rid, prevStart, prevEnd)
-    const perf = performance(db, current)
-    const prevPerf = performance(db, previous)
-    const todayOrders = ordersInRange(db, rid, end, end)
-    const tables = db.tables.filter((t) => t.restaurant_id === rid)
-    const seated = tables.filter((t) => t.status === 'occupied').length
-    const usable = tables.filter((t) => t.status !== 'inactive').length
-    const upcoming = db.reservations
-      .filter((r) => r.restaurant_id === rid && r.reservation_date >= end && ['pending', 'confirmed'].includes(r.status))
-      .sort((a, b) => `${a.reservation_date}${a.start_time}`.localeCompare(`${b.reservation_date}${b.start_time}`))
-    const reservationsToday = upcoming.filter((r) => r.reservation_date === end)
-    return {
-      perf,
-      prevPerf,
-      todayRevenue: performance(db, todayOrders).gross_sales,
-      todayOrders: todayOrders.length,
-      trend: salesTrend(db, current, start, end).map((r) => ({ label: formatShortDate(r.period), gross_sales: r.gross_sales, paid_amount: r.paid_amount })),
-      top: itemSales(current).slice(0, 5),
-      recent: ordersFor(db, rid).slice(0, 6),
-      upcoming: upcoming.slice(0, 5),
-      reservationsToday,
-      guestsToday: reservationsToday.reduce((s, r) => s + r.party_size, 0),
-      seated,
-      usable,
-      lowStock: inventoryFor(db, rid).filter((i) => i.status === 'low' || i.status === 'out'),
-      activity: db.audit.filter((e) => e.restaurant_id === rid).slice(0, 6),
-    }
-  }, [db, version, rid]) // eslint-disable-line react-hooks/exhaustive-deps
+  const range = useMemo(
+    () => ({
+      start: toISODate(addDays(new Date(), -29)),
+      end: today(),
+      previous: { start: toISODate(addDays(new Date(), -59)), end: toISODate(addDays(new Date(), -30)) },
+    }),
+    [],
+  )
+  const sales = useSalesReport(rid, range, 'day', { enabled: insights })
+  const todayQuery = useOrders(rid, { date_from: range.end, date_to: range.end })
+  const tables = useTables(rid).data ?? []
+  const upcoming = useUpcomingReservations(rid).data ?? []
+  const recent = useRecentOrders(rid, 6).data ?? []
+  const inventory = useInventory(rid).data?.items ?? []
+  const activity = useRecentActivity(rid, 6, { enabled: auditVisible }).data ?? []
+
+  const todays = todayQuery.data ?? []
+  const reservationsToday = upcoming.filter((r) => r.reservation_date === range.end)
+  const data = {
+    perf: sales.data?.perf,
+    prevPerf: sales.data?.prev,
+    todayRevenue: todays.filter((o) => o.status !== 'cancelled').reduce((s, o) => s + Number(o.total), 0),
+    todayOrders: todays.length,
+    trend: (sales.data?.trend ?? []).map((r) => ({ label: formatShortDate(r.period), gross_sales: r.gross_sales, paid_amount: r.paid_amount })),
+    top: [...(sales.data?.items ?? [])].sort((a, b) => b.quantity_sold - a.quantity_sold).slice(0, 5),
+    recent,
+    upcoming: upcoming.slice(0, 5),
+    reservationsToday,
+    guestsToday: reservationsToday.reduce((s, r) => s + r.party_size, 0),
+    seated: tables.filter((t) => t.status === 'occupied').length,
+    usable: tables.filter((t) => t.status !== 'inactive').length,
+    lowStock: inventory.filter((i) => i.status === 'low' || i.status === 'out'),
+    activity,
+  }
 
   const occupancy = data.usable ? data.seated / data.usable : 0
 
@@ -89,8 +90,18 @@ export default function Overview() {
       <div className="grid grid--4">
         {insights ? (
           <>
-            <StatCard label="Revenue · 30 days" icon="wallet" value={formatMoney(data.perf.gross_sales, { compact: data.perf.gross_sales > 99999 })} delta={change(data.perf.gross_sales, data.prevPerf.gross_sales)} />
-            <StatCard label="Orders · 30 days" icon="receipt" value={formatNumber(data.perf.total_orders)} delta={change(data.perf.total_orders, data.prevPerf.total_orders)} />
+            <StatCard
+              label="Revenue · 30 days"
+              icon="wallet"
+              value={data.perf ? formatMoney(data.perf.gross_sales, { compact: data.perf.gross_sales > 99999 }) : '—'}
+              delta={data.perf ? change(data.perf.gross_sales, data.prevPerf.gross_sales) : undefined}
+            />
+            <StatCard
+              label="Orders · 30 days"
+              icon="receipt"
+              value={data.perf ? formatNumber(data.perf.total_orders) : '—'}
+              delta={data.perf ? change(data.perf.total_orders, data.prevPerf.total_orders) : undefined}
+            />
           </>
         ) : (
           <StatCard label="Orders today" icon="receipt" value={formatNumber(data.todayOrders)} hint="Open Orders to work the queue" />
@@ -111,7 +122,12 @@ export default function Overview() {
         </div>
       </div>
 
-      {insights && (
+      {insights && sales.error && (
+        <Alert tone="warning" title="Sales figures could not be loaded">
+          {sales.error.message}
+        </Alert>
+      )}
+      {insights && data.perf && (
       <div className="dash-grid">
         <Card
           title="Revenue"
@@ -162,7 +178,7 @@ export default function Overview() {
                 </span>
                 <div className="spacer" style={{ minWidth: 0 }}>
                   <p className="list-row__title">
-                    Order #{o.id} {o.table_id && <span className="text-subtle">· Table {db.tables.find((t) => t.id === o.table_id)?.table_number}</span>}
+                    Order #{o.id} {o.table_id && <span className="text-subtle">· Table {tables.find((t) => t.id === o.table_id)?.table_number}</span>}
                   </p>
                   <p className="list-row__meta truncate">{o.items.map((i) => `${i.quantity}× ${i.item_name}`).join(', ')}</p>
                 </div>
@@ -192,7 +208,7 @@ export default function Overview() {
                   </span>
                 </span>
                 <div className="spacer">
-                  <p className="list-row__title">{r.guest_name || fullName(db.users.find((u) => u.id === r.customer_id))}</p>
+                  <p className="list-row__title">{reservationName(db, r)}</p>
                   <p className="list-row__meta">
                     {r.party_size} guests · Table {r.table_number}
                   </p>

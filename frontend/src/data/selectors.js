@@ -3,7 +3,7 @@
  * endpoint (noted in comments) so screens can later swap to API data
  * with the same shapes.
  */
-import { addDays, parseDate, toISODate, toNumber } from '../utils/format'
+import { addDays, fullName, parseDate, toISODate, toNumber } from '../utils/format'
 
 export const ORDER_STATUSES = ['pending', 'confirmed', 'preparing', 'ready', 'served', 'completed', 'cancelled']
 export const ACTIVE_ORDER_STATUSES = ['pending', 'confirmed', 'preparing', 'ready', 'served']
@@ -55,6 +55,38 @@ export const userById = (db, id) => db.users.find((u) => u.id === id)
 export const restaurantById = (db, id) => db.restaurants.find((r) => r.id === id)
 export const tableById = (db, id) => db.tables.find((t) => t.id === id)
 export const categoryRestaurant = (db, categoryId) => db.categories.find((c) => c.id === categoryId)?.restaurant
+
+/*
+ * Guest details on reservations. The API has no guest name or phone: it
+ * records the signed-in user who made the booking (for phone and walk-in
+ * bookings, the staff member). Until it does, the team's bookings keep the
+ * guest on the first line of the notes, which the API stores:
+ *   "Guest: Ana Silva · +250 788 000 000"
+ */
+const GUEST_LINE = /^Guest: (.+?)(?: · (.+))?$/
+
+/** Notes with the guest line first. */
+export function notesWithGuest(notes, name, phone) {
+  const line = `Guest: ${String(name).trim()}${phone?.trim() ? ` · ${phone.trim()}` : ''}`
+  return notes?.trim() ? `${line}\n${notes.trim()}` : line
+}
+
+/** `{ guest_name, guest_phone, notes }` of a reservation, reading the guest line when there is one. */
+export function reservationGuest(r) {
+  if (r.guest_name) return { guest_name: r.guest_name, guest_phone: r.guest_phone ?? '', notes: r.notes ?? '' }
+  const [first, ...rest] = String(r.notes ?? '').split('\n')
+  const match = GUEST_LINE.exec(first)
+  if (!match) return { guest_name: '', guest_phone: '', notes: r.notes ?? '' }
+  return { guest_name: match[1], guest_phone: match[2] ?? '', notes: rest.join('\n') }
+}
+
+/** Who a reservation is for: the guest, else the booking user, else the booking number. */
+export function reservationName(db, r) {
+  const { guest_name } = reservationGuest(r)
+  if (guest_name) return guest_name
+  const user = userById(db, r.customer_id)
+  return user ? fullName(user) : `Booking #${r.id}`
+}
 
 export function membershipsForUser(db, userId) {
   return db.memberships.filter((m) => m.user_id === userId)
@@ -195,9 +227,18 @@ export const balanceOf = (db, itemId) => db.movements.filter((m) => m.item_id ==
  * largest delivery, and "out" at zero. Replace when thresholds are modelled.
  */
 export function stockLevel(db, item) {
-  if (!item.is_active) return { status: 'archived', ratio: 0, balance: balanceOf(db, item.id) }
-  const balance = balanceOf(db, item.id)
-  const largestReceipt = Math.max(0, ...db.movements.filter((m) => m.item_id === item.id && m.movement_type === 'receipt').map((m) => toNumber(m.quantity_delta)))
+  return levelFrom(item.is_active, balanceOf(db, item.id), db.movements.filter((m) => m.item_id === item.id))
+}
+
+/**
+ * The same rule from a balance and the item's movements. Without movements
+ * (`null`: an API list has balances only) "low" cannot be worked out, so the
+ * level is just out or in stock, and `ratio` is null.
+ */
+export function levelFrom(isActive, balance, movements) {
+  if (!isActive) return { status: 'archived', ratio: 0, balance }
+  if (!movements) return { balance, ratio: null, status: balance <= 0 ? 'out' : 'in_stock' }
+  const largestReceipt = Math.max(0, ...movements.filter((m) => m.movement_type === 'receipt').map((m) => toNumber(m.quantity_delta)))
   const ratio = largestReceipt ? balance / largestReceipt : 1
   return { balance, ratio, status: balance <= 0 ? 'out' : ratio < 0.25 ? 'low' : 'in_stock' }
 }

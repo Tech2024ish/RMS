@@ -11,6 +11,7 @@ import {
   Field,
   Input,
   PageHeader,
+  QueryState,
   SegmentedControl,
   Select,
   StatCard,
@@ -19,16 +20,32 @@ import {
 } from '../../../components/ui'
 import { BarChart } from '../../../components/charts/Charts'
 import { useWorkspace } from '../../../context/AppContexts'
-import { attempt, useData } from '../../../data/store'
-import { INVENTORY_UNITS, movementsFor, MOVEMENT_TYPES, stockLevel } from '../../../data/selectors'
-import { addDays, formatDate, formatDateTime, formatNumber, formatShortDate, fullName, humanize, toISODate, toNumber } from '../../../utils/format'
+import { attempt } from '../../../data/store'
+import { useGateway, useInventoryItem, usePeople } from '../../../data/gateway'
+import { INVENTORY_UNITS, MOVEMENT_TYPES } from '../../../data/selectors'
+import { addDays, formatDate, formatDateTime, formatNumber, formatShortDate, humanize, toISODate, toNumber } from '../../../utils/format'
 import { StockMovementModal } from '../components/StockMovementModal'
 import { DAY_MS, useNow } from '../../../utils/useNow'
 
 export default function InventoryItemPage() {
   const { itemId } = useParams()
-  const { db, actions } = useData()
+  const { rid } = useWorkspace()
+  const query = useInventoryItem(rid, Number(itemId))
+  return (
+    <QueryState query={query} label="this item">
+      {query.data?.item ? (
+        <ItemView item={query.data.item} movements={query.data.movements} onChanged={query.reload} />
+      ) : (
+        <EmptyState icon="package" title="Item not found" action={<ButtonLink to="/app/inventory" variant="secondary">Back to inventory</ButtonLink>} />
+      )}
+    </QueryState>
+  )
+}
+
+function ItemView({ item, movements, onChanged }) {
+  const gateway = useGateway()
   const { rid, allowed } = useWorkspace()
+  const people = usePeople(rid, { enabled: allowed('viewMembers') })
   const toast = useToast()
   const [moving, setMoving] = useState(null)
   const [archiving, setArchiving] = useState(false)
@@ -36,10 +53,11 @@ export default function InventoryItemPage() {
   const [name, setName] = useState(null)
   const now = useNow()
 
-  const raw = db.inventory.find((i) => i.id === Number(itemId) && i.restaurant_id === rid)
-  if (!raw) return <EmptyState icon="package" title="Item not found" action={<ButtonLink to="/app/inventory" variant="secondary">Back to inventory</ButtonLink>} />
-  const item = { ...raw, ...stockLevel(db, raw) }
-  const movements = movementsFor(db, item.id)
+  const save = async (fields, success) => {
+    const ok = await attempt(() => gateway.saveInventoryItem(rid, fields, item.id), { toast, success })
+    if (ok) onChanged()
+    return ok
+  }
   const visible = type === 'all' ? movements : movements.filter((m) => m.movement_type === type)
   const used30 = movements.filter((m) => m.movement_type === 'issue' && now - new Date(m.created_at) < 30 * DAY_MS).reduce((s, m) => s - toNumber(m.quantity_delta), 0)
   const wasted30 = movements.filter((m) => m.movement_type === 'waste' && now - new Date(m.created_at) < 30 * DAY_MS).reduce((s, m) => s - toNumber(m.quantity_delta), 0)
@@ -111,7 +129,7 @@ export default function InventoryItemPage() {
                 },
                 { key: 'reference', header: 'Reference', render: (m) => <span className="mono">{m.reference || '—'}</span> },
                 { key: 'notes', header: 'Notes', mobile: false, render: (m) => <span className="text-muted">{m.notes || '—'}</span> },
-                { key: 'by', header: 'By', mobile: false, render: (m) => fullName(db.users.find((u) => u.id === m.recorded_by_id)) },
+                { key: 'by', header: 'By', mobile: false, render: (m) => people(m.recorded_by_id) },
               ]}
             />
           </Card>
@@ -130,22 +148,22 @@ export default function InventoryItemPage() {
           {manager && (
             <Card title="Settings">
               <div className="stack">
-                <Field label="Name">
+                <Field label="Name" error={name && name.length > 150 ? 'Use 150 characters or fewer.' : undefined}>
                   <Input value={name ?? item.name} onChange={(e) => setName(e.target.value)} />
                 </Field>
                 <Field label="Unit" hint={movements.length ? 'Locked: stock has already been recorded in this unit.' : undefined}>
-                  <Select value={item.unit} disabled={movements.length > 0} options={INVENTORY_UNITS} onChange={(e) => attempt(() => actions.saveInventoryItem(rid, { unit: e.target.value, name: item.name }, item.id), { toast, success: 'Unit updated' })} />
+                  <Select value={item.unit} disabled={movements.length > 0} options={INVENTORY_UNITS} onChange={(e) => save({ unit: e.target.value, name: item.name }, 'Unit updated')} />
                 </Field>
                 <div className="row row--between">
                   <Button
                     variant="secondary"
                     size="sm"
-                    disabled={!name || name === item.name}
-                    onClick={() => attempt(() => actions.saveInventoryItem(rid, { name }, item.id), { toast, success: 'Item renamed' }) && setName(null)}
+                    disabled={!name?.trim() || name === item.name || name.length > 150}
+                    onClick={async () => (await save({ name }, 'Item renamed')) && setName(null)}
                   >
                     Save name
                   </Button>
-                  <Button variant="ghost" size="sm" onClick={() => (item.is_active ? setArchiving(true) : attempt(() => actions.saveInventoryItem(rid, { name: item.name, is_active: true }, item.id), { toast, success: 'Item restored' }))}>
+                  <Button variant="ghost" size="sm" onClick={() => (item.is_active ? setArchiving(true) : save({ name: item.name, is_active: true }, 'Item restored'))}>
                     {item.is_active ? 'Archive item' : 'Restore item'}
                   </Button>
                 </div>
@@ -155,14 +173,14 @@ export default function InventoryItemPage() {
         </div>
       </div>
 
-      {moving && <StockMovementModal open onClose={() => setMoving(null)} item={item} initialType={moving} />}
+      {moving && <StockMovementModal open onClose={() => setMoving(null)} onRecorded={onChanged} item={item} initialType={moving} />}
       <ConfirmDialog
         open={archiving}
         tone="warning"
         onClose={() => setArchiving(false)}
         onConfirm={() => {
-          attempt(() => actions.saveInventoryItem(rid, { name: item.name, is_active: false }, item.id), { toast, success: `${item.name} archived` })
           setArchiving(false)
+          save({ name: item.name, is_active: false }, `${item.name} archived`)
         }}
         title={`Archive ${item.name}?`}
         body="Archived items are hidden from stock counts and alerts. Their movement history is kept and you can restore them later."

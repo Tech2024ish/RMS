@@ -1,12 +1,15 @@
-import { useMemo, useState } from 'react'
-import { Button, EmptyState, Field, Icon, Modal, SearchInput, Select, Textarea, useToast } from '../../../components/ui'
-import { attempt, useData } from '../../../data/store'
-import { menuCategories, menuItems } from '../../../data/selectors'
+import { useState } from 'react'
+import { Button, EmptyState, Field, Icon, Modal, SearchInput, Select, Skeleton, Textarea, useToast } from '../../../components/ui'
+import { useWorkspace } from '../../../context/AppContexts'
+import { attempt } from '../../../data/store'
+import { useGateway, useMenu, useTables } from '../../../data/gateway'
 import { formatMoney } from '../../../utils/format'
+import { useSubmit } from '../../../utils/useAsync'
 
 /** Point-of-sale style order entry for staff. */
 export function NewOrderModal({ open, onClose, rid, onCreated }) {
-  const { db, actions } = useData()
+  const gateway = useGateway()
+  const { allowed } = useWorkspace()
   const toast = useToast()
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('all')
@@ -15,28 +18,27 @@ export function NewOrderModal({ open, onClose, rid, onCreated }) {
   const [notes, setNotes] = useState('')
   const [error, setError] = useState('')
 
-  const { categories, items, tables } = useMemo(
-    () => ({
-      categories: menuCategories(db, rid).filter((c) => c.is_active),
-      items: menuItems(db, rid).filter((i) => i.is_available),
-      tables: db.tables.filter((t) => t.restaurant_id === rid && t.status !== 'inactive').sort((a, b) => a.table_number - b.table_number),
-    }),
-    [db, rid],
-  )
+  // Owners read the full menu; everyone else the public menu (already active and available only).
+  const menu = useMenu(rid, { manage: allowed('manageMenu') })
+  const tablesQuery = useTables(rid)
+  const categories = (menu.data?.categories ?? []).filter((c) => c.is_active)
+  const activeIds = new Set(categories.map((c) => c.id))
+  const items = (menu.data?.items ?? []).filter((i) => i.is_available && activeIds.has(i.category))
+  const tables = (tablesQuery.data ?? []).filter((t) => t.status !== 'inactive')
   const visible = items.filter((i) => (category === 'all' || i.category === Number(category)) && i.name.toLowerCase().includes(query.toLowerCase()))
   const chosen = items.filter((i) => lines[i.id])
   const total = chosen.reduce((s, i) => s + Number(i.price) * lines[i.id], 0)
 
   const setQty = (id, qty) => setLines((l) => ({ ...l, [id]: Math.max(0, qty) }))
 
-  const submit = () => {
+  const [submit, saving] = useSubmit(async () => {
     if (!chosen.length) return setError('Add at least one dish.')
-    const order = attempt(
-      () => actions.createOrder(rid, { table_id: tableId || null, notes, items: chosen.map((i) => ({ menu_item_id: i.id, quantity: lines[i.id] })) }),
-      { toast, success: ['Order created', 'It is pending until you confirm it.'] },
+    const order = await attempt(
+      () => gateway.createOrder(rid, { table_id: tableId ? Number(tableId) : null, notes, items: chosen.map((i) => ({ menu_item_id: i.id, quantity: lines[i.id] })) }),
+      { toast, setErrors: (e) => setError(e.items ?? e.table_id ?? e.notes ?? ''), success: ['Order created', 'It is pending until you confirm it.'] },
     )
     if (order) onCreated?.(order)
-  }
+  })
 
   return (
     <Modal
@@ -60,7 +62,7 @@ export function NewOrderModal({ open, onClose, rid, onCreated }) {
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={submit} icon="check">
+          <Button onClick={submit} icon="check" loading={saving}>
             Create order
           </Button>
         </>
@@ -105,7 +107,9 @@ export function NewOrderModal({ open, onClose, rid, onCreated }) {
                 )}
               </div>
             ))}
-            {!visible.length && <EmptyState icon="search" title="No dishes found" />}
+            {menu.data === undefined && !menu.error && <Skeleton height={56} />}
+            {menu.error && <EmptyState icon="alert" title="The menu could not be loaded" body={menu.error.message} action={<Button variant="secondary" size="sm" onClick={menu.reload}>Try again</Button>} />}
+            {menu.data && !visible.length && <EmptyState icon="search" title="No dishes found" />}
           </div>
         </div>
         <div className="stack">

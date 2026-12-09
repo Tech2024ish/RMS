@@ -1,24 +1,24 @@
 import { useMemo } from 'react'
-import { Card, PageHeader, StatCard } from '../../../components/ui'
+import { Card, PageHeader, QueryState, StatCard } from '../../../components/ui'
 import { BarChart, RankedBars, TrendChart } from '../../../components/charts/Charts'
 import { DateRangeFilter, useDateRange } from '../../../components/DateRange'
 import { useWorkspace } from '../../../context/AppContexts'
-import { useData } from '../../../data/store'
-import { change, itemSales, ordersInRange, performance, salesTrend } from '../../../data/selectors'
+import { useAnalytics } from '../../../data/gateway'
+import { change } from '../../../data/selectors'
 import { formatMoney, formatNumber, formatPercent, formatShortDate, formatTime, toNumber } from '../../../utils/format'
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const HOURS = [12, 13, 14, 18, 19, 20, 21, 22]
 
 export default function Analytics() {
-  const { db, version } = useData()
   const { rid } = useWorkspace()
   const range = useDateRange('30d')
+  const query = useAnalytics(rid, range)
 
+  // Weekday and hour patterns come from the orders themselves; no report provides them.
   const a = useMemo(() => {
-    const orders = ordersInRange(db, rid, range.start, range.end).filter((o) => o.status !== 'cancelled')
-    const prevOrders = ordersInRange(db, rid, range.previous.start, range.previous.end)
-    const trend = salesTrend(db, orders, range.start, range.end)
+    if (!query.data) return null
+    const { perf, prev, trend, items, orders } = query.data
     const heat = DAYS.map((_, d) =>
       HOURS.map((h) => orders.filter((o) => {
         const t = new Date(o.created_at)
@@ -32,15 +32,18 @@ export default function Analytics() {
       const known = [...counts.values()]
       return known.length ? known.filter((c) => c > 1).length / known.length : 0
     })()
-    return { perf: performance(db, orders), prev: performance(db, prevOrders), trend, items: itemSales(orders), heat, hourly, repeat }
-  }, [db, version, rid, range.start, range.end, range.previous.start, range.previous.end]) // eslint-disable-line react-hooks/exhaustive-deps
+    return { perf, prev, trend, items, heat, hourly, repeat }
+  }, [query.data])
 
-  const heatMax = Math.max(1, ...a.heat.flat())
-  const bestDay = a.trend.reduce((best, t) => (t.gross_sales > (best?.gross_sales ?? -1) ? t : best), null)
+  const heatMax = a ? Math.max(1, ...a.heat.flat()) : 1
+  const bestDay = a?.trend.reduce((best, t) => (t.gross_sales > (best?.gross_sales ?? -1) ? t : best), null)
 
   return (
     <>
       <PageHeader title="Analytics" description="Patterns behind the numbers: when guests come, what they order, and how that is changing." actions={<DateRangeFilter range={range} />} />
+      <QueryState query={query} label="analytics">
+      {a && (
+      <>
       <div className="grid grid--4" style={{ marginBottom: 24 }}>
         <StatCard label="Revenue" icon="wallet" value={formatMoney(a.perf.gross_sales)} delta={change(a.perf.gross_sales, a.prev.gross_sales)} />
         <StatCard label="Average order value" icon="receipt" value={formatMoney(a.perf.average_order_value)} delta={change(a.perf.average_order_value, a.prev.average_order_value)} />
@@ -118,6 +121,9 @@ export default function Analytics() {
           <BarChart data={a.hourly} color="var(--chart-2)" formatValue={(v) => formatMoney(v, { compact: true })} />
         </Card>
       </div>
+      </>
+      )}
+      </QueryState>
     </>
   )
 }
