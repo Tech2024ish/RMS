@@ -11,7 +11,8 @@ import {
   Input,
   PageHeader,
   PasswordInput,
-  SegmentedControl,
+  ThemePicker,
+  LanguagePicker,
   Select,
   Switch,
   rules,
@@ -19,7 +20,8 @@ import {
   useForm,
   useToast,
 } from '../../../components/ui'
-import { useTheme, useWorkspace } from '../../../context/AppContexts'
+import { useWorkspace } from '../../../context/AppContexts'
+import { useI18n } from '../../../i18n/I18nProvider'
 import { attempt, useData } from '../../../data/store'
 import { formatDate, formatRelative } from '../../../utils/format'
 
@@ -128,7 +130,7 @@ export function RestaurantSettings() {
 
 export function AccountSettings() {
   const { user, actions } = useData()
-  const { preference, setPreference } = useTheme()
+  const { t } = useI18n()
   const toast = useToast()
   const form = useForm({ first_name: user.first_name, last_name: user.last_name }, schema({ first_name: rules.required('First name') }))
   const [prefs, setPrefs] = useState({ orders: true, reservations: true, stock: true, digest: false })
@@ -170,18 +172,13 @@ export function AccountSettings() {
         </div>
         <Card title="Appearance">
           <div className="field">
-            <span className="field__label">Theme</span>
-            <SegmentedControl
-              label="Theme"
-              value={preference}
-              onChange={setPreference}
-              options={[
-                { value: 'light', label: 'Light' },
-                { value: 'dark', label: 'Dark' },
-                { value: 'system', label: 'System' },
-              ]}
-            />
+            <span className="field__label">{t('prefs.theme')}</span>
+            <ThemePicker />
             <p className="field__hint">Dark mode is easier on the eyes during evening service.</p>
+          </div>
+          <div className="field" style={{ marginTop: 'var(--space-5)' }}>
+            <span className="field__label">{t('prefs.language')}</span>
+            <LanguagePicker />
           </div>
         </Card>
       </div>

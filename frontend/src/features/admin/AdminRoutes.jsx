@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { AppShell } from '../../components/layout/AppShell'
 import { useData } from '../../data/store'
+import { useI18n } from '../../i18n/I18nProvider'
 import '../business/business.css'
 import Overview from './pages/Overview'
 import { RestaurantDetail, Restaurants } from './pages/Restaurants'
@@ -14,6 +15,7 @@ import { PlatformSettings, SystemPreferences } from './pages/PlatformSettings'
 
 export default function AdminRoutes() {
   const { db, version } = useData()
+  const { t } = useI18n()
 
   const { groups, notifications } = useMemo(() => {
     const pending = db.restaurants.filter((r) => r.review_state === 'pending_review')
@@ -21,44 +23,44 @@ export default function AdminRoutes() {
     return {
       groups: [
         {
-          label: 'Platform',
+          label: t('admin.groups.platform'),
           items: [
-            { to: '/admin', label: 'Overview', icon: 'dashboard', end: true },
-            { to: '/admin/restaurants', label: 'Restaurants', icon: 'store', count: pending.length },
-            { to: '/admin/businesses', label: 'Business accounts', icon: 'building' },
-            { to: '/admin/customers', label: 'Customers', icon: 'users' },
-            { to: '/admin/administrators', label: 'Administrators', icon: 'shield' },
+            { to: '/admin', label: t('admin.nav.overview'), icon: 'dashboard', end: true },
+            { to: '/admin/restaurants', label: t('admin.nav.restaurants'), icon: 'store', count: pending.length },
+            { to: '/admin/businesses', label: t('admin.nav.businesses'), icon: 'building' },
+            { to: '/admin/customers', label: t('admin.nav.customers'), icon: 'users' },
+            { to: '/admin/administrators', label: t('admin.nav.administrators'), icon: 'shield' },
           ],
         },
         {
-          label: 'Access control',
+          label: t('admin.groups.access'),
           items: [
-            { to: '/admin/memberships', label: 'Memberships', icon: 'layers' },
-            { to: '/admin/roles', label: 'Roles', icon: 'key' },
-            { to: '/admin/permissions', label: 'Permissions', icon: 'lock' },
+            { to: '/admin/memberships', label: t('admin.nav.memberships'), icon: 'layers' },
+            { to: '/admin/roles', label: t('admin.nav.roles'), icon: 'key' },
+            { to: '/admin/permissions', label: t('admin.nav.permissions'), icon: 'lock' },
           ],
         },
         {
-          label: 'Finance',
+          label: t('admin.groups.finance'),
           items: [
-            { to: '/admin/transactions', label: 'Transactions', icon: 'card' },
-            { to: '/admin/financial-reports', label: 'Financial reports', icon: 'chart' },
+            { to: '/admin/transactions', label: t('admin.nav.transactions'), icon: 'card' },
+            { to: '/admin/financial-reports', label: t('admin.nav.financialReports'), icon: 'chart' },
           ],
         },
         {
-          label: 'Monitoring',
+          label: t('admin.groups.monitoring'),
           items: [
-            { to: '/admin/analytics', label: 'Analytics', icon: 'trend' },
-            { to: '/admin/audit', label: 'Audit logs', icon: 'history' },
-            { to: '/admin/security', label: 'Security events', icon: 'alert', count: openSecurity.length },
-            { to: '/admin/health', label: 'System health', icon: 'server' },
+            { to: '/admin/analytics', label: t('admin.nav.analytics'), icon: 'trend' },
+            { to: '/admin/audit', label: t('admin.nav.audit'), icon: 'history' },
+            { to: '/admin/security', label: t('admin.nav.security'), icon: 'alert', count: openSecurity.length },
+            { to: '/admin/health', label: t('admin.nav.health'), icon: 'server' },
           ],
         },
         {
-          label: 'Configuration',
+          label: t('admin.groups.configuration'),
           items: [
-            { to: '/admin/settings', label: 'Platform settings', icon: 'settings' },
-            { to: '/admin/preferences', label: 'System preferences', icon: 'monitor' },
+            { to: '/admin/settings', label: t('admin.nav.settings'), icon: 'settings' },
+            { to: '/admin/preferences', label: t('admin.nav.preferences'), icon: 'monitor' },
           ],
         },
       ],
@@ -67,7 +69,7 @@ export default function AdminRoutes() {
         ...pending.map((r) => ({ id: `r${r.id}`, icon: 'store', tone: 'info', title: `${r.name} is waiting for review`, body: r.address, to: `/admin/restaurants/${r.id}`, at: r.created_at })),
       ],
     }
-  }, [db, version]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [db, version, t]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <Routes>
@@ -79,10 +81,10 @@ export default function AdminRoutes() {
             notifications={notifications}
             sidebarTop={
               <div className="row" style={{ padding: '4px 8px' }}>
-                <span className="admin-banner">Platform admin</span>
+                <span className="admin-banner">{t('admin.badge')}</span>
               </div>
             }
-            accountLinks={[{ label: 'System preferences', icon: 'monitor', to: '/admin/preferences' }]}
+            accountLinks={[{ label: t('admin.nav.preferences'), icon: 'monitor', to: '/admin/preferences' }]}
           />
         }
       >

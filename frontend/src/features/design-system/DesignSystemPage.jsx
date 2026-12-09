@@ -144,10 +144,10 @@ export default function DesignSystemPage() {
           </div>
         </Section>
 
-        <Section id="logo" eyebrow="02 · Logo" title="The chef’s toque" lead="An ember-orange toque over an ink band: the universal sign of a working kitchen, paired with the RMS wordmark. Keep clear space of half the mark’s height on every side and never recolour the toque.">
+        <Section id="logo" eyebrow="02 · Logo" title="Manage Smart. Serve Better." lead="An italic RMS wordmark cut by a speed line, riding an ember swoosh, with data pixels breaking off the corner. Letters follow the foreground ink; swoosh and pixels are always ember. Keep clear space of half the wordmark’s height on every side.">
           <div className="grid grid--3">
-            <Card><div style={{ display: 'grid', placeItems: 'center', minHeight: 140 }}><Logo size={40} /></div></Card>
-            <div className="card" style={{ background: 'var(--ink-900)', display: 'grid', placeItems: 'center', minHeight: 172 }}><Logo size={40} inverted /></div>
+            <Card><div style={{ display: 'grid', placeItems: 'center', minHeight: 140 }}><Logo size={40} tagline /></div></Card>
+            <div className="card" style={{ background: 'var(--ink-900)', display: 'grid', placeItems: 'center', minHeight: 172 }}><Logo size={40} inverted tagline /></div>
             <Card><div className="row" style={{ justifyContent: 'center', minHeight: 140, '--gap': '24px' }}><LogoMark size={64} /><LogoMark size={40} /><LogoMark size={24} /><LogoMark size={16} /></div></Card>
           </div>
         </Section>

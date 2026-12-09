@@ -10,21 +10,20 @@ import {
   Field,
   Input,
   PasswordInput,
-  SegmentedControl,
+  ThemePicker,
+  LanguagePicker,
   Tabs,
   rules,
   schema,
   useForm,
   useToast,
 } from '../../../components/ui'
-import { useTheme } from '../../../context/AppContexts'
 import { attempt, useData } from '../../../data/store'
 import { PAYMENT_METHODS } from '../../../data/selectors'
 import { formatDate, formatDateTime, formatMoney, fullName } from '../../../utils/format'
 
 export default function Profile() {
   const { db, user, actions } = useData()
-  const { preference, setPreference } = useTheme()
   const navigate = useNavigate()
   const toast = useToast()
   const [tab, setTab] = useState('personal')
@@ -157,16 +156,8 @@ export default function Profile() {
               </form>
               <div className="stack">
                 <h3 className="card__title">Appearance</h3>
-                <SegmentedControl
-                  label="Theme"
-                  value={preference}
-                  onChange={setPreference}
-                  options={[
-                    { value: 'light', label: 'Light' },
-                    { value: 'dark', label: 'Dark' },
-                    { value: 'system', label: 'System' },
-                  ]}
-                />
+                <ThemePicker />
+                <LanguagePicker />
                 <hr className="divider" />
                 <Button
                   variant="secondary"

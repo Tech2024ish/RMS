@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import { Alert, Button, Card, ConfirmDialog, Field, Input, PageHeader, SegmentedControl, Select, Switch, useToast } from '../../../components/ui'
-import { useTheme } from '../../../context/AppContexts'
+import { Alert, Button, Card, ConfirmDialog, Field, Input, PageHeader, ThemePicker, LanguagePicker, Select, Switch, useToast } from '../../../components/ui'
 import { useData } from '../../../data/store'
 
 function Row({ title, body, children }) {
@@ -78,7 +77,6 @@ export function PlatformSettings() {
 
 export function SystemPreferences() {
   const { actions } = useData()
-  const { preference, setPreference } = useTheme()
   const toast = useToast()
   const [reset, setReset] = useState(false)
   return (
@@ -87,16 +85,10 @@ export function SystemPreferences() {
       <div className="dash-grid">
         <Card title="Console">
           <Row title="Theme" body="Applies to your console session.">
-            <SegmentedControl
-              label="Theme"
-              value={preference}
-              onChange={setPreference}
-              options={[
-                { value: 'light', label: 'Light' },
-                { value: 'dark', label: 'Dark' },
-                { value: 'system', label: 'System' },
-              ]}
-            />
+            <ThemePicker />
+          </Row>
+          <Row title="Language" body="Interface language on this device.">
+            <LanguagePicker />
           </Row>
           <Row title="Default currency" body="Used when restaurants do not set their own.">
             <Select defaultValue="USD" style={{ width: 140 }}>
