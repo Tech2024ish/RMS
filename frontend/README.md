@@ -21,15 +21,13 @@ npm run build      # production build in dist/
 npm run lint
 ```
 
-The app runs entirely on demo data until the API is connected. The sign-in pages have a **Use demo** button, or you can enter one of these accounts:
+Every area (restaurant team `/app`, guests `/eat`, platform console `/admin`) reads and writes through the Django API; nothing is stored as demo data in the browser. Start the backend first (`docker compose up` in the repository root, see [Connecting the API](#connecting-the-api)), then fill an empty database with sample restaurants and accounts:
 
-| Experience | Email | Password |
-| --- | --- | --- |
-| Business (owner of 2 restaurants) | `owner@restaurantos.demo` | `demo1234` |
-| Customer | `customer@restaurantos.demo` | `demo1234` |
-| Administrator | `admin@restaurantos.demo` | `demo1234` |
+```bash
+docker compose exec web python backend/manage.py seed_demo_data --password <password>
+```
 
-Changes you make (orders, dishes, bookings, team) are saved in the browser's localStorage. **Admin › System preferences › Reset demo data** restores the original data.
+That creates `owner@rms.demo`, `manager@rms.demo`, `staff@rms.demo` and `customer@rms.demo` with the password you choose (see the root README › Sample data).
 
 ## Project structure
 
@@ -51,7 +49,6 @@ src/
 │   └── DateRange.jsx        Report date-range presets with comparison period
 ├── context/AppContexts.jsx  Theme, active restaurant (workspace) and customer cart
 ├── data/
-│   ├── seed.js              Deterministic demo data, generated relative to today
 │   ├── selectors.js         Read functions (one per future API endpoint)
 │   └── store.jsx            DataProvider + write actions (one per future API endpoint)
 ├── features/
@@ -83,25 +80,26 @@ The visual direction is **Ink & Claret**. The reasoning, palette, type scale, lo
 
 ## Connecting the API
 
-Screens never touch demo data directly. They read through `data/selectors.js` and write through the actions in `data/store.jsx`, and both are named after the Django endpoints they stand in for, with the same field names and statuses (`pending → confirmed → preparing → ready → served → completed`, owner / manager / staff, receipt / issue / waste / adjustment, and so on). To go live:
+Screens read through `data/selectors.js` and write through the actions in `data/store.jsx`. Copy `.env.example` to `.env.local` to configure the connection.
 
-1. Add an HTTP client (e.g. `src/api/client.js` using `fetch` with JWT access + refresh from `/api/v1/auth/token/`).
-2. Replace each store action with its endpoint, for example `transitionOrder` → `POST /restaurants/:rid/orders/:oid/:action/` (cancel is `PATCH status=cancelled`), `recordPayment` → `POST /restaurants/:rid/orders/:oid/payments/` with an `idempotency_key`.
-3. Replace selectors with fetched data. The report selectors mirror `/restaurants/:rid/analytics/*` and `/reports/*`, including their `/export/` CSV variants.
+- `data/api.js` is the only HTTP client: base URL from `VITE_API_BASE_URL`, JWT access token in memory, refresh token in session or local storage ("keep me signed in"), one shared refresh (refresh tokens rotate and are blacklisted), and DRF errors normalised into field messages.
+- `data/remote.js` loads the selected restaurant into a cache, according to the signed-in role (`GET /restaurants/workspaces/` gives each restaurant with the caller's role), and re-reads the affected data after every change.
+- `data/store.jsx` combines the API actions of the business workspace (`remote.js`), the guest area (`customer.js`) and the platform console (`admin.js`).
+- In development `npm run dev` (and `npm run preview`) proxy `/api` to `VITE_API_PROXY_TARGET`.
+- `npm run test:integration` runs the data layer against a live backend. It creates `Integration Bistro …` restaurants and `it-…@example.com` accounts, so point it at a test database, not one you use.
 
-### Endpoints the UI needs that the backend does not have yet
+### Contact form
 
-| Screen | Needed |
-| --- | --- |
-| Guest discovery, restaurant page | Public restaurant list/detail with cuisine, photo, rating, hours (`GET /public/restaurants/`) |
-| Booking | Availability for date + party size (`GET /public/restaurants/:id/availability/`) |
-| Guest orders & reservations | Customer-scoped `/me/orders/`, `/me/reservations/` (create, list, cancel) |
-| Favourites, profile phone & preferences | Fields on the user profile |
-| Separate sign-in doors | Account type or `is_staff` on `GET /auth/me/` |
-| Add team member by email | Lookup by email (the API currently takes `user_id`) |
-| Operating hours, restaurant settings | Fields on `Restaurant` |
-| Low-stock alerts | Reorder threshold on `InventoryItem` (until then: below 25% of the largest delivery) |
-| Platform console | `/admin/*` endpoints: overview, restaurants + review state, users + activation, memberships, audit, security events, per-service health |
-| Email verification | Verification code endpoints |
+The "Contact us" section at the bottom of the landing page (`features/marketing/ContactSection.jsx`, logic in `contact.js`) is the public site's single contact point: it handles questions and website feedback, and it is the only place that shows the support email. The FAQ button, the "or talk to us" link and the header's Contact link all scroll to it.
 
-Until those exist, the demo data provides them, and each screen notes where it depends on them.
+The info cards read `VITE_CONTACT_EMAIL`, `VITE_CONTACT_PHONE` and `VITE_CONTACT_LOCATION`; an empty phone or location hides that card. Support hours are a translated string (`landing.contact.cards.hoursValue`).
+
+The form POSTs JSON to the API's `POST /api/v1/platform/contact/` (anonymous, at most 5 messages an hour per address), or to `VITE_CONTACT_URL` when that is set, for example to use a form-handling service instead:
+
+```json
+{ "name": "…", "email": "…", "phone": "… or empty", "topic": "general | support | sales | suggestion | website_issue", "subject": "… or empty", "message": "…", "language": "en | fr | rw" }
+```
+
+Name, a valid email and a message (at most 2000 characters) are required. Any 2xx response counts as delivered; 4xx and 5xx responses and network failures are shown as errors, the message stays in the form, and a pre-filled email to the contact address is offered.
+
+Platform admins read messages under **Admin → Messages** (`features/admin/pages/Messages.jsx`, served by `GET/PATCH/DELETE /api/v1/admin/messages/`): the sidebar item and the notification bell show the unread count; admins can filter by folder and topic, search, open a message (which marks it read), reply by email, mark it unread, archive or delete it, and export CSV. The URL is compiled into the public bundle, so it must not contain credentials.

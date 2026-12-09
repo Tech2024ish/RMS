@@ -11,6 +11,7 @@ from django.conf import settings
 from django.core.mail import get_connection
 from django.db import connection
 from django.db.models import Exists, OuterRef, Q
+from django.utils import timezone
 from django.utils.dateparse import parse_date
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.generics import ListAPIView
@@ -24,7 +25,8 @@ from domain.orders.models import Order
 from domain.orders.serializers import OrderSerializer
 from domain.payments.models import Payment, Refund
 from domain.payments.serializers import PaymentSerializer, RefundSerializer
-from domain.platform.models import PlatformSettings, SecurityEvent
+from domain.platform.models import ContactMessage, PlatformSettings, SecurityEvent
+from domain.platform.serializers import ContactMessageSerializer, ContactMessageUpdateSerializer
 from domain.platform.services import resolve_security_event, update_platform_settings
 from domain.reservations.models import Reservation
 from domain.reservations.serializers import ReservationSerializer
@@ -296,3 +298,42 @@ class HealthView(APIView):
                 },
             }
         )
+
+
+class ContactMessagesView(AdminListView):
+    """Messages from the public contact form, newest first; ``?status=`` filters."""
+
+    serializer_class = ContactMessageSerializer
+    since_field = "created_at__date"
+
+    def get_queryset(self):
+        queryset = self.since(ContactMessage.objects.all())
+        wanted = self.request.query_params.get("status")
+        return queryset.filter(status=wanted) if wanted else queryset
+
+
+class ContactMessageDetailView(APIView):
+    permission_classes = [IsPlatformAdmin]
+    http_method_names = ["patch", "delete", "options"]
+
+    def _message(self, message_id):
+        message = ContactMessage.objects.filter(pk=message_id).first()
+        if message is None:
+            raise NotFound()
+        return message
+
+    def patch(self, request, message_id):
+        message = self._message(message_id)
+        serializer = ContactMessageUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        message.status = serializer.validated_data["status"]
+        if message.status == ContactMessage.Status.NEW:
+            message.read_at = None
+        elif message.read_at is None:
+            message.read_at = timezone.now()
+        message.save(update_fields=["status", "read_at"])
+        return Response(ContactMessageSerializer(message).data)
+
+    def delete(self, request, message_id):
+        self._message(message_id).delete()
+        return Response(status=204)

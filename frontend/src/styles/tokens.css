@@ -133,48 +133,61 @@
 }
 
 /*
- * Dark theme: midnight navy. Surfaces step up in lightness from the canvas;
- * ember stays the accent. The ink tones (sidebar, footer, dark sections) are
- * remapped to deeper navy so they sit with the canvas instead of turning grey.
+ * Dark theme: "Modern Elegant Dark". Deep charcoal and near-black surfaces
+ * with a faint warm undertone, so food photography and the ember accent glow
+ * instead of competing with a coloured background. Surfaces step up in
+ * lightness from the canvas; the ink tones (sidebar, footer, dark sections)
+ * drop to near-black so they read as the deepest layer. The soft ember tints
+ * become low-light warm washes so light-mode gradients turn into subtle glows.
  */
 :root[data-theme='dark'] {
-  --ink-950: #050b1f;
-  --ink-900: #08112b;
-  --ink-800: #122048;
-  --ink-700: #1c2e60;
+  --ink-950: #070606;
+  --ink-900: #0b0a09;
+  --ink-800: #1a1816;
+  --ink-700: #2a2724;
+  --ink-200: #d4cdc4;
+  --ink-100: #ebe6df;
+  --ink-50: #f7f3ee;
 
-  --color-canvas: #0a1330;
-  --color-surface: #0f1b3d;
-  --color-surface-muted: #16244d;
-  --color-surface-sunken: #070f27;
-  --color-line: #1f3160;
-  --color-line-strong: #2e4479;
-  --color-fg: #edf1fa;
-  --color-fg-muted: #a7b4d1;
-  --color-fg-subtle: #8594b6;
-  --color-primary: #f39a45;
-  --color-primary-hover: #f6ac63;
-  --color-primary-soft: #33241f;
-  --color-primary-fg: #1a1007;
-  --color-accent: #f39a45;
-  --color-accent-soft: #33241f;
-  --color-focus: #7cb0ff;
+  --ember-50: #1b130d;
+  --ember-100: #2a1a0e;
+  --ember-200: #4d2c12;
+
+  --color-canvas: #0f0e0d;
+  --color-surface: #171614;
+  --color-surface-muted: #201e1b;
+  --color-surface-sunken: #0a0908;
+  --color-line: #2a2724;
+  --color-line-strong: #3b3733;
+  --color-fg: #f5f1eb;
+  --color-fg-muted: #b5ada3;
+  --color-fg-subtle: #8f877c;
+  --color-primary: #f7893b;
+  --color-primary-hover: #ff9f5e;
+  --color-primary-soft: #2d1c10;
+  --color-primary-fg: #1a0d04;
+  --color-accent: #f7893b;
+  --color-accent-soft: #2d1c10;
+  --color-focus: #ffb27a;
   --color-success: #4cc28a;
-  --color-success-soft: #0f3330;
-  --color-warning: #e0a450;
-  --color-warning-soft: #33291f;
-  --color-danger: #ef6b60;
-  --color-danger-soft: #3a1a2a;
-  --color-info: #7cb0ff;
-  --color-info-soft: #13295a;
-  --color-neutral-soft: #18285a;
-  --chart-1: #f39a45;
-  --chart-2: #7cb0ff;
+  --color-success-soft: #12271d;
+  --color-warning: #e8b04f;
+  --color-warning-soft: #2c2312;
+  --color-danger: #f07167;
+  --color-danger-soft: #331715;
+  --color-info: #8ab4f8;
+  --color-info-soft: #152234;
+  --color-neutral-soft: #24211e;
+  --chart-1: #f7893b;
+  --chart-2: #8ab4f8;
   --chart-3: #4dbfae;
   --chart-4: #e8bd5a;
-  --chart-5: #a493d0;
-  --chart-grid: #1b2a55;
-  --shadow-md: 0 6px 16px -4px rgb(2 6 23 / 0.55);
-  --shadow-lg: 0 24px 48px -12px rgb(2 6 23 / 0.75);
+  --chart-5: #b39ddb;
+  --chart-grid: #262320;
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-sm: 0 1px 3px rgb(0 0 0 / 0.45), 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-md: 0 8px 20px -6px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.02);
+  --shadow-lg: 0 28px 56px -14px rgb(0 0 0 / 0.8);
+  --shadow-glow: 0 6px 20px -6px rgb(247 137 59 / 0.45);
   color-scheme: dark;
 }

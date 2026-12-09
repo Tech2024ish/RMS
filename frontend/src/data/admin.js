@@ -22,6 +22,7 @@ export const createAdminDb = () => ({
   reservations: [],
   audit: [],
   security: [],
+  messages: [],
   categories: [],
   items: [],
   tables: [],
@@ -45,7 +46,7 @@ export function createAdminActions(getDb, commit) {
     commit()
     try {
       const since = daysAgo(ADMIN_HISTORY_DAYS)
-      const [users, restaurants, memberships, orders, payments, refunds, reservations, audit, security, settings] = await Promise.all([
+      const [users, restaurants, memberships, orders, payments, refunds, reservations, audit, security, messages, settings] = await Promise.all([
         api.getAll('/admin/users/'),
         api.getAll('/admin/restaurants/'),
         api.getAll('/admin/memberships/'),
@@ -55,6 +56,7 @@ export function createAdminActions(getDb, commit) {
         api.getAll('/admin/reservations/', { since }),
         api.getAll('/admin/audit-events/', { since: daysAgo(AUDIT_DAYS) }),
         api.getAll('/admin/security-events/'),
+        api.getAll('/admin/messages/'),
         api.get('/admin/settings/'),
       ])
       db().users = users
@@ -70,6 +72,7 @@ export function createAdminActions(getDb, commit) {
       db().reservations = reservations
       db().audit = audit
       db().security = security
+      db().messages = messages
       db().settings = settings
       db().loaded = true
     } catch (err) {
@@ -93,6 +96,13 @@ export function createAdminActions(getDb, commit) {
     setUserActive: async (uid, is_active) => replace('users', await api.patch(`/admin/users/${uid}/`, { is_active })),
     setUserAdmin: async (uid, is_platform_admin) => replace('users', await api.patch(`/admin/users/${uid}/`, { is_platform_admin })),
     resolveSecurityEvent: async (id, resolved, note = '') => replace('security', await api.patch(`/admin/security-events/${id}/`, { resolved, note })),
+    // contact form messages — /admin/messages/
+    setMessageStatus: async (id, status) => replace('messages', await api.patch(`/admin/messages/${id}/`, { status })),
+    deleteMessage: async (id) => {
+      await api.delete(`/admin/messages/${id}/`)
+      db().messages = db().messages.filter((m) => m.id !== id)
+      commit()
+    },
     savePlatformSettings: async (changes) => {
       db().settings = await api.patch('/admin/settings/', changes)
       commit()

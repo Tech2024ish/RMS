@@ -112,3 +112,37 @@ class KnownDevice(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["user", "fingerprint"], name="known_device_unique")
         ]
+
+
+class ContactMessage(models.Model):
+    """A message sent from the public "Contact us" form, read under Admin › Messages."""
+
+    class Topic(models.TextChoices):
+        GENERAL = "general", "General"
+        SUPPORT = "support", "Support"
+        SALES = "sales", "Sales"
+        SUGGESTION = "suggestion", "Suggestion"
+        WEBSITE_ISSUE = "website_issue", "Website issue"
+
+    class Status(models.TextChoices):
+        NEW = "new", "New"
+        READ = "read", "Read"
+        ARCHIVED = "archived", "Archived"
+
+    name = models.CharField(max_length=100)
+    email = models.EmailField(max_length=254)
+    phone = models.CharField(max_length=32, blank=True)
+    topic = models.CharField(max_length=16, choices=Topic.choices, default=Topic.GENERAL)
+    subject = models.CharField(max_length=150, blank=True)
+    message = models.TextField(max_length=2000)
+    language = models.CharField(max_length=8, blank=True)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.NEW)
+    read_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["status", "created_at"])]
+
+    def __str__(self):
+        return f"{self.topic} from {self.email}"

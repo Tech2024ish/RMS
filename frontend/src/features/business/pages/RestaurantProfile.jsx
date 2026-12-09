@@ -5,6 +5,8 @@ import { isUploadedCover } from '../../../data/api'
 import { attempt, useData } from '../../../data/store'
 import { formatDate } from '../../../utils/format'
 
+const maxLength = (n) => (v) => (String(v ?? '').length > n ? `Use ${n} characters or fewer.` : '')
+
 export default function RestaurantProfile() {
   const { db, actions } = useData()
   const { restaurant, can } = useWorkspace()
@@ -26,8 +28,10 @@ export default function RestaurantProfile() {
       tags: (restaurant.listing?.tags ?? []).join(', '),
     },
     schema({
-      name: rules.required('Restaurant name'),
-      phone: (v) => (v && !/^[+\d][\d\s()-]{6,}$/.test(v) ? 'Enter a valid phone number.' : ''),
+      // Limits of the restaurant record in the API (backend/domain/restaurants/models.py).
+      name: [rules.required('Restaurant name'), maxLength(150)],
+      phone: [(v) => (v && !/^[+\d][\d\s()-]{6,}$/.test(v) ? 'Enter a valid phone number.' : ''), maxLength(32)],
+      address: maxLength(255),
       image: (v) => (v && /\s/.test(v.trim()) ? 'A web address cannot contain spaces.' : ''),
     }),
   )
@@ -78,7 +82,7 @@ export default function RestaurantProfile() {
             <Field label="Phone" error={form.errors.phone}>
               <Input type="tel" {...form.bind('phone')} disabled={!editable} />
             </Field>
-            <Field label="Address">
+            <Field label="Address" className="span-2" error={form.errors.address}>
               <Input {...form.bind('address')} disabled={!editable} />
             </Field>
             <Field label="Neighbourhood" hint="Helps guests find you nearby.">

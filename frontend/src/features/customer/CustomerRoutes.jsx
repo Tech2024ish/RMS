@@ -71,8 +71,12 @@ function CustomerLayout() {
             <LanguageSwitcher compact />
             <ThemeToggle />
             <Link to="/eat/cart" className="btn btn--ghost btn--icon cart-button" aria-label={t('customer.cart', { count: cart.count })}>
-              <Icon name="bag" />
-              {cart.count > 0 && <span className="cart-button__count">{cart.count}</span>}
+              <Icon name="cart" />
+              {cart.count > 0 && (
+                <span className="cart-button__count" key={cart.count} aria-hidden="true">
+                  {cart.count > 99 ? '99+' : cart.count}
+                </span>
+              )}
             </Link>
             {isCustomer ? (
               <DropdownMenu

@@ -29,7 +29,7 @@ class EmailSettingsTests(SimpleTestCase):
             {
                 "EMAIL_HOST": "smtp.example.com",
                 "EMAIL_USE_SSL": "true",
-                "DEFAULT_FROM_EMAIL": "a@b.c",
+                "DEFAULT_FROM_EMAIL": "rms@example.com",
             },
             fallback_backend=CONSOLE_BACKEND,
         )
@@ -49,3 +49,21 @@ class EmailSettingsTests(SimpleTestCase):
         ):
             with self.subTest(environment=environment), self.assertRaises(ImproperlyConfigured):
                 email_settings(environment, fallback_backend=CONSOLE_BACKEND)
+
+    def test_a_sender_without_angle_brackets_is_refused(self):
+        base = {
+            "EMAIL_HOST": "smtp.example.com",
+            "EMAIL_HOST_USER": "u",
+            "EMAIL_HOST_PASSWORD": "p",
+        }
+        with self.assertRaises(ImproperlyConfigured):
+            email_settings(
+                {**base, "DEFAULT_FROM_EMAIL": "RMS rms@example.com"},
+                fallback_backend=CONSOLE_BACKEND,
+            )
+        for sender in ("RMS <rms@example.com>", "rms@example.com", '"RMS Team" <rms@example.com>'):
+            with self.subTest(sender=sender):
+                settings = email_settings(
+                    {**base, "DEFAULT_FROM_EMAIL": sender}, fallback_backend=CONSOLE_BACKEND
+                )
+                self.assertEqual(settings["DEFAULT_FROM_EMAIL"], sender)

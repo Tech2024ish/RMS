@@ -8,8 +8,10 @@ is sent by accident.
 """
 
 from collections.abc import Mapping
+from email.utils import parseaddr
 
-from django.core.exceptions import ImproperlyConfigured
+from django.core.exceptions import ImproperlyConfigured, ValidationError
+from django.core.validators import validate_email
 
 from .production_validation import read_environment_boolean, read_environment_integer
 
@@ -40,6 +42,7 @@ def email_settings(environment: Mapping[str, str], *, fallback_backend: str) -> 
         raise ImproperlyConfigured(
             "Set DEFAULT_FROM_EMAIL (for example: RMS <no-reply@your-domain>) when EMAIL_HOST is set."
         )
+    _check_sender(from_email)
     return {
         "EMAIL_BACKEND": SMTP_BACKEND,
         "EMAIL_HOST": host,
@@ -54,3 +57,15 @@ def email_settings(environment: Mapping[str, str], *, fallback_backend: str) -> 
         "DEFAULT_FROM_EMAIL": from_email,
         "SERVER_EMAIL": from_email,
     }
+
+
+def _check_sender(value: str) -> None:
+    """Refuse a sender mail servers would reject, such as "RMS no-reply@site" without <>."""
+    _, address = parseaddr(value)
+    try:
+        validate_email(address)
+    except ValidationError:
+        raise ImproperlyConfigured(
+            f"DEFAULT_FROM_EMAIL {value!r} is not a valid sender. Use an address, or a name "
+            "and an address in angle brackets: RMS <no-reply@your-domain>."
+        ) from None

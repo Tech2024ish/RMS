@@ -18,6 +18,7 @@ export function RecordPaymentModal({ open, onClose, order, outstanding }) {
   const form = useForm(
     { amount: outstanding.toFixed(2), payment_method: 'card', reference: '' },
     schema({
+      reference: (v) => (v.length > 120 ? 'Use 120 characters or fewer.' : ''),
       amount: (v) => (!(Number(v) > 0) ? 'Enter an amount greater than zero.' : Number(v) > outstanding + 0.001 ? `The most you can record is ${formatMoney(outstanding)}.` : ''),
     }),
   )
@@ -66,7 +67,7 @@ export function RecordPaymentModal({ open, onClose, order, outstanding }) {
             <Select {...form.bind('payment_method')} options={PAYMENT_METHODS} />
           </Field>
         </div>
-        <Field label="Reference" hint="Terminal receipt, transfer or mobile money reference. Optional.">
+        <Field label="Reference" error={form.errors.reference} hint="Terminal receipt, transfer or mobile money reference. Optional.">
           <Input {...form.bind('reference')} placeholder="e.g. TXN-482913" />
         </Field>
       </form>

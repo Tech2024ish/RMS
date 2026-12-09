@@ -5,6 +5,7 @@ import { LogoMark } from '../../components/brand/Logo'
 import { SiteFooter, SiteHeader } from '../../components/layout/SiteChrome'
 import { cx } from '../../utils/cx'
 import { useI18n } from '../../i18n/I18nProvider'
+import ContactSection from './ContactSection'
 import './marketing.css'
 
 const img = (id, w = 900) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${w}&q=70`
@@ -647,10 +648,38 @@ function RoleExplorer() {
 
 /* ------------------------------------------------------------------ FAQ + CTA */
 
+/** Wraps each case-insensitive match of `query` in <mark>, for the FAQ search. */
+function Highlight({ text, query }) {
+  const q = query.trim()
+  if (!q) return text
+  const parts = text.split(new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'))
+  return parts.map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part))
+}
+
+/*
+ * FAQ in the style of a search engine's "People also ask": each question is a
+ * card; its answer slides open in a tinted panel right under it. Several can be
+ * open at once, so opening one never collapses another and shifts the page.
+ * A search box filters questions and answers and highlights the matches.
+ */
 function Faq() {
   const { t } = useI18n()
   const faqs = t('landing.faq.items')
-  const [open, setOpen] = useState(0)
+  const [open, setOpen] = useState(() => new Set([0]))
+  const [query, setQuery] = useState('')
+  const q = query.trim().toLowerCase()
+  const shown = faqs.map((item, i) => ({ q: item[0], a: item[1], i })).filter((f) => !q || `${f.q} ${f.a}`.toLowerCase().includes(q))
+  const allOpen = shown.length > 0 && shown.every((f) => open.has(f.i))
+
+  const toggle = (i) =>
+    setOpen((prev) => {
+      const next = new Set(prev)
+      if (next.has(i)) next.delete(i)
+      else next.add(i)
+      return next
+    })
+  const toggleAll = () => setOpen(allOpen ? new Set() : new Set(shown.map((f) => f.i)))
+
   return (
     <section className="section" id="faq">
       <div className="container faq-layout">
@@ -658,27 +687,71 @@ function Faq() {
           <p className="eyebrow">{t('site.nav.faq')}</p>
           <h2 className="section__title">{t('landing.faq.title')}</h2>
           <p className="section__lead">{t('landing.faq.lead')}</p>
-          <a className="btn btn--secondary btn--pill" href="mailto:hello@rms.example" style={{ marginTop: 'var(--space-6)' }}>
-            <Icon name="mail" size={16} /> hello@rms.example
+          <a className="btn btn--secondary btn--pill" href="#contact" style={{ marginTop: 'var(--space-6)' }}>
+            <Icon name="mail" size={16} /> {t('landing.faq.contact')}
           </a>
         </div>
-        <div className="faq">
-          {faqs.map(([q, a], i) => {
-            const isOpen = open === i
-            return (
-              <div key={i} className={cx('faq__item', isOpen && 'is-open')} data-reveal style={{ '--i': i % 3 }}>
-                <h3>
-                  <button type="button" aria-expanded={isOpen} aria-controls={`faq-${i}`} id={`faq-q-${i}`} onClick={() => setOpen(isOpen ? -1 : i)}>
-                    {q}
-                    <Icon name="plus" />
-                  </button>
-                </h3>
-                <div id={`faq-${i}`} role="region" aria-labelledby={`faq-q-${i}`} className="faq__answer" hidden={!isOpen}>
-                  <p>{a}</p>
-                </div>
-              </div>
-            )
-          })}
+        <div className="faq" data-reveal>
+          <div className="faq__tools">
+            <label className="faq__search">
+              <Icon name="search" size={18} />
+              <span className="sr-only">{t('landing.faq.searchLabel')}</span>
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value)
+                  const term = e.target.value.trim().toLowerCase()
+                  // Open every match so the answer is visible while searching.
+                  if (term) setOpen(new Set(faqs.map((f, i) => (`${f[0]} ${f[1]}`.toLowerCase().includes(term) ? i : -1)).filter((i) => i >= 0)))
+                }}
+                placeholder={t('landing.faq.searchPlaceholder')}
+              />
+            </label>
+            {shown.length > 1 && (
+              <button type="button" className="faq__toggle-all" onClick={toggleAll}>
+                {allOpen ? t('landing.faq.collapseAll') : t('landing.faq.expandAll')}
+              </button>
+            )}
+          </div>
+          <p className="sr-only" aria-live="polite">
+            {q ? t('landing.faq.results', { count: shown.length }) : ''}
+          </p>
+
+          {shown.length ? (
+            <ul className="faq__list">
+              {shown.map(({ q: question, a: answer, i }) => {
+                const isOpen = open.has(i)
+                return (
+                  <li key={i} className={cx('faq__item', isOpen && 'is-open')}>
+                    <h3>
+                      <button type="button" aria-expanded={isOpen} aria-controls={`faq-${i}`} id={`faq-q-${i}`} onClick={() => toggle(i)}>
+                        <span>
+                          <Highlight text={question} query={query} />
+                        </span>
+                        <Icon name="chevronDown" />
+                      </button>
+                    </h3>
+                    <div id={`faq-${i}`} role="region" aria-labelledby={`faq-q-${i}`} className="faq__answer" inert={!isOpen}>
+                      <div className="faq__answer-inner">
+                        <p>
+                          <Highlight text={answer} query={query} />
+                        </p>
+                      </div>
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          ) : (
+            <div className="faq__empty">
+              <p className="strong">{t('landing.faq.noResults', { query: query.trim() })}</p>
+              <p className="text-muted">{t('landing.faq.noResultsBody')}</p>
+              <a className="faq__empty-link" href="#contact">
+                {t('landing.faq.ask')} <Icon name="arrowRight" size={14} />
+              </a>
+            </div>
+          )}
         </div>
       </div>
     </section>
@@ -688,7 +761,7 @@ function Faq() {
 function CtaBand() {
   const { t } = useI18n()
   return (
-    <section className="cta-section" id="contact">
+    <section className="cta-section">
       <div className="container">
         <div className="cta-band" data-reveal>
           <span className="cta-band__mark" aria-hidden="true">
@@ -702,7 +775,7 @@ function CtaBand() {
             <ButtonLink to="/business/register" size="lg" trailingIcon="arrowRight" className="btn--pill">
               {t('landing.cta.button')}
             </ButtonLink>
-            <a href="mailto:hello@rms.example" className="cta-band__link">
+            <a href="#contact" className="cta-band__link">
               {t('landing.cta.talk')}
             </a>
           </div>
@@ -740,6 +813,7 @@ export default function LandingPage() {
         <RoleExplorer />
         <Faq />
         <CtaBand />
+        <ContactSection />
       </main>
       <SiteFooter />
       <BackToTop />

@@ -8,6 +8,7 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
+    "test:unit": "node --test tests/unit/*.test.mjs",
     "test:integration": "node --test tests/integration.test.mjs",
     "seed:demo": "node scripts/seed-demo.mjs"
   },

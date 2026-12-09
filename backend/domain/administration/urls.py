@@ -23,6 +23,12 @@ urlpatterns = [
         views.SecurityEventDetailView.as_view(),
         name="admin-security-event-detail",
     ),
+    path("messages/", views.ContactMessagesView.as_view(), name="admin-messages"),
+    path(
+        "messages/<int:message_id>/",
+        views.ContactMessageDetailView.as_view(),
+        name="admin-message-detail",
+    ),
     path("settings/", views.PlatformSettingsView.as_view(), name="admin-settings"),
     path("health/", views.HealthView.as_view(), name="admin-health"),
 ]

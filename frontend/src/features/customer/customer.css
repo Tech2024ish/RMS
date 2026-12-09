@@ -72,10 +72,15 @@
   color: #fff;
 }
 
-:root[data-theme='dark'] .chip[aria-pressed='true'] {
-  border-color: var(--ink-100);
-  background: var(--ink-100);
-  color: var(--ink-900);
+:root[data-theme='dark'] .chip[aria-pressed='true'],
+:root[data-theme='dark'] .party-picker button[aria-pressed='true'] {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-primary-fg);
+}
+
+:root[data-theme='dark'] .chip[aria-pressed='true'] svg {
+  color: inherit;
 }
 
 .chip svg {
@@ -123,6 +128,11 @@
   transform: translateY(-2px);
 }
 
+:root[data-theme='dark'] .r-card:hover {
+  border-color: var(--ember-200);
+  box-shadow: var(--shadow-md), 0 0 0 1px rgb(247 137 59 / 0.12);
+}
+
 .r-card__media {
   position: relative;
   aspect-ratio: 16 / 10;
@@ -144,6 +154,10 @@
   color: var(--ember-700);
 }
 
+:root[data-theme='dark'] .media-fallback {
+  color: var(--ember-400);
+}
+
 .r-card__fav {
   position: absolute;
   z-index: 1;
@@ -161,6 +175,16 @@
 
 .r-card__fav[aria-pressed='true'] {
   color: var(--ember-600);
+}
+
+/* Frosted charcoal so the button sits on the photo without a bright white disc. */
+:root[data-theme='dark'] .r-card__fav {
+  background: rgb(15 14 13 / 0.72);
+  color: var(--color-fg);
+  backdrop-filter: blur(6px);
+}
+:root[data-theme='dark'] .r-card__fav[aria-pressed='true'] {
+  color: var(--color-primary);
 }
 
 .r-card__fav[aria-pressed='true'] svg path {
@@ -577,4 +601,9 @@
   border-radius: var(--radius-2xl);
   background: var(--ink-900);
   color: #fff;
+}
+
+:root[data-theme='dark'] .profile-head {
+  border: 1px solid var(--color-line);
+  background: radial-gradient(80% 120% at 0% 0%, var(--ember-100), transparent 70%), var(--ink-900);
 }

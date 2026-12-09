@@ -105,6 +105,8 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "common.pagination.StandardResultsSetPagination",
     "PAGE_SIZE": 25,
     "EXCEPTION_HANDLER": "common.exceptions.api_exception_handler",
+    # Per-client limits for views that opt in with ScopedRateThrottle.
+    "DEFAULT_THROTTLE_RATES": {"contact": "5/hour"},
 }
 # Browser clients on other origins (the Vite frontend) may call only the API. Origins are an
 # explicit allow-list from the environment; JWTs travel in the Authorization header, so no
