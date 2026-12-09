@@ -31,6 +31,7 @@ from .services import (
     change_member_role,
     create_restaurant,
     create_table,
+    delete_restaurant,
     delete_table,
     remove_member,
     update_table,
@@ -47,6 +48,9 @@ class RestaurantViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.instance = create_restaurant(owner=self.request.user, **serializer.validated_data)
+
+    def perform_destroy(self, instance):
+        delete_restaurant(restaurant=instance)
 
     @action(detail=True, methods=["get"], permission_classes=[AllowAny], url_path="menu")
     def public_menu(self, request, pk=None):
@@ -174,6 +178,9 @@ class RestaurantTablesView(APIView):
 
 
 class RestaurantTableDetailView(RestaurantTablesView):
+    # Only the detail handlers below accept table_id; inherited list handlers must not be routed.
+    http_method_names = ["get", "patch", "delete", "head", "options"]
+
     def get(self, request, restaurant_id, table_id):
         return Response(
             RestaurantTableSerializer(self._table(request, restaurant_id, table_id)).data

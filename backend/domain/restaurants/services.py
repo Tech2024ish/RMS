@@ -5,11 +5,27 @@ from rest_framework.exceptions import ValidationError
 from domain.audit.models import AuditEvent
 from domain.audit.services import record_audit_event
 
+from .exceptions import RestaurantHasProtectedHistory
 from .models import Restaurant, RestaurantMembership, RestaurantTable
 
 
 def create_restaurant(*, owner, **data):
     return Restaurant.objects.create(owner=owner, **data)
+
+
+@transaction.atomic
+def delete_restaurant(*, restaurant):
+    """Hard-delete a restaurant only when no retained history references it.
+
+    Payments, inventory movements, reservations, and audit events are protected by
+    PROTECT foreign keys so that financial and accountability records survive. Django's
+    deletion collector raises ProtectedError before deleting anything; that refusal is
+    surfaced as HTTP 409 and the caller should deactivate the restaurant instead.
+    """
+    try:
+        restaurant.delete()
+    except ProtectedError as exc:
+        raise RestaurantHasProtectedHistory() from exc
 
 
 @transaction.atomic

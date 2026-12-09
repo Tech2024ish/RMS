@@ -96,6 +96,9 @@ class RestaurantOrdersView(APIView):
 
 
 class RestaurantOrderDetailView(RestaurantOrdersView):
+    # Only the detail handlers below accept order_id; inherited list handlers must not be routed.
+    http_method_names = ["get", "patch", "delete", "head", "options"]
+
     def get(self, request, restaurant_id, order_id):
         restaurant = self._restaurant(request, restaurant_id)
         order = order_for_restaurant(restaurant=restaurant, order_id=order_id)
@@ -132,6 +135,9 @@ class RestaurantOrderDetailView(RestaurantOrdersView):
 
 
 class RestaurantOrderItemsView(RestaurantOrdersView):
+    # The item collection only supports adding items; the inherited order list must not be routed.
+    http_method_names = ["post", "options"]
+
     def post(self, request, restaurant_id, order_id):
         restaurant = self._restaurant(request, restaurant_id, access="operate")
         _get_scoped_order(restaurant=restaurant, order_id=order_id)
@@ -142,6 +148,9 @@ class RestaurantOrderItemsView(RestaurantOrdersView):
 
 
 class RestaurantOrderItemDetailView(RestaurantOrderItemsView):
+    # Only the item handlers below accept item_id; inherited handlers must not be routed.
+    http_method_names = ["patch", "delete", "options"]
+
     def patch(self, request, restaurant_id, order_id, item_id):
         restaurant = self._restaurant(request, restaurant_id, access="operate")
         order = _get_scoped_order(restaurant=restaurant, order_id=order_id)
