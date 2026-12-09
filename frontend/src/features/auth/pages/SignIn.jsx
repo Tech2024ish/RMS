@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { Alert, Button, Checkbox, Field, Input, PasswordInput, rules, schema, useForm } from '../../../components/ui'
-import { DEMO_ACCOUNTS, HOME } from '../../../config/routes'
+import { Alert, Button, Checkbox, Field, Input, PasswordInput, SegmentedControl, rules, schema, useForm } from '../../../components/ui'
+import { DEMO_ACCOUNTS, HOME, TEAM_DEMO_ACCOUNTS } from '../../../config/routes'
+import { BUSINESS_DEMO } from '../../../data/api'
 import { attempt, useData } from '../../../data/store'
 import { AuthLayout } from '../AuthLayout'
 
@@ -53,8 +54,10 @@ export function SignIn({ experience }) {
     if (user) navigate(location.state?.from ?? HOME[experience], { replace: true })
   })
 
-  // Restaurant teams authenticate against the API. Customer and admin areas are previews on demo data.
-  const demo = experience === 'business' ? null : DEMO_ACCOUNTS[experience]
+  // Restaurant teams authenticate against the API (unless VITE_DATA_MODE=demo, where the demo
+  // team accounts work). Customer and admin areas are previews on demo data.
+  const [demoRole, setDemoRole] = useState('owner')
+  const demo = experience !== 'business' ? DEMO_ACCOUNTS[experience] : BUSINESS_DEMO ? TEAM_DEMO_ACCOUNTS[demoRole] : null
   const fillDemo = () => {
     form.setValues((v) => ({ ...v, ...demo }))
     setError('')
@@ -92,11 +95,25 @@ export function SignIn({ experience }) {
 
       {demo && (
         <div className="demo-hint" style={{ marginTop: 24 }}>
+          {experience === 'business' && (
+            <div style={{ marginBottom: 12 }}>
+              <SegmentedControl
+                label="Demo role"
+                value={demoRole}
+                onChange={setDemoRole}
+                options={[
+                  { value: 'owner', label: 'Owner' },
+                  { value: 'manager', label: 'Manager' },
+                  { value: 'staff', label: 'Staff' },
+                ]}
+              />
+            </div>
+          )}
           <div className="row row--between">
             <span className="truncate">
-              <span className="strong">Preview with demo data</span>
+              <span className="strong">{experience === 'business' ? `Demo ${demoRole}` : 'Preview with demo data'}</span>
               <span className="text-muted truncate" style={{ display: 'block' }}>
-                This area is not connected to the server yet. {demo.email} · {demo.password}
+                {experience === 'business' ? 'Demo mode: no server is used.' : 'This area is not connected to the server yet.'} {demo.email} · {demo.password}
               </span>
             </span>
             <Button variant="secondary" size="sm" onClick={fillDemo}>

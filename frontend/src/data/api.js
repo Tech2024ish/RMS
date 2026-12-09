@@ -16,6 +16,13 @@
 
 export const API_BASE_URL = (import.meta.env?.VITE_API_BASE_URL || globalThis.RMS_API_BASE_URL || '/api/v1').replace(/\/$/, '')
 
+/**
+ * VITE_DATA_MODE=demo runs the business workspace on the in-browser demo
+ * database too (no backend needed, e.g. for UI work and presentations). Any
+ * other value, or none, uses the API.
+ */
+export const BUSINESS_DEMO = import.meta.env?.VITE_DATA_MODE === 'demo'
+
 const REFRESH_KEY = 'rms.refresh'
 
 let accessToken = null

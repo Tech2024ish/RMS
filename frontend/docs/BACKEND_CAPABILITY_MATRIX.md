@@ -23,7 +23,8 @@ API yet. Role rules in the frontend now mirror the backend through one file:
 | Update / confirm / cancel reservations | ✓ | ✓ | – | same; `DELETE` cancels; overlap → HTTP 409 |
 | View / create orders, valid status transitions | ✓ | ✓ | ✓ | `/restaurants/{id}/orders/` |
 | Edit order notes, cancel orders | ✓ | ✓ | – | same; `DELETE` cancels |
-| Record and list payments | ✓ | ✓ | ✓ | `/restaurants/{id}/orders/{oid}/payments/` (needs `idempotency_key` UUID) |
+| Record payments | ✓ | ✓ | ✓ | `POST /restaurants/{id}/orders/{oid}/payments/` (needs `idempotency_key` UUID) |
+| List payments, payment summary | ✓ | ✓ | – | `GET …/payments/`, `GET …/payment-summary/` (staff get 404) |
 | View inventory | ✓ | ✓ | ✓ | `/restaurants/{id}/inventory/items/` |
 | Create items, record movements | ✓ | ✓ | – | same + `/movements/` |
 | Reports, analytics, CSV export | ✓ | ✓ | – | `/reports/*`, `/analytics/*`, `*/export/` |
@@ -44,8 +45,8 @@ number, `PAGE_SIZE` 25. Server time zone: UTC.
 
 | # | Gap | Impact | Suggested backend change |
 | --- | --- | --- | --- |
-| B1 | Managers and staff cannot discover their restaurant. `GET /restaurants/` returns only restaurants the user **owns**, and `/auth/me/` has no memberships. | A manager or staff member who signs in has no restaurant ID or role to work with. | Add memberships (restaurant id, name, role) to `/auth/me/`, or add `GET /auth/me/memberships/`. |
-| B2 | Adding a member needs `user_id`, but nothing lets an owner look up a user. | The owner can't add anyone from the Team page. | Accept `email` on member creation, or add an invitation endpoint. |
+| B1 | **Resolved:** `GET /restaurants/workspaces/` lists each restaurant with the caller's role. Was: managers and staff cannot discover their restaurant. `GET /restaurants/` returns only restaurants the user **owns**, and `/auth/me/` has no memberships. | A manager or staff member who signs in has no restaurant ID or role to work with. | Add memberships (restaurant id, name, role) to `/auth/me/`, or add `GET /auth/me/memberships/`. |
+| B2 | **Resolved:** member creation accepts `email`. Was: adding a member needs `user_id`, but nothing lets an owner look up a user. | The owner can't add anyone from the Team page. | Accept `email` on member creation, or add an invitation endpoint. |
 | B3 | Restaurant detail is owner-only. | Managers and staff can't see the restaurant's name or contact details. | Expose a read-only restaurant summary to members (or include it in B1). |
 | B4 | No currency field on the restaurant. | The spec asks for formatting in the restaurant's configured currency. | Add `currency` (ISO 4217) to the restaurant. |
 | B5 | Dashboard has no staff-safe summary endpoint. Reports are owner/manager only. | The staff dashboard can only show counts from lists it may read. | Optional: an operational summary endpoint for all members. |

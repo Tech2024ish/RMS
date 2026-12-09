@@ -32,7 +32,7 @@ function ItemForm({ open, onClose, rid }) {
   const { actions } = useData()
   const toast = useToast()
   const navigate = useNavigate()
-  const form = useForm({ name: '', unit: 'kg' }, schema({ name: rules.required('Item name') }))
+  const form = useForm({ name: '', unit: 'kg' }, schema({ name: [rules.required('Item name'), (v) => (v.length > 150 ? 'Use 150 characters or fewer.' : '')] }))
   const submit = form.handleSubmit(async (values) => {
     const item = await attempt(() => actions.saveInventoryItem(rid, values), { toast, setErrors: form.setErrors, success: ['Inventory item created', 'Record a receipt to add opening stock.'] })
     if (item) navigate(`/app/inventory/${item.id}`)

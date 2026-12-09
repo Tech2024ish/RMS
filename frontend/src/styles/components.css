@@ -1545,3 +1545,35 @@ a.list-row:hover .list-row__title {
     animation: none;
   }
 }
+
+/* ------------------------------------------------------ Dark theme polish */
+/* Ember actions glow softly on charcoal; ink-filled controls would vanish into
+   the near-black canvas, so they lift to a raised surface instead. */
+:root[data-theme='dark'] .btn--primary:hover {
+  box-shadow: var(--shadow-glow);
+}
+
+:root[data-theme='dark'] .btn--primary:active {
+  background: var(--ember-500);
+}
+
+:root[data-theme='dark'] .btn--ink {
+  background: var(--color-surface-muted);
+  box-shadow: inset 0 0 0 1px var(--color-line-strong);
+}
+:root[data-theme='dark'] .btn--ink:hover {
+  background: var(--ink-700);
+}
+
+:root[data-theme='dark'] .card {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.03), var(--shadow-xs);
+}
+
+:root[data-theme='dark'] .date-pill[aria-pressed='true'] {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-fg-muted);
+}
+:root[data-theme='dark'] .date-pill[aria-pressed='true'] strong {
+  color: var(--color-primary);
+}

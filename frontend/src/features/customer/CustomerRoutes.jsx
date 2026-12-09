@@ -1,10 +1,11 @@
 import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { Logo } from '../../components/brand/Logo'
-import { Avatar, ButtonLink, DropdownMenu, Icon, LanguageSwitcher, ThemeToggle } from '../../components/ui'
+import { Alert, Avatar, ButtonLink, DropdownMenu, Icon, LanguageSwitcher, ThemeToggle } from '../../components/ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { useCart } from '../../context/AppContexts'
 import { useData } from '../../data/store'
 import { fullName } from '../../utils/format'
+import { BUSINESS_DEMO } from '../../data/api'
 import './customer.css'
 import Home from './pages/Home'
 import Discover from './pages/Discover'
@@ -70,8 +71,12 @@ function CustomerLayout() {
             <LanguageSwitcher compact />
             <ThemeToggle />
             <Link to="/eat/cart" className="btn btn--ghost btn--icon cart-button" aria-label={t('customer.cart', { count: cart.count })}>
-              <Icon name="bag" />
-              {cart.count > 0 && <span className="cart-button__count">{cart.count}</span>}
+              <Icon name="cart" />
+              {cart.count > 0 && (
+                <span className="cart-button__count" key={cart.count} aria-hidden="true">
+                  {cart.count > 99 ? '99+' : cart.count}
+                </span>
+              )}
             </Link>
             {isCustomer ? (
               <DropdownMenu
@@ -107,6 +112,15 @@ function CustomerLayout() {
         </div>
       </header>
       <main id="main" className="container customer-main">
+        {/* The guest app has no backend endpoints yet: it is a preview on demo data. */}
+        {!BUSINESS_DEMO && (
+          <div style={{ marginBottom: 20 }}>
+            <Alert tone="info" title="Preview with demo data">
+              Restaurant listings, online ordering and booking for guests are not connected to the server yet. Restaurant teams sign in from the team
+              sign-in.
+            </Alert>
+          </div>
+        )}
         <Outlet />
       </main>
       <nav className="tabbar" aria-label="Main">

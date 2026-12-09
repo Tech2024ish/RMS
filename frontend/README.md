@@ -21,7 +21,7 @@ npm run build      # production build in dist/
 npm run lint
 ```
 
-The app runs entirely on demo data until the API is connected. The sign-in pages have a **Use demo** button, or you can enter one of these accounts:
+The restaurant-team workspace (`/app`) uses the Django API (see [Connecting the API](#connecting-the-api)). To run it without a backend, set `VITE_DATA_MODE=demo` in `.env.local`. The guest app and platform console always run on demo data. In demo mode the sign-in pages have a **Use demo** button, or you can enter one of these accounts:
 
 | Experience | Email | Password |
 | --- | --- | --- |
@@ -83,11 +83,13 @@ The visual direction is **Ink & Claret**. The reasoning, palette, type scale, lo
 
 ## Connecting the API
 
-Screens never touch demo data directly. They read through `data/selectors.js` and write through the actions in `data/store.jsx`, and both are named after the Django endpoints they stand in for, with the same field names and statuses (`pending → confirmed → preparing → ready → served → completed`, owner / manager / staff, receipt / issue / waste / adjustment, and so on). To go live:
+Screens read through `data/selectors.js` and write through the actions in `data/store.jsx`. Copy `.env.example` to `.env.local` to configure the connection.
 
-1. Add an HTTP client (e.g. `src/api/client.js` using `fetch` with JWT access + refresh from `/api/v1/auth/token/`).
-2. Replace each store action with its endpoint, for example `transitionOrder` → `POST /restaurants/:rid/orders/:oid/:action/` (cancel is `PATCH status=cancelled`), `recordPayment` → `POST /restaurants/:rid/orders/:oid/payments/` with an `idempotency_key`.
-3. Replace selectors with fetched data. The report selectors mirror `/restaurants/:rid/analytics/*` and `/reports/*`, including their `/export/` CSV variants.
+- `data/api.js` is the only HTTP client: base URL from `VITE_API_BASE_URL`, JWT access token in memory, refresh token in session or local storage ("keep me signed in"), one shared refresh (refresh tokens rotate and are blacklisted), and DRF errors normalised into field messages.
+- `data/remote.js` loads the selected restaurant into a cache with the demo database's shapes, according to the signed-in role (`GET /restaurants/workspaces/` gives each restaurant with the caller's role), and re-reads the affected data after every change.
+- `data/store.jsx` uses the API actions for the business workspace and the demo actions for the guest and admin previews. With `VITE_DATA_MODE=demo` the business workspace uses the demo actions too.
+- In development `npm run dev` (and `npm run preview`) proxy `/api` to `VITE_API_PROXY_TARGET`. Settings the API does not store yet (operating hours, service preferences, cuisine, profile names) are shown read-only when connected.
+- `npm run test:integration` runs the data layer against a live backend; `npm run seed:demo` creates presentation data through the API.
 
 ### Endpoints the UI needs that the backend does not have yet
 
@@ -98,10 +100,28 @@ Screens never touch demo data directly. They read through `data/selectors.js` an
 | Guest orders & reservations | Customer-scoped `/me/orders/`, `/me/reservations/` (create, list, cancel) |
 | Favourites, profile phone & preferences | Fields on the user profile |
 | Separate sign-in doors | Account type or `is_staff` on `GET /auth/me/` |
-| Add team member by email | Lookup by email (the API currently takes `user_id`) |
 | Operating hours, restaurant settings | Fields on `Restaurant` |
 | Low-stock alerts | Reorder threshold on `InventoryItem` (until then: below 25% of the largest delivery) |
 | Platform console | `/admin/*` endpoints: overview, restaurants + review state, users + activation, memberships, audit, security events, per-service health |
 | Email verification | Verification code endpoints |
+| Landing-page contact form | A public endpoint that stores contact messages for administrators (see below) |
 
 Until those exist, the demo data provides them, and each screen notes where it depends on them.
+
+### Contact form
+
+The "Contact us" section at the bottom of the landing page (`features/marketing/ContactSection.jsx`, logic in `contact.js`) is the public site's single contact point: it handles questions and website feedback, and it is the only place that shows the support email. The FAQ button, the "or talk to us" link and the header's Contact link all scroll to it.
+
+The info cards read `VITE_CONTACT_EMAIL`, `VITE_CONTACT_PHONE` and `VITE_CONTACT_LOCATION`; an empty phone or location hides that card. Support hours are a translated string (`landing.contact.cards.hoursValue`).
+
+The form POSTs JSON to `VITE_CONTACT_URL`:
+
+```json
+{ "name": "…", "email": "…", "phone": "… or empty", "topic": "general | support | sales | suggestion | website_issue", "subject": "… or empty", "message": "…", "language": "en | fr | rw" }
+```
+
+Name, a valid email and a message (at most 2000 characters) are required. Any 2xx response counts as delivered; 4xx and 5xx responses and network failures are shown as errors, the message stays in the form, and a pre-filled email to the contact address is offered.
+
+The backend has no such endpoint yet, so `VITE_CONTACT_URL` is empty by default. In that case messages are saved to the demo database in the visitor's browser, and the success note says so. Platform admins read them under **Admin → Messages** (`features/admin/pages/Messages.jsx`): the sidebar item and the notification bell show the unread count; admins can filter by folder and topic, search, open a message (which marks it read), reply by email, mark it unread, archive or delete it, and export CSV. Like the rest of the admin preview, this inbox runs on demo data, so it only shows messages sent from the same browser.
+
+For real delivery, either set `VITE_CONTACT_URL` to a form-handling service that forwards submissions to the site owner, or add a backend route, for example `POST /api/v1/contact/`. That route should accept anonymous requests with throttling, validate the fields above, and store the entry; `GET/PATCH/DELETE /api/v1/admin/messages/` would then back the admin inbox, restricted to platform administrators. The URL is compiled into the public bundle, so it must not contain credentials.

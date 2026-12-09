@@ -29,10 +29,14 @@ import { itemSales, menuCategories, menuItems, ordersInRange } from '../../../da
 import { cx } from '../../../utils/cx'
 import { addDays, formatDate, formatMoney, toISODate, today } from '../../../utils/format'
 
+// Field limits of the menu API (backend/domain/menu/models.py).
+const maxLength = (n) => (v) => (String(v ?? '').length > n ? `Use ${n} characters or fewer.` : '')
+const MAX_PRICE = 99999999.99
+
 function CategoryModal({ open, onClose, category, rid }) {
   const { actions } = useData()
   const toast = useToast()
-  const form = useForm({ name: category?.name ?? '', description: category?.description ?? '' }, schema({ name: rules.required('Category name') }))
+  const form = useForm({ name: category?.name ?? '', description: category?.description ?? '' }, schema({ name: [rules.required('Category name'), maxLength(100)] }))
   const submit = form.handleSubmit(async (values) => {
     const ok = await attempt(() => actions.saveCategory(rid, values, category?.id), {
       toast,
@@ -82,9 +86,12 @@ function DishEditor({ open, onClose, dish, categories, defaultCategory }) {
       is_available: dish?.is_available ?? true,
     },
     schema({
-      name: rules.required('Dish name'),
+      name: [rules.required('Dish name'), maxLength(150)],
       category: rules.required('Category'),
-      price: [rules.required('Price'), (v) => (Number(v) < 0 || Number.isNaN(Number(v)) ? 'Enter a price of 0 or more.' : '')],
+      price: [
+        rules.required('Price'),
+        (v) => (Number(v) < 0 || Number.isNaN(Number(v)) ? 'Enter a price of 0 or more.' : Number(v) > MAX_PRICE ? 'Enter a smaller price.' : ''),
+      ],
     }),
   )
   const submit = form.handleSubmit(async (values) => {

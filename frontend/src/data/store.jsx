@@ -11,7 +11,7 @@
  * local demo database below and are labelled as demo data in the interface.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { ApiError, clearTokens, hasStoredSession, onSessionExpired, refreshAccessToken, request, api } from './api'
+import { ApiError, BUSINESS_DEMO, clearTokens, hasStoredSession, onSessionExpired, refreshAccessToken, request, api } from './api'
 import { createRemoteActions, createRemoteDb } from './remote'
 import { toNumber } from '../utils/format'
 import { createSeed, DB_VERSION } from './seed'
@@ -66,17 +66,22 @@ const getDb = () => (database ??= loadDb())
 // The API cache is never persisted: it is re-read from the server on load.
 let remote = createRemoteDb()
 
-/** Demo sessions are only for the customer and admin previews; the business app always uses the API. */
+/**
+ * Demo sessions are for the customer and admin previews; the business app uses
+ * the API, unless VITE_DATA_MODE=demo runs it on demo data as well.
+ */
 function readDemoSession() {
   const saved = read(SESSION_KEY)
-  return saved && saved.experience !== 'business' ? saved : null
+  return saved && (BUSINESS_DEMO || saved.experience !== 'business') ? saved : null
 }
+
+const canRestoreApiSession = () => !BUSINESS_DEMO && hasStoredSession()
 
 export function DataProvider({ children }) {
   const [version, setVersion] = useState(0)
   const [session, setSession] = useState(readDemoSession)
   const [apiUser, setApiUser] = useState(null)
-  const [booting, setBooting] = useState(hasStoredSession)
+  const [booting, setBooting] = useState(canRestoreApiSession)
   const [sessionNotice, setSessionNotice] = useState('')
   const apiUserRef = useRef(null)
 
@@ -110,7 +115,7 @@ export function DataProvider({ children }) {
 
   // Restore a session after a reload from the stored refresh token.
   useEffect(() => {
-    if (!hasStoredSession()) return undefined
+    if (!canRestoreApiSession()) return undefined
     let cancelled = false
     ;(async () => {
       try {
@@ -543,6 +548,22 @@ export function DataProvider({ children }) {
       }),
       resolveSecurityEvent: run((id, resolved) => Object.assign(find('security', id), { resolved })),
 
+      // contact messages — proposed POST /contact/ (public) and /admin/messages/*
+      submitContactMessage: run((fields) => {
+        const m = { id: nextId(), ...fields, status: 'new', created_at: now(), read_at: null }
+        db().messages.unshift(m)
+        return m
+      }),
+      setMessageStatus: run((id, status) => {
+        if (!['new', 'read', 'archived'].includes(status)) fail({ detail: 'Unknown message status.' })
+        const m = find('messages', id)
+        Object.assign(m, { status, read_at: status === 'new' ? null : m.read_at ?? now() })
+      }),
+      deleteMessage: run((id) => {
+        find('messages', id)
+        db().messages = db().messages.filter((m) => m.id !== id)
+      }),
+
       resetDemo: () => {
         write(DB_KEY, null)
         database = createSeed()
@@ -563,6 +584,9 @@ export function DataProvider({ children }) {
     }
     const remoteWrapped = Object.fromEntries(Object.entries(remoteActions).map(([k, fn]) => [k, viaApi(fn)]))
     const isApi = session?.mode === 'api'
+
+    // Demo mode: the business workspace keeps the demo actions; there is nothing to load.
+    if (BUSINESS_DEMO) return { ...demo, loadWorkspaces: async () => [], loadRestaurant: async () => {} }
 
     return {
       ...demo,

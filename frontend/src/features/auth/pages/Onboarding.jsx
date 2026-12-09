@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Alert, Button, Checkbox, DetailList, Field, Icon, Input, PasswordInput, Select, Switch, Textarea, rules, schema, useToast } from '../../../components/ui'
 import { attempt, useData } from '../../../data/store'
+import { BUSINESS_DEMO } from '../../../data/api'
 import { cx } from '../../../utils/cx'
 import { DEFAULT_HOURS, HoursEditor } from '../../business/pages/OperatingHours'
 import { AuthLayout } from '../AuthLayout'
@@ -26,12 +27,20 @@ const STEPS = [
   { key: 'review', title: 'Review & finish', intro: 'Check everything before you go live.' },
 ]
 
+// Limits of the restaurant record in the API (backend/domain/restaurants/models.py).
+const maxLength = (n) => (v) => (String(v ?? '').length > n ? `Use ${n} characters or fewer.` : '')
+const fullAddress = (v) => [v.address, v.city, v.country].filter(Boolean).join(', ')
+
 const VALIDATORS = {
   account: schema({ first_name: rules.required('First name'), email: rules.email, password: rules.password, terms: (v) => (!v ? 'Please accept the terms.' : '') }),
-  details: schema({ name: rules.required('Restaurant name'), cuisine: rules.required('Cuisine') }),
+  details: schema({ name: [rules.required('Restaurant name'), maxLength(150)], cuisine: rules.required('Cuisine') }),
   type: schema({ type: rules.required('Restaurant type') }),
-  contact: schema({ phone: [rules.required('Phone'), (v) => (!/^[+\d][\d\s()-]{6,}$/.test(v) ? 'Enter a valid phone number.' : '')], contact_email: rules.email }),
-  location: schema({ address: rules.required('Street address'), city: rules.required('City'), country: rules.required('Country') }),
+  contact: schema({ phone: [rules.required('Phone'), (v) => (!/^[+\d][\d\s()-]{6,}$/.test(v) ? 'Enter a valid phone number.' : ''), maxLength(32)], contact_email: rules.email }),
+  location: schema({
+    address: [rules.required('Street address'), (v, all) => (fullAddress(all).length > 255 ? 'Keep the full address under 255 characters.' : '')],
+    city: rules.required('City'),
+    country: rules.required('Country'),
+  }),
   hours: (v) => (v.hours.some((h) => h.open) ? {} : { hours: 'Open at least one day a week.' }),
   config: schema({ table_count: (v) => (Number(v) < 0 || Number(v) > 200 ? 'Between 0 and 200 tables.' : '') }),
   review: () => ({}),
@@ -169,7 +178,7 @@ function Wizard({ path, signedIn }) {
           actions.createRestaurant({
             name: values.name,
             description: values.description,
-            address: [values.address, values.city, values.country].filter(Boolean).join(', '),
+            address: fullAddress(values),
             phone: values.phone,
             cuisine: values.cuisine,
             city: values.city,
@@ -387,9 +396,16 @@ function Wizard({ path, signedIn }) {
                 ]}
               />
             </div>
-            <Alert tone="info" title="What happens next">
-              Your public listing goes live after a quick review by our team, usually within one business day. You can set up your menu, tables and team right away.
-            </Alert>
+            {BUSINESS_DEMO ? (
+              <Alert tone="info" title="What happens next">
+                Your public listing goes live after a quick review by our team, usually within one business day. You can set up your menu, tables and team right away.
+              </Alert>
+            ) : (
+              <Alert tone="warning" title="Not everything is saved yet">
+                The server stores the restaurant name, description, phone and address, and creates your tables. Cuisine, restaurant type, contact email,
+                website, opening hours and the online reservation and ordering switches are not stored yet.
+              </Alert>
+            )}
           </>
         )}
 

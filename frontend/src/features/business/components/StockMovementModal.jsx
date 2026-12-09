@@ -12,6 +12,7 @@ export function StockMovementModal({ open, onClose, item, initialType = 'receipt
     schema({
       quantity: (v) => (!(Number(v) > 0) ? 'Enter a quantity greater than zero.' : ''),
       notes: (v, all) => (all.movement_type === 'adjustment' && !v?.trim() ? 'Explain why the count changed.' : ''),
+      reference: (v) => (v.length > 120 ? 'Use 120 characters or fewer.' : ''),
     }),
   )
   const type = MOVEMENT_TYPES.find((t) => t.value === form.values.movement_type)
@@ -65,7 +66,7 @@ export function StockMovementModal({ open, onClose, item, initialType = 'receipt
           <Field label={`Quantity (${item.unit})`} required error={form.errors.quantity}>
             <Input type="number" inputMode="decimal" min="0" step="0.001" {...form.bind('quantity')} data-autofocus />
           </Field>
-          <Field label="Reference" hint="Delivery note or PO number.">
+          <Field label="Reference" error={form.errors.reference} hint="Delivery note or PO number.">
             <Input {...form.bind('reference')} />
           </Field>
         </div>

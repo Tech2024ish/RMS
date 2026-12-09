@@ -3,8 +3,10 @@ import { useWorkspace } from '../../../context/AppContexts'
 import { attempt, useData } from '../../../data/store'
 import { formatDate } from '../../../utils/format'
 
+const maxLength = (n) => (v) => (String(v ?? '').length > n ? `Use ${n} characters or fewer.` : '')
+
 export default function RestaurantProfile() {
-  const { db, actions } = useData()
+  const { db, actions, live } = useData()
   const { restaurant, can } = useWorkspace()
   const toast = useToast()
   const editable = can('owner')
@@ -19,7 +21,12 @@ export default function RestaurantProfile() {
       phone: restaurant.phone,
       cuisine: restaurant.listing?.cuisine ?? '',
     },
-    schema({ name: rules.required('Restaurant name'), phone: (v) => (v && !/^[+\d][\d\s()-]{6,}$/.test(v) ? 'Enter a valid phone number.' : '') }),
+    schema({
+      // Limits of the restaurant record in the API (backend/domain/restaurants/models.py).
+      name: [rules.required('Restaurant name'), maxLength(150)],
+      phone: [(v) => (v && !/^[+\d][\d\s()-]{6,}$/.test(v) ? 'Enter a valid phone number.' : ''), maxLength(32)],
+      address: maxLength(255),
+    }),
   )
 
   const save = form.handleSubmit(({ cuisine, ...values }) =>
@@ -39,13 +46,13 @@ export default function RestaurantProfile() {
             <Field label="Restaurant name" required error={form.errors.name} className="span-2">
               <Input {...form.bind('name')} disabled={!editable} />
             </Field>
-            <Field label="Cuisine" hint="Shown on your public listing.">
-              <Input {...form.bind('cuisine')} disabled={!editable} />
+            <Field label="Cuisine" hint={live ? 'Not stored by the server yet.' : 'Shown on your public listing.'}>
+              <Input {...form.bind('cuisine')} disabled={!editable || live} />
             </Field>
             <Field label="Phone" error={form.errors.phone}>
               <Input type="tel" {...form.bind('phone')} disabled={!editable} />
             </Field>
-            <Field label="Address" className="span-2">
+            <Field label="Address" className="span-2" error={form.errors.address}>
               <Input {...form.bind('address')} disabled={!editable} />
             </Field>
             <Field label="Description" hint="A sentence or two about your food and atmosphere." className="span-2">

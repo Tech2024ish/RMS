@@ -1,8 +1,33 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { Alert, Button, Field, Icon, Input, PasswordInput, rules, schema, useForm, useToast } from '../../../components/ui'
+import { Alert, Button, Field, Icon, Input, PasswordInput, Textarea, rules, schema, useForm, useToast } from '../../../components/ui'
 import { SIGN_IN } from '../../../config/routes'
+import { ApiError, BUSINESS_DEMO, request } from '../../../data/api'
+import { attempt, ValidationError } from '../../../data/store'
 import { AuthLayout } from '../AuthLayout'
+
+/**
+ * The API's reset email carries a `uid` and a `token` as text
+ * ("Use uid=… and token=… to reset your password"), not a link.
+ */
+/** Team accounts live in the API; customer accounts are still demo previews. */
+const usesApi = (type) => type === 'business' && !BUSINESS_DEMO
+
+/** Server errors as ValidationErrors, so attempt() shows them on the form. */
+const viaApi = (promise) =>
+  promise.catch((err) => {
+    throw err instanceof ApiError ? new ValidationError(err.fields, err.status) : err
+  })
+
+// The API answers the same whether or not the account exists.
+const requestPasswordReset = (email) => viaApi(request('POST', '/auth/password-reset/request/', { body: { email: String(email).trim() }, auth: false }))
+const confirmPasswordReset = (body) => viaApi(request('POST', '/auth/password-reset/confirm/', { body, auth: false }))
+
+function parseResetDetails(text) {
+  const uid = /uid=([A-Za-z0-9_-]+)/.exec(text)?.[1]
+  const token = /token=([A-Za-z0-9_-]+)/.exec(text)?.[1]
+  return uid && token ? { uid, token } : null
+}
 
 function StatusIcon({ name, tone = 'success' }) {
   return (
@@ -15,15 +40,21 @@ function StatusIcon({ name, tone = 'success' }) {
 export function ForgotPassword() {
   const [params] = useSearchParams()
   const type = params.get('type') === 'customer' ? 'customer' : 'business'
+  const live = usesApi(type)
   const [sentTo, setSentTo] = useState(null)
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
   const form = useForm({ email: '' }, schema({ email: rules.email }))
-  const submit = form.handleSubmit(({ email }) => {
+  const submit = form.handleSubmit(async ({ email }) => {
+    if (loading) return
     setLoading(true)
-    setTimeout(() => {
-      setLoading(false)
-      setSentTo(email)
-    }, 500)
+    setError('')
+    // The API answers the same whether or not the account exists.
+    const ok = live
+      ? await attempt(() => requestPasswordReset(email), { setErrors: (e) => setError(e.detail ?? e.email ?? '') })
+      : await new Promise((resolve) => setTimeout(() => resolve(true), 500))
+    setLoading(false)
+    if (ok) setSentTo(email)
   })
   return (
     <AuthLayout variant={type}>
@@ -32,11 +63,15 @@ export function ForgotPassword() {
           <StatusIcon name="mail" tone="info" />
           <h1 className="auth__title">Check your email</h1>
           <p className="auth__subtitle">
-            If an account exists for <strong>{sentTo}</strong>, we have sent a link to reset your password. It expires in 1 hour.
+            {live ? (
+              <>If an account exists for <strong>{sentTo}</strong>, we have emailed the details you need to reset your password.</>
+            ) : (
+              <>If an account exists for <strong>{sentTo}</strong>, we have sent a link to reset your password. It expires in 1 hour.</>
+            )}
           </p>
           <div className="stack" style={{ marginTop: 28 }}>
-            <Link className="btn btn--primary btn--lg btn--block" to={`/reset-password?token=demo-token&type=${type}`}>
-              Open reset link (demo)
+            <Link className="btn btn--primary btn--lg btn--block" to={live ? `/reset-password?type=${type}` : `/reset-password?token=demo-token&type=${type}`}>
+              {live ? 'I have the reset details' : 'Open reset link (demo)'}
             </Link>
             <Button variant="ghost" onClick={() => setSentTo(null)}>
               Use a different email
@@ -48,6 +83,7 @@ export function ForgotPassword() {
           <h1 className="auth__title">Reset your password</h1>
           <p className="auth__subtitle">Enter the email you sign in with and we will send you a reset link.</p>
           <form className="stack" style={{ '--gap': '18px', marginTop: 32 }} onSubmit={submit} noValidate>
+            {error && <Alert tone="danger">{error}</Alert>}
             <Field label="Email" required error={form.errors.email}>
               <Input type="email" autoComplete="email" {...form.bind('email')} />
             </Field>
@@ -80,17 +116,36 @@ export function ResetPassword() {
   const navigate = useNavigate()
   const toast = useToast()
   const type = params.get('type') === 'customer' ? 'customer' : 'business'
+  const live = usesApi(type)
   const token = params.get('token')
+  // API: a link with ?uid=&token= works directly; otherwise the details are pasted from the email.
+  const linked = params.get('uid') && token ? { uid: params.get('uid'), token } : null
+  const [saving, setSaving] = useState(false)
   const form = useForm(
-    { password: '', confirm: '' },
-    schema({ password: rules.password, confirm: (v, all) => (v !== all.password ? 'Passwords do not match.' : '') }),
+    { details: '', password: '', confirm: '' },
+    schema({
+      details: (v) => (!live || linked || parseResetDetails(v) ? '' : 'Paste the reset details from the email, including uid= and token=.'),
+      password: rules.password,
+      confirm: (v, all) => (v !== all.password ? 'Passwords do not match.' : ''),
+    }),
   )
   const score = strength(form.values.password)
-  const submit = form.handleSubmit(() => {
+  const submit = form.handleSubmit(async (values) => {
+    if (saving) return
+    if (live) {
+      setSaving(true)
+      const reset = linked ?? parseResetDetails(values.details)
+      const ok = await attempt(() => confirmPasswordReset({ ...reset, new_password: values.password }), {
+        // Password rules come back as `detail`; a bad or used link as `token`.
+        setErrors: (e) => form.setErrors({ password: e.new_password, details: e.token ?? e.uid, detail: e.detail }),
+      })
+      setSaving(false)
+      if (!ok) return
+    }
     toast.success('Password updated', 'Sign in with your new password.')
     navigate(SIGN_IN[type])
   })
-  if (!token) {
+  if (!token && !live) {
     return (
       <AuthLayout variant={type}>
         <StatusIcon name="alert" tone="danger" />
@@ -107,6 +162,12 @@ export function ResetPassword() {
       <h1 className="auth__title">Choose a new password</h1>
       <p className="auth__subtitle">You will use it to sign in from now on.</p>
       <form className="stack" style={{ '--gap': '18px', marginTop: 32 }} onSubmit={submit} noValidate>
+        {form.errors.detail && <Alert tone="danger">{form.errors.detail}</Alert>}
+        {live && !linked && (
+          <Field label="Reset details" required error={form.errors.details} hint="Paste the line from the email that contains uid= and token=.">
+            <Textarea rows={3} {...form.bind('details')} />
+          </Field>
+        )}
         <Field label="New password" required error={form.errors.password}>
           <PasswordInput autoComplete="new-password" {...form.bind('password')} />
         </Field>
@@ -131,7 +192,7 @@ export function ResetPassword() {
         <Field label="Confirm password" required error={form.errors.confirm}>
           <PasswordInput autoComplete="new-password" {...form.bind('confirm')} />
         </Field>
-        <Button type="submit" size="lg" block>
+        <Button type="submit" size="lg" block loading={saving}>
           Update password
         </Button>
       </form>
@@ -145,6 +206,7 @@ export function VerifyEmail() {
   const navigate = useNavigate()
   const next = params.get('next') ?? '/eat'
   const variant = next.startsWith('/business') || next.startsWith('/app') ? 'business' : 'customer'
+  const live = usesApi(variant)
   const [code, setCode] = useState(['', '', '', '', '', ''])
   const [status, setStatus] = useState('idle')
   const [cooldown, setCooldown] = useState(30)
@@ -180,7 +242,16 @@ export function VerifyEmail() {
 
   return (
     <AuthLayout variant={variant}>
-      {status === 'verified' ? (
+      {live ? (
+        <>
+          <StatusIcon name="mail" tone="info" />
+          <h1 className="auth__title">Email verification is not available yet</h1>
+          <p className="auth__subtitle">Your account works without it. You can continue.</p>
+          <Button size="lg" block style={{ marginTop: 28 }} onClick={() => navigate(next)} trailingIcon="arrowRight">
+            Continue
+          </Button>
+        </>
+      ) : status === 'verified' ? (
         <>
           <StatusIcon name="checkCircle" />
           <h1 className="auth__title">Email verified</h1>
