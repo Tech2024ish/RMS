@@ -23,7 +23,9 @@ export default function OrderDetail() {
     return <EmptyState icon="receipt" title="Order not found" body="It may belong to another restaurant." action={<ButtonLink to="/app/orders" variant="secondary">Back to orders</ButtonLink>} />
   }
 
-  const summary = paymentSummary(db, order)
+  // Staff may record payments but the API only shows payment records to owners and managers.
+  const seesPayments = allowed('viewPayments')
+  const summary = seesPayments ? paymentSummary(db, order) : { order_total: Number(order.total), paid_total: null, outstanding_total: order.status === 'cancelled' ? 0 : Number(order.total), payment_status: null }
   const payments = paymentsFor(db, order.id)
   const table = db.tables.find((t) => t.id === order.table_id)
   const customer = db.users.find((u) => u.id === order.customer_id)
@@ -109,7 +111,7 @@ export default function OrderDetail() {
             )}
           </Card>
 
-          <Card title="Payments" subtitle="Internal payment records for this order" flush>
+          {seesPayments && <Card title="Payments" subtitle="Internal payment records for this order" flush>
             <DataTable
               caption="Payments"
               rows={payments}
@@ -122,7 +124,7 @@ export default function OrderDetail() {
                 { key: 'amount', header: 'Amount', align: 'right', render: (p) => <span className="price">{formatMoney(p.amount)}</span> },
               ]}
             />
-          </Card>
+          </Card>}
         </div>
 
         <div className="stack">
@@ -130,10 +132,14 @@ export default function OrderDetail() {
             <DetailList
               items={[
                 ['Status', <StatusBadge key="s" status={order.status} />],
-                ['Payment', <StatusBadge key="p" status={summary.payment_status} />],
                 ['Order total', formatMoney(summary.order_total)],
-                ['Paid', formatMoney(summary.paid_total)],
-                ['Outstanding', <span key="o" className="strong" style={{ color: summary.outstanding_total > 0 ? 'var(--color-danger)' : undefined }}>{formatMoney(summary.outstanding_total)}</span>],
+                ...(seesPayments
+                  ? [
+                      ['Payment', <StatusBadge key="p" status={summary.payment_status} />],
+                      ['Paid', formatMoney(summary.paid_total)],
+                      ['Outstanding', <span key="o" className="strong" style={{ color: summary.outstanding_total > 0 ? 'var(--color-danger)' : undefined }}>{formatMoney(summary.outstanding_total)}</span>],
+                    ]
+                  : [['Payment', <span key="p" className="text-muted">Visible to owners and managers</span>]]),
                 ['Table', table ? `Table ${table.table_number}` : '—'],
                 ['Customer', customer ? fullName(customer) : 'Walk-in guest'],
               ]}

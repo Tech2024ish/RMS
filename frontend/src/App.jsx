@@ -16,8 +16,9 @@ const NotFound = lazy(() => import('./features/shared/NotFound'))
 
 /** Lets only a session of the right experience through; anyone else goes to the right door. */
 function RequireExperience({ experience, children }) {
-  const { session } = useData()
+  const { session, booting } = useData()
   const location = useLocation()
+  if (booting) return <PageLoader label="Restoring your session" />
   if (!session) return <Navigate to={SIGN_IN[experience]} replace state={{ from: location.pathname }} />
   if (session.experience !== experience) return <Navigate to={HOME[session.experience]} replace />
   return children

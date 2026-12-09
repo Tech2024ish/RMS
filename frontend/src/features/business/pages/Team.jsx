@@ -36,8 +36,8 @@ function InviteModal({ open, onClose, rid }) {
   const { actions } = useData()
   const toast = useToast()
   const form = useForm({ email: '', role: 'staff' }, schema({ email: rules.email }))
-  const submit = form.handleSubmit((values) => {
-    const ok = attempt(() => actions.addMember(rid, values), {
+  const submit = form.handleSubmit(async (values) => {
+    const ok = await attempt(() => actions.addMember(rid, values), {
       toast,
       setErrors: form.setErrors,
       success: ['Team member added', `${values.email} can now sign in to this restaurant.`],

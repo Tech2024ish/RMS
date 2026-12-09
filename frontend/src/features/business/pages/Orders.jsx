@@ -74,7 +74,7 @@ function Ticket({ order, tableNumber, onAdvance, now }) {
 
 export default function Orders() {
   const { db, version, actions } = useData()
-  const { rid } = useWorkspace()
+  const { rid, allowed } = useWorkspace()
   const toast = useToast()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
@@ -177,7 +177,7 @@ export default function Orders() {
                 { key: 'table', header: 'Table', render: (o) => (o.table_id ? `Table ${tableNo(o.table_id)}` : 'Counter') },
                 { key: 'items', header: 'Items', mobile: false, render: (o) => <span className="text-muted">{o.items.reduce((s, i) => s + i.quantity, 0)} items</span> },
                 { key: 'status', header: 'Status', render: (o) => <StatusBadge status={o.status} /> },
-                { key: 'payment', header: 'Payment', render: (o) => o.status === 'cancelled' ? <span className="text-subtle">—</span> : <StatusBadge status={paymentSummary(db, o).payment_status} /> },
+                { key: 'payment', header: 'Payment', render: (o) => o.status === 'cancelled' || !allowed('viewPayments') ? <span className="text-subtle">—</span> : <StatusBadge status={paymentSummary(db, o).payment_status} /> },
                 { key: 'total', header: 'Total', align: 'right', render: (o) => <span className="price">{formatMoney(o.total)}</span> },
               ]}
             />

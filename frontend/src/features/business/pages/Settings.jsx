@@ -132,7 +132,7 @@ export function AccountSettings() {
   const toast = useToast()
   const form = useForm({ first_name: user.first_name, last_name: user.last_name }, schema({ first_name: rules.required('First name') }))
   const [prefs, setPrefs] = useState({ orders: true, reservations: true, stock: true, digest: false })
-  const save = form.handleSubmit((values) => attempt(() => actions.updateProfile(values), { toast, success: 'Profile updated' }))
+  const save = form.handleSubmit(async (values) => attempt(() => actions.updateProfile(values), { toast, success: 'Profile updated' }))
   return (
     <>
       <PageHeader title="Account" description="Your personal details and preferences across every restaurant." />
@@ -201,8 +201,8 @@ export function SecuritySettings() {
       confirm: (v, all) => (v !== all.new_password ? 'Passwords do not match.' : ''),
     }),
   )
-  const submit = form.handleSubmit(({ current_password, new_password }) => {
-    const ok = attempt(() => actions.changePassword({ current_password, new_password }), { toast, setErrors: form.setErrors, success: ['Password changed', 'Use it next time you sign in.'] })
+  const submit = form.handleSubmit(async ({ current_password, new_password }) => {
+    const ok = await attempt(() => actions.changePassword({ current_password, new_password }), { toast, setErrors: form.setErrors, success: ['Password changed', 'Use it next time you sign in.'] })
     if (ok) form.reset()
   })
   return (

@@ -41,9 +41,9 @@ function TableForm({ open, onClose, table, rid, nextNumber }) {
       capacity: [rules.required('Capacity'), (v) => (Number(v) < 1 || Number(v) > 30 ? 'Seats must be between 1 and 30.' : '')],
     }),
   )
-  const submit = form.handleSubmit((v) => {
+  const submit = form.handleSubmit(async (v) => {
     const values = { ...v, table_number: Number(v.table_number), capacity: Number(v.capacity) }
-    const ok = attempt(() => (table ? actions.updateTable(table.id, values) : actions.createTable(rid, values)), {
+    const ok = await attempt(() => (table ? actions.updateTable(table.id, values) : actions.createTable(rid, values)), {
       toast,
       setErrors: form.setErrors,
       success: table ? `Table ${values.table_number} updated` : `Table ${values.table_number} added`,

@@ -41,8 +41,9 @@ export const PERMISSIONS = {
   operateOrders: ALL,
   manageOrders: LEADERS,
 
-  // Payments: any restaurant member records payments; records are immutable.
-  viewPayments: ALL,
+  // Payments: any restaurant member records payments; listing payments and
+  // payment summaries is restricted to owners and managers. Records are immutable.
+  viewPayments: LEADERS,
   recordPayments: ALL,
 
   // Inventory: everyone reads; owners and managers create items and record movements.

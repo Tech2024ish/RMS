@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { AppShell } from '../../components/layout/AppShell'
-import { Button, DropdownMenu, EmptyState, ButtonLink, Icon } from '../../components/ui'
+import { Alert, Button, DropdownMenu, EmptyState, ButtonLink, Icon, PageLoader } from '../../components/ui'
 import { Logo } from '../../components/brand/Logo'
 import { useWorkspace } from '../../context/AppContexts'
 import { useData } from '../../data/store'
@@ -136,6 +136,34 @@ function WorkspaceSwitcher() {
   )
 }
 
+/** Shows API load problems for the selected restaurant above every page. */
+function LoadProblems() {
+  const { status, reload } = useWorkspace()
+  const problems = Object.entries(status.errors ?? {})
+  if (!problems.length) return null
+  return (
+    <div style={{ marginBottom: 16 }}>
+      <Alert tone="danger" title="Some data could not be loaded from the server">
+        {problems.map(([key, message]) => `${humanize(key)}: ${message}`).join(' · ')}{' '}
+        <Button variant="ghost" size="sm" icon="refresh" onClick={() => reload()}>
+          Retry
+        </Button>
+      </Alert>
+    </div>
+  )
+}
+
+function Page({ children }) {
+  const { status } = useWorkspace()
+  if (!status.loaded) return <PageLoader label="Loading restaurant data" />
+  return (
+    <>
+      <LoadProblems />
+      {children}
+    </>
+  )
+}
+
 export default function BusinessRoutes() {
   const { db, version } = useData()
   const { rid, restaurant, allowed } = useWorkspace()
@@ -161,7 +189,7 @@ export default function BusinessRoutes() {
         label: 'Stock & payments',
         items: [
           { to: '/app/inventory', label: 'Inventory', icon: 'package', count: lowStock.length },
-          { to: '/app/payments', label: 'Payments', icon: 'card' },
+          allowed('viewPayments') && { to: '/app/payments', label: 'Payments', icon: 'card' },
         ],
       },
       {
@@ -221,25 +249,25 @@ export default function BusinessRoutes() {
           />
         }
       >
-        <Route index element={<Overview />} />
-        <Route path="restaurant" element={<RequirePermission permission="viewRestaurant"><RestaurantProfile /></RequirePermission>} />
-        <Route path="hours" element={<RequirePermission permission="viewRestaurant"><OperatingHours /></RequirePermission>} />
-        <Route path="menu" element={<Menu />} />
-        <Route path="tables" element={<Tables />} />
-        <Route path="reservations" element={<Reservations />} />
-        <Route path="orders" element={<Orders />} />
-        <Route path="orders/:orderId" element={<OrderDetail />} />
-        <Route path="payments" element={<Payments />} />
-        <Route path="inventory" element={<Inventory />} />
-        <Route path="inventory/:itemId" element={<InventoryItemPage />} />
-        <Route path="team" element={<RequirePermission permission="viewMembers"><Team /></RequirePermission>} />
-        <Route path="roles" element={<Roles />} />
-        <Route path="reports" element={<RequirePermission permission="viewReports"><Reports /></RequirePermission>} />
-        <Route path="analytics" element={<RequirePermission permission="viewReports"><Analytics /></RequirePermission>} />
-        <Route path="audit" element={<RequirePermission permission="viewAudit"><Audit /></RequirePermission>} />
-        <Route path="settings" element={<RequirePermission permission="viewRestaurant"><RestaurantSettings /></RequirePermission>} />
-        <Route path="account" element={<AccountSettings />} />
-        <Route path="security" element={<SecuritySettings />} />
+        <Route index element={<Page><Overview /></Page>} />
+        <Route path="restaurant" element={<Page><RequirePermission permission="viewRestaurant"><RestaurantProfile /></RequirePermission></Page>} />
+        <Route path="hours" element={<Page><RequirePermission permission="viewRestaurant"><OperatingHours /></RequirePermission></Page>} />
+        <Route path="menu" element={<Page><Menu /></Page>} />
+        <Route path="tables" element={<Page><Tables /></Page>} />
+        <Route path="reservations" element={<Page><Reservations /></Page>} />
+        <Route path="orders" element={<Page><Orders /></Page>} />
+        <Route path="orders/:orderId" element={<Page><OrderDetail /></Page>} />
+        <Route path="payments" element={<Page><RequirePermission permission="viewPayments"><Payments /></RequirePermission></Page>} />
+        <Route path="inventory" element={<Page><Inventory /></Page>} />
+        <Route path="inventory/:itemId" element={<Page><InventoryItemPage /></Page>} />
+        <Route path="team" element={<Page><RequirePermission permission="viewMembers"><Team /></RequirePermission></Page>} />
+        <Route path="roles" element={<Page><Roles /></Page>} />
+        <Route path="reports" element={<Page><RequirePermission permission="viewReports"><Reports /></RequirePermission></Page>} />
+        <Route path="analytics" element={<Page><RequirePermission permission="viewReports"><Analytics /></RequirePermission></Page>} />
+        <Route path="audit" element={<Page><RequirePermission permission="viewAudit"><Audit /></RequirePermission></Page>} />
+        <Route path="settings" element={<Page><RequirePermission permission="viewRestaurant"><RestaurantSettings /></RequirePermission></Page>} />
+        <Route path="account" element={<Page><AccountSettings /></Page>} />
+        <Route path="security" element={<Page><SecuritySettings /></Page>} />
         <Route path="*" element={<Navigate to="/app" replace />} />
       </Route>
     </Routes>

@@ -143,12 +143,12 @@ function Wizard({ path, signedIn }) {
   const bind = (name) => ({ value: values[name], onChange: (e) => set(name, e.target.value) })
   const current = steps[step]
 
-  const next = () => {
+  const next = async () => {
     const found = VALIDATORS[current.key](values)
     setErrors(found)
     if (Object.keys(found).length) return
     if (current.key === 'account') {
-      const ok = attempt(() => actions.register({ email: values.email, password: values.password, first_name: values.first_name, last_name: values.last_name, kind: 'business' }), { setErrors })
+      const ok = await attempt(() => actions.register({ email: values.email, password: values.password, first_name: values.first_name, last_name: values.last_name, kind: 'business' }), { setErrors })
       if (!ok) return
       if (joining) {
         toast.success('Account created', 'Share your email with your restaurant owner so they can add you to the team.')
@@ -161,10 +161,10 @@ function Wizard({ path, signedIn }) {
     setStep((s) => s + 1)
   }
 
-  const finish = () => {
+  const finish = async () => {
     setSaving(true)
-    setTimeout(() => {
-      const restaurant = attempt(
+    {
+      const restaurant = await attempt(
         () =>
           actions.createRestaurant({
             name: values.name,
@@ -181,7 +181,9 @@ function Wizard({ path, signedIn }) {
         { toast },
       )
       if (restaurant && values.starter_menu) {
-        ;['Starters', 'Mains', 'Desserts', 'Drinks'].forEach((name) => actions.saveCategory(restaurant.id, { name }))
+        for (const [position, name] of ['Starters', 'Mains', 'Desserts', 'Drinks'].entries()) {
+          await attempt(() => actions.saveCategory(restaurant.id, { name, position }), { toast })
+        }
       }
       setSaving(false)
       if (restaurant) {
@@ -193,7 +195,7 @@ function Wizard({ path, signedIn }) {
         toast.success(`${restaurant.name} is ready`, 'Your listing is in review. You can start setting up straight away.')
         navigate('/app')
       }
-    }, 700)
+    }
   }
 
   const aside = joining ? (

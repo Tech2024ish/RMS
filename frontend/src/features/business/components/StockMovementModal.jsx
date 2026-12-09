@@ -19,8 +19,8 @@ export function StockMovementModal({ open, onClose, item, initialType = 'receipt
   const delta = sign * (Number(form.values.quantity) || 0)
   const after = item.balance + delta
 
-  const submit = form.handleSubmit((v) => {
-    const ok = attempt(
+  const submit = form.handleSubmit(async (v) => {
+    const ok = await attempt(
       () => actions.recordMovement(item.id, { movement_type: v.movement_type, quantity_delta: delta, reference: v.reference, notes: v.notes }),
       { toast, setErrors: (e) => form.setErrors({ quantity: e.quantity_delta, ...e }), success: ['Stock updated', `${item.name}: ${formatNumber(after, 3)} ${item.unit}`] },
     )

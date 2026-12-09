@@ -33,8 +33,8 @@ function CategoryModal({ open, onClose, category, rid }) {
   const { actions } = useData()
   const toast = useToast()
   const form = useForm({ name: category?.name ?? '', description: category?.description ?? '' }, schema({ name: rules.required('Category name') }))
-  const submit = form.handleSubmit((values) => {
-    const ok = attempt(() => actions.saveCategory(rid, values, category?.id), {
+  const submit = form.handleSubmit(async (values) => {
+    const ok = await attempt(() => actions.saveCategory(rid, values, category?.id), {
       toast,
       setErrors: form.setErrors,
       success: category ? 'Category updated' : 'Category created',
@@ -87,8 +87,8 @@ function DishEditor({ open, onClose, dish, categories, defaultCategory }) {
       price: [rules.required('Price'), (v) => (Number(v) < 0 || Number.isNaN(Number(v)) ? 'Enter a price of 0 or more.' : '')],
     }),
   )
-  const submit = form.handleSubmit((values) => {
-    const ok = attempt(() => actions.saveItem(values, dish?.id), {
+  const submit = form.handleSubmit(async (values) => {
+    const ok = await attempt(() => actions.saveItem(values, dish?.id), {
       toast,
       setErrors: form.setErrors,
       success: dish ? ['Dish updated', values.name] : ['Dish added to the menu', values.name],
