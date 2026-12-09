@@ -5,6 +5,7 @@ import { LogoMark } from '../../components/brand/Logo'
 import { SiteFooter, SiteHeader } from '../../components/layout/SiteChrome'
 import { cx } from '../../utils/cx'
 import { useI18n } from '../../i18n/I18nProvider'
+import ContactSection from './ContactSection'
 import './marketing.css'
 
 const img = (id, w = 900) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${w}&q=70`
@@ -658,8 +659,8 @@ function Faq() {
           <p className="eyebrow">{t('site.nav.faq')}</p>
           <h2 className="section__title">{t('landing.faq.title')}</h2>
           <p className="section__lead">{t('landing.faq.lead')}</p>
-          <a className="btn btn--secondary btn--pill" href="mailto:hello@rms.example" style={{ marginTop: 'var(--space-6)' }}>
-            <Icon name="mail" size={16} /> hello@rms.example
+          <a className="btn btn--secondary btn--pill" href="#contact" style={{ marginTop: 'var(--space-6)' }}>
+            <Icon name="mail" size={16} /> {t('landing.faq.contact')}
           </a>
         </div>
         <div className="faq">
@@ -688,7 +689,7 @@ function Faq() {
 function CtaBand() {
   const { t } = useI18n()
   return (
-    <section className="cta-section" id="contact">
+    <section className="cta-section">
       <div className="container">
         <div className="cta-band" data-reveal>
           <span className="cta-band__mark" aria-hidden="true">
@@ -702,7 +703,7 @@ function CtaBand() {
             <ButtonLink to="/business/register" size="lg" trailingIcon="arrowRight" className="btn--pill">
               {t('landing.cta.button')}
             </ButtonLink>
-            <a href="mailto:hello@rms.example" className="cta-band__link">
+            <a href="#contact" className="cta-band__link">
               {t('landing.cta.talk')}
             </a>
           </div>
@@ -740,6 +741,7 @@ export default function LandingPage() {
         <RoleExplorer />
         <Faq />
         <CtaBand />
+        <ContactSection />
       </main>
       <SiteFooter />
       <BackToTop />

@@ -548,6 +548,22 @@ export function DataProvider({ children }) {
       }),
       resolveSecurityEvent: run((id, resolved) => Object.assign(find('security', id), { resolved })),
 
+      // contact messages — proposed POST /contact/ (public) and /admin/messages/*
+      submitContactMessage: run((fields) => {
+        const m = { id: nextId(), ...fields, status: 'new', created_at: now(), read_at: null }
+        db().messages.unshift(m)
+        return m
+      }),
+      setMessageStatus: run((id, status) => {
+        if (!['new', 'read', 'archived'].includes(status)) fail({ detail: 'Unknown message status.' })
+        const m = find('messages', id)
+        Object.assign(m, { status, read_at: status === 'new' ? null : m.read_at ?? now() })
+      }),
+      deleteMessage: run((id) => {
+        find('messages', id)
+        db().messages = db().messages.filter((m) => m.id !== id)
+      }),
+
       resetDemo: () => {
         write(DB_KEY, null)
         database = createSeed()

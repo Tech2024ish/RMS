@@ -104,5 +104,24 @@ Screens read through `data/selectors.js` and write through the actions in `data/
 | Low-stock alerts | Reorder threshold on `InventoryItem` (until then: below 25% of the largest delivery) |
 | Platform console | `/admin/*` endpoints: overview, restaurants + review state, users + activation, memberships, audit, security events, per-service health |
 | Email verification | Verification code endpoints |
+| Landing-page contact form | A public endpoint that stores contact messages for administrators (see below) |
 
 Until those exist, the demo data provides them, and each screen notes where it depends on them.
+
+### Contact form
+
+The "Contact us" section at the bottom of the landing page (`features/marketing/ContactSection.jsx`, logic in `contact.js`) is the public site's single contact point: it handles questions and website feedback, and it is the only place that shows the support email. The FAQ button, the "or talk to us" link and the header's Contact link all scroll to it.
+
+The info cards read `VITE_CONTACT_EMAIL`, `VITE_CONTACT_PHONE` and `VITE_CONTACT_LOCATION`; an empty phone or location hides that card. Support hours are a translated string (`landing.contact.cards.hoursValue`).
+
+The form POSTs JSON to `VITE_CONTACT_URL`:
+
+```json
+{ "name": "…", "email": "…", "phone": "… or empty", "topic": "general | support | sales | suggestion | website_issue", "subject": "… or empty", "message": "…", "language": "en | fr | rw" }
+```
+
+Name, a valid email and a message (at most 2000 characters) are required. Any 2xx response counts as delivered; 4xx and 5xx responses and network failures are shown as errors, the message stays in the form, and a pre-filled email to the contact address is offered.
+
+The backend has no such endpoint yet, so `VITE_CONTACT_URL` is empty by default. In that case messages are saved to the demo database in the visitor's browser, and the success note says so. Platform admins read them under **Admin → Messages** (`features/admin/pages/Messages.jsx`): the sidebar item and the notification bell show the unread count; admins can filter by folder and topic, search, open a message (which marks it read), reply by email, mark it unread, archive or delete it, and export CSV. Like the rest of the admin preview, this inbox runs on demo data, so it only shows messages sent from the same browser.
+
+For real delivery, either set `VITE_CONTACT_URL` to a form-handling service that forwards submissions to the site owner, or add a backend route, for example `POST /api/v1/contact/`. That route should accept anonymous requests with throttling, validate the fields above, and store the entry; `GET/PATCH/DELETE /api/v1/admin/messages/` would then back the admin inbox, restricted to platform administrators. The URL is compiled into the public bundle, so it must not contain credentials.

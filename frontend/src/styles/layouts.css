@@ -796,17 +796,125 @@
   max-width: 320px;
 }
 
-@media (min-width: 900px) {
+@media (min-width: 640px) and (max-width: 979px) {
+  .site-footer__top {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .site-footer__brand {
+    grid-column: 1 / -1;
+    max-width: none;
+  }
+}
+
+@media (min-width: 980px) {
   .site-footer__top {
     grid-template-columns: 1.6fr repeat(3, 1fr);
   }
 }
 
-.site-footer__mail {
+/* "Need help?" column: the footer's route to Contact and the FAQ (no email here). */
+.site-footer__help {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.site-footer__help h3 {
+  margin-bottom: 0;
+}
+
+.site-footer__help-faq {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgb(255 255 255 / 0.25);
+}
+
+.site-footer__help-link {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: var(--radius-full);
   color: var(--ember-400);
+  font-weight: 600;
+  transition: border-color var(--duration) var(--ease);
+}
+
+.site-footer__help-link:hover {
+  border-color: var(--ember-500);
+}
+
+.site-footer__help-link svg:last-child {
+  transition: transform var(--duration) var(--ease);
+}
+
+.site-footer__help-link:hover svg:last-child {
+  transform: translateX(3px);
+}
+
+/* Column links: an accent bar slides in on hover and keyboard focus. */
+.site-footer__links a {
+  position: relative;
+  display: inline-block;
+  transition: color var(--duration) var(--ease), transform var(--duration) var(--ease);
+}
+
+.site-footer__links a::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: -14px;
+  width: 8px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ember-500);
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity var(--duration) var(--ease), transform var(--duration) var(--ease);
+}
+
+.site-footer__links a:hover,
+.site-footer__links a:focus-visible {
+  transform: translateX(6px);
+}
+
+.site-footer__links a:hover::before,
+.site-footer__links a:focus-visible::before {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-footer__links a,
+  .site-footer__links a::before,
+  .site-footer__help-link svg:last-child {
+    transition: none;
+  }
+}
+
+.site-footer__sep {
+  margin: 0 var(--space-2);
+  opacity: 0.5;
+}
+
+.site-footer__meta-link {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgb(255 255 255 / 0.25);
+}
+
+.site-footer__theme {
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: var(--radius-full);
+  color: inherit;
+}
+
+.site-footer__theme:hover {
+  border-color: var(--ember-500);
+  color: #fff;
+  background: transparent;
 }
 
 .site-footer h3 {

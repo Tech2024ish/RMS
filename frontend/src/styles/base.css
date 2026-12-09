@@ -87,6 +87,11 @@ p {
   color: var(--ink-900);
 }
 
+:root[data-theme='dark'] ::selection {
+  background: rgb(247 137 59 / 0.35);
+  color: var(--color-fg);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -130,8 +130,7 @@ export function SiteHeader() {
 export function SiteFooter() {
   const { t, lang, setLang } = useI18n()
   const cols = [
-    [t('site.footer.product'), [[t('site.nav.features'), sectionLink('features')], [t('site.nav.how-it-works'), sectionLink('how-it-works')], [t('site.nav.faq'), sectionLink('faq')], [t('site.footer.designSystem'), '/design-system']]],
-    [t('site.footer.forRestaurants'), [[t('site.footer.openRestaurant'), '/business/register?as=owner'], [t('site.footer.joinTeam'), '/business/register?as=team'], [t('site.teamSignIn'), '/business/sign-in'], [t('site.footer.whoFor'), sectionLink('about')]]],
+    [t('site.footer.forRestaurants'), [[t('site.footer.openRestaurant'), '/business/register?as=owner'], [t('site.footer.joinTeam'), '/business/register?as=team'], [t('site.teamSignIn'), '/business/sign-in']]],
     [t('site.footer.forGuests'), [[t('site.findRestaurant'), '/eat/discover'], [t('site.guestSignIn'), '/sign-in'], [t('site.footer.createAccount'), '/register']]],
   ]
   return (
@@ -143,26 +142,40 @@ export function SiteFooter() {
               <Logo size={34} inverted tagline />
             </Link>
             <p>{t('site.footer.blurb')}</p>
-            <a className="site-footer__mail" href="mailto:hello@rms.example">
-              <Icon name="mail" size={16} /> hello@rms.example
-            </a>
           </div>
           {cols.map(([title, links]) => (
-            <div key={title}>
+            <nav key={title} aria-label={title}>
               <h3>{title}</h3>
-              <ul>
+              <ul className="site-footer__links">
                 {links.map(([label, to]) => (
                   <li key={label}>
                     <Link to={to}>{label}</Link>
                   </li>
                 ))}
               </ul>
-            </div>
+            </nav>
           ))}
+          <div className="site-footer__help">
+            <h3>{t('site.footer.helpTitle')}</h3>
+            <p>{t('site.footer.helpBody')}</p>
+            <Link to={sectionLink('contact')} className="site-footer__help-link">
+              <Icon name="mail" size={16} /> {t('site.footer.helpCta')} <Icon name="arrowRight" size={14} />
+            </Link>
+            <Link to={sectionLink('faq')} className="site-footer__help-faq">
+              {t('site.footer.helpFaq')}
+            </Link>
+          </div>
         </div>
         <div className="site-footer__bottom">
-          <p>© {new Date().getFullYear()} RMS. {t('site.footer.rights')}</p>
+          <p>
+            © {new Date().getFullYear()} RMS. {t('site.footer.rights')}
+            <span className="site-footer__sep" aria-hidden="true">·</span>
+            <Link to="/design-system" className="site-footer__meta-link">
+              {t('site.footer.designSystem')}
+            </Link>
+          </p>
           <div className="site-footer__bottom-actions">
+            <ThemeToggle className="site-footer__theme" />
             <div className="site-footer__langs" role="group" aria-label={t('prefs.language')}>
               {LANGUAGES.map((l) => (
                 <button key={l.code} type="button" lang={l.code} aria-pressed={l.code === lang} onClick={() => setLang(l.code)}>

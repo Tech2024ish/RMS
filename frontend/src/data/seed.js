@@ -5,7 +5,7 @@ import { addDays, toISODate } from '../utils/format'
  */
 
 export const DEMO_PASSWORD = 'demo1234'
-export const DB_VERSION = 4
+export const DB_VERSION = 5
 
 // Small seeded PRNG so the demo is identical on every load.
 function rng(seed) {
@@ -498,6 +498,15 @@ export function createSeed() {
     { id: 5, severity: 'high', kind: 'token_reuse', summary: 'Blacklisted refresh token presented after logout', actor_email: 'lars.nilsen4@mail.demo', ip_address: '45.83.64.2', created_at: iso(daysAgo(4, 22)), resolved: true },
   ]
 
+  // contact messages from the landing page -------------------------------
+  const message = (id, fields, at, status = 'new') => ({ id, phone: '', subject: '', language: 'en', status, created_at: iso(at), read_at: status === 'new' ? null : iso(at), ...fields })
+  const messages = [
+    message(1, { name: 'Aline Uwase', email: 'aline.uwase@mail.demo', phone: '+250 788 000 111', topic: 'sales', subject: 'Onboarding three branches', message: 'We run three cafés in Kigali. Can one owner account manage all three, with separate menus and staff for each?' }, new Date(now.getTime() - 35 * 60000)),
+    message(2, { name: 'Jean-Paul Habimana', email: 'jp.habimana@mail.demo', topic: 'website_issue', subject: 'Menu photos not loading', message: 'On my phone the restaurant photos on the discover page stay blank. Android, Chrome, mobile data.', language: 'fr' }, daysAgo(0, 9, 40)),
+    message(3, { name: 'Grace Mukamana', email: 'grace.m@mail.demo', topic: 'suggestion', message: 'It would help to filter restaurants by vegetarian options and to see opening hours on the card.', language: 'rw' }, daysAgo(1, 16, 5), 'read'),
+    message(4, { name: 'Daniel Okoth', email: 'daniel.okoth@mail.demo', topic: 'support', subject: 'Cannot reset password', message: 'The reset email never arrived. I checked spam too.' }, daysAgo(3, 11), 'archived'),
+  ]
+
   return {
     version: DB_VERSION,
     seq,
@@ -514,5 +523,6 @@ export function createSeed() {
     movements,
     audit,
     security,
+    messages,
   }
 }
