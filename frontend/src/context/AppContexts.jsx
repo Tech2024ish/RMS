@@ -4,6 +4,7 @@ import { useData } from '../data/store'
 import { useToast } from '../components/ui/Toast'
 import { restaurantsForUser, roleIn } from '../data/selectors'
 import { useCurrency } from '../utils/format'
+import { translate } from '../i18n/runtime'
 import { allows } from '../config/permissions'
 
 function useStoredState(key, initial) {
@@ -121,8 +122,8 @@ export function WorkspaceProvider({ children }) {
       busy = true
       try {
         const { newOrders, newReservations } = await pollActivity(rid)
-        if (newOrders) toast.info(newOrders === 1 ? 'New order received' : `${newOrders} new orders received`, 'Open Orders to confirm it.')
-        if (newReservations) toast.info(newReservations === 1 ? 'New table booking' : `${newReservations} new table bookings`, 'Open Reservations to confirm it.')
+        if (newOrders) toast.info(translate('business.live.newOrders', { count: newOrders }), translate('business.live.newOrdersBody'))
+        if (newReservations) toast.info(translate('business.live.newBookings', { count: newReservations }), translate('business.live.newBookingsBody'))
       } catch {
         /* offline or signed out: try again on the next tick */
       } finally {

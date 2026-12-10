@@ -220,7 +220,7 @@ class TwoFactorDisableView(APIView):
 
 
 class PreferencesView(APIView):
-    """GET or PATCH favourite cuisines and notification choices."""
+    """GET or PATCH the interface language, favourite cuisines and notification choices."""
 
     permission_classes = [IsAuthenticated]
     http_method_names = ["get", "patch", "head", "options"]

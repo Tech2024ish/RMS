@@ -5,9 +5,12 @@ import { DateRangeFilter, useDateRange } from '../../../components/DateRange'
 import { useData } from '../../../data/store'
 import { change, ordersInRange, performance } from '../../../data/selectors'
 import { formatMoney, formatNumber, formatShortDate, parseDate, toISODate, addDays } from '../../../utils/format'
+import { useT } from '../../../i18n/I18nProvider'
+import { cuisineLabel } from '../../shared/cuisines'
 
 export default function PlatformAnalytics() {
   const { db, version } = useData()
+  const { t, k } = useT('admin.analytics')
   const range = useDateRange('30d')
   const a = useMemo(() => {
     const orders = ordersInRange(db, null, range.start, range.end).filter((o) => o.status !== 'cancelled')
@@ -16,7 +19,7 @@ export default function PlatformAnalytics() {
     for (let d = parseDate(range.start); d <= parseDate(range.end); d = addDays(d, 1)) days.push(toISODate(d))
     const cuisines = new Map()
     orders.forEach((o) => {
-      const c = db.restaurants.find((r) => r.id === o.restaurant_id)?.listing?.cuisine ?? 'Other'
+      const c = db.restaurants.find((r) => r.id === o.restaurant_id)?.listing?.cuisine ?? ''
       cuisines.set(c, (cuisines.get(c) ?? 0) + 1)
     })
     return {
@@ -36,23 +39,23 @@ export default function PlatformAnalytics() {
 
   return (
     <>
-      <PageHeader title="Platform analytics" description="Usage and growth across all restaurants." actions={<DateRangeFilter range={range} />} />
+      <PageHeader title={k('title')} description={k('description')} actions={<DateRangeFilter range={range} />} />
       <div className="grid grid--4" style={{ marginBottom: 24 }}>
-        <StatCard label="Orders" icon="receipt" value={formatNumber(a.perf.total_orders)} delta={change(a.perf.total_orders, a.prevPerf.total_orders)} />
-        <StatCard label="Gross order value" icon="wallet" value={formatMoney(a.perf.gross_sales, { compact: true })} delta={change(a.perf.gross_sales, a.prevPerf.gross_sales)} />
-        <StatCard label="Reservations" icon="calendar" value={formatNumber(a.reservations)} hint="Excluding cancellations" />
-        <StatCard label="Ordering customers" icon="users" value={formatNumber(a.activeCustomers)} hint="Known customers who ordered" />
+        <StatCard label={t('business.nav.orders')} icon="receipt" value={formatNumber(a.perf.total_orders)} delta={change(a.perf.total_orders, a.prevPerf.total_orders)} />
+        <StatCard label={t('admin.overview.gov')} icon="wallet" value={formatMoney(a.perf.gross_sales, { compact: true })} delta={change(a.perf.gross_sales, a.prevPerf.gross_sales)} />
+        <StatCard label={t('business.nav.reservations')} icon="calendar" value={formatNumber(a.reservations)} hint={t('business.orders.excludingCancellations')} />
+        <StatCard label={k('orderingCustomers')} icon="users" value={formatNumber(a.activeCustomers)} hint={k('orderingHint')} />
       </div>
       <div className="stack">
-        <Card title="Orders per day">
+        <Card title={k('perDay')}>
           <BarChart data={a.daily} color="var(--chart-2)" />
         </Card>
         <div className="dash-grid">
-          <Card title="Top restaurants by order value">
+          <Card title={k('topRestaurants')}>
             <RankedBars data={a.leaders} formatValue={(v) => formatMoney(v, { compact: true })} color="var(--chart-2)" />
           </Card>
-          <Card title="Orders by cuisine">
-            <DonutChart data={a.cuisines.map(([label, value], i) => ({ label, value, color: `var(--chart-${i + 1})` }))} centerValue={formatNumber(a.perf.total_orders)} centerLabel="orders" />
+          <Card title={k('byCuisine')}>
+            <DonutChart data={a.cuisines.map(([cuisine, value], i) => ({ label: cuisine ? cuisineLabel(cuisine) : k('other'), value, color: `var(--chart-${i + 1})` }))} centerValue={formatNumber(a.perf.total_orders)} centerLabel={t('business.reports.ordersShort')} />
           </Card>
         </div>
       </div>

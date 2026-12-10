@@ -6,7 +6,10 @@ import { useData } from '../../../data/store'
 import { categoryRestaurant, itemSales, publicRestaurants } from '../../../data/selectors'
 import { formatMoney, formatRelative } from '../../../utils/format'
 import { Media, RestaurantCard } from '../components/RestaurantCard'
+import { useT } from '../../../i18n/I18nProvider'
+import { cuisineLabel } from '../../shared/cuisines'
 
+// Values match restaurant.cuisine (stored in English); labels come from cuisineLabel().
 export const CUISINE_CHIPS = [
   ['Mediterranean', 'leaf'],
   ['Asian', 'fish'],
@@ -18,13 +21,14 @@ export const CUISINE_CHIPS = [
   ['Healthy', 'leaf'],
 ]
 
-function greeting() {
+function dayPart() {
   const h = new Date().getHours()
-  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
+  return h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening'
 }
 
 export default function Home() {
   const { db, version, user, session } = useData()
+  const { k } = useT('customer.home')
   const cart = useCart()
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
@@ -61,18 +65,18 @@ export default function Home() {
   return (
     <>
       <section>
-        <p className="text-muted">{isCustomer ? `${greeting()}, ${user.first_name || 'there'}` : greeting()}</p>
-        <h1 className="c-greeting">What are you in the mood for?</h1>
+        <p className="text-muted">{isCustomer && user.first_name ? k(`greetingName.${dayPart()}`, { name: user.first_name }) : k(`greeting.${dayPart()}`)}</p>
+        <h1 className="c-greeting">{k('mood')}</h1>
         <form className="c-search" onSubmit={search} role="search">
-          <Input icon="search" type="search" aria-label="Search restaurants, cuisines or dishes" placeholder="Search restaurants, cuisines or neighbourhoods" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <Input icon="search" type="search" aria-label={k('searchLabel')} placeholder={k('searchPlaceholder')} value={query} onChange={(e) => setQuery(e.target.value)} />
         </form>
       </section>
 
-      <section className="c-section" aria-label="Food categories">
+      <section className="c-section" aria-label={k('categories')}>
         <div className="chips">
           {CUISINE_CHIPS.map(([c, icon]) => (
             <Link key={c} to={`/eat/discover?cuisine=${encodeURIComponent(c)}`} className="chip">
-              <Icon name={icon} size={16} /> {c}
+              <Icon name={icon} size={16} /> {cuisineLabel(c)}
             </Link>
           ))}
         </div>
@@ -85,9 +89,9 @@ export default function Home() {
               <Icon name="bag" />
             </span>
             <span className="spacer">
-              <span className="strong" style={{ display: 'block' }}>Your order is waiting</span>
+              <span className="strong" style={{ display: 'block' }}>{k('waiting')}</span>
               <span className="text-sm text-muted">
-                {cart.count} items · {formatMoney(cart.subtotal, { currency: db.restaurants.find((r) => r.id === cart.restaurantId)?.currency })} from {db.restaurants.find((r) => r.id === cart.restaurantId)?.name}
+                {k('waitingBody', { count: cart.count, amount: formatMoney(cart.subtotal, { currency: db.restaurants.find((r) => r.id === cart.restaurantId)?.currency }), name: db.restaurants.find((r) => r.id === cart.restaurantId)?.name })}
               </span>
             </span>
             <Icon name="chevronRight" />
@@ -97,9 +101,9 @@ export default function Home() {
 
       <section className="c-section">
         <div className="c-section__head">
-          <h2 className="c-section__title">Featured tonight</h2>
+          <h2 className="c-section__title">{k('featured')}</h2>
           <Link to="/eat/discover" className="text-sm strong" style={{ color: 'var(--color-primary)' }}>
-            See all
+            {k('seeAll')}
           </Link>
         </div>
         <div className="r-grid">
@@ -111,7 +115,7 @@ export default function Home() {
 
       <section className="c-section">
         <div className="c-section__head">
-          <h2 className="c-section__title">Recommended dishes</h2>
+          <h2 className="c-section__title">{k('dishes')}</h2>
         </div>
         <div className="r-scroll">
           {data.dishes.map(({ item, restaurant }) => (
@@ -131,7 +135,7 @@ export default function Home() {
 
       <section className="c-section">
         <div className="c-section__head">
-          <h2 className="c-section__title">Popular near you</h2>
+          <h2 className="c-section__title">{k('popular')}</h2>
         </div>
         <div className="r-scroll">
           {data.popular.map((r) => (
@@ -142,10 +146,10 @@ export default function Home() {
 
       <section className="c-section">
         <div className="c-section__head">
-          <h2 className="c-section__title">Your recent orders</h2>
+          <h2 className="c-section__title">{k('recent')}</h2>
           {isCustomer && data.recentOrders.length > 0 && (
             <Link to="/eat/orders" className="text-sm strong" style={{ color: 'var(--color-primary)' }}>
-              Order history
+              {k('history')}
             </Link>
           )}
         </div>
@@ -169,20 +173,20 @@ export default function Home() {
               })}
             </div>
           ) : (
-            <EmptyState icon="bag" title="No orders yet" body="Your orders will appear here so you can reorder in a tap." />
+            <EmptyState icon="bag" title={k('noOrders')} body={k('noOrdersBody')} />
           )
         ) : (
           <div className="card" style={{ padding: 24 }}>
             <div className="row row--wrap row--between">
               <div>
-                <p className="strong">Sign in to see your orders and bookings</p>
-                <p className="text-sm text-muted">Save favourites and reorder in one tap.</p>
+                <p className="strong">{k('signInPrompt')}</p>
+                <p className="text-sm text-muted">{k('signInBody')}</p>
               </div>
               <div className="row">
                 <ButtonLink to="/register" variant="secondary">
-                  Create account
+                  {k('createAccount')}
                 </ButtonLink>
-                <ButtonLink to="/sign-in">Sign in</ButtonLink>
+                <ButtonLink to="/sign-in">{k('signIn')}</ButtonLink>
               </div>
             </div>
           </div>

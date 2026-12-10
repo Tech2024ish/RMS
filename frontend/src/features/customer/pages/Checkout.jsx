@@ -5,10 +5,12 @@ import { useCart } from '../../../context/AppContexts'
 import { attempt, useData } from '../../../data/store'
 import { useCurrency } from '../../../utils/format'
 import { OrderSummary } from './Cart'
+import { useT } from '../../../i18n/I18nProvider'
 
 export default function Checkout() {
   const cart = useCart()
   const { db, user, actions } = useData()
+  const { t, k } = useT('customer.checkout')
   const navigate = useNavigate()
   const toast = useToast()
   const [placing, setPlacing] = useState(false)
@@ -17,9 +19,9 @@ export default function Checkout() {
   const form = useForm(
     { name: `${user.first_name} ${user.last_name}`.trim(), phone: user.phone ?? '', time: '' },
     schema({
-      name: rules.required('Name'),
-      phone: [rules.required('Phone'), (v) => (!/^[+\d][\d\s()-]{6,}$/.test(v) ? 'Enter a valid phone number.' : '')],
-      time: (v) => (when === 'later' && !v ? 'Choose a pickup time.' : ''),
+      name: rules.required(t('admin.messages.name')),
+      phone: [rules.required(t('auth.fields.phone')), (v) => (!/^[+\d][\d\s()-]{6,}$/.test(v) ? t('validation.phoneInvalid') : '')],
+      time: (v) => (when === 'later' && !v ? k('chooseTime') : ''),
     }),
   )
   const restaurant = db.restaurants.find((r) => r.id === cart.restaurantId)
@@ -30,6 +32,8 @@ export default function Checkout() {
     setPlacing(true)
     setError('')
     {
+      // These notes are read by the restaurant's staff, so they stay in English
+      // whatever language the guest browses in.
       const pickup = when === 'asap' ? 'ASAP' : values.time
       const order = await attempt(
         () =>
@@ -42,7 +46,7 @@ export default function Checkout() {
       setPlacing(false)
       if (order) {
         cart.clear()
-        toast.success('Order placed', `${restaurant.name} has received your order.`)
+        toast.success(k('placed'), k('placedBody', { name: restaurant.name }))
         navigate(`/eat/orders/${order.id}?placed=1`, { replace: true })
       }
     }
@@ -50,50 +54,50 @@ export default function Checkout() {
 
   return (
     <>
-      <PageHeader breadcrumbs={[{ label: 'Your order', to: '/eat/cart' }, { label: 'Checkout' }]} title="Checkout" description={`Pickup from ${restaurant?.name}`} />
+      <PageHeader breadcrumbs={[{ label: t('customer.cart.title'), to: '/eat/cart' }, { label: k('title') }]} title={k('title')} description={k('pickupFrom', { name: restaurant?.name ?? '' })} />
       <form className="r-layout" style={{ marginTop: 0 }} onSubmit={place} noValidate>
         <div className="stack" style={{ '--gap': '20px' }}>
-          <Card title="Pickup time">
+          <Card title={k('pickupTime')}>
             <div className="stack">
               <SegmentedControl
-                label="Pickup time"
+                label={k('pickupTime')}
                 value={when}
                 onChange={setWhen}
                 options={[
-                  { value: 'asap', label: 'As soon as possible (20–30 min)' },
-                  { value: 'later', label: 'Schedule' },
+                  { value: 'asap', label: k('asap') },
+                  { value: 'later', label: k('schedule') },
                 ]}
               />
               {when === 'later' && (
-                <Field label="Pickup at" required error={form.errors.time}>
+                <Field label={k('pickupAt')} required error={form.errors.time}>
                   <Input type="time" {...form.bind('time')} style={{ maxWidth: 180 }} />
                 </Field>
               )}
             </div>
           </Card>
-          <Card title="Your details">
+          <Card title={k('details')}>
             <div className="form-grid form-grid--2">
-              <Field label="Name" required error={form.errors.name}>
+              <Field label={t('admin.messages.name')} required error={form.errors.name}>
                 <Input autoComplete="name" {...form.bind('name')} />
               </Field>
-              <Field label="Phone" required error={form.errors.phone} hint="The restaurant calls this number if needed.">
+              <Field label={t('auth.fields.phone')} required error={form.errors.phone} hint={k('phoneHint')}>
                 <Input type="tel" autoComplete="tel" {...form.bind('phone')} />
               </Field>
             </div>
           </Card>
-          <Card title="Payment">
-            <Alert tone="info" title="Pay at the restaurant">
-              You pay when you collect, by card, cash or mobile money. The restaurant records your payment and you can see it under Profile › Payment records.
+          <Card title={k('payment')}>
+            <Alert tone="info" title={k('payAtRestaurant')}>
+              {k('payBody')}
             </Alert>
           </Card>
-          {error && <Alert tone="danger" title="We could not place your order">{error}</Alert>}
+          {error && <Alert tone="danger" title={k('failed')}>{error}</Alert>}
         </div>
         <aside className="r-layout__aside">
           <OrderSummary cart={cart}>
             <Button type="submit" block size="lg" loading={placing}>
-              {placing ? 'Placing order…' : 'Place order'}
+              {placing ? k('placing') : k('place')}
             </Button>
-            <p className="text-xs text-subtle" style={{ marginTop: 12 }}>By placing this order you agree to the restaurant’s cancellation policy.</p>
+            <p className="text-xs text-subtle" style={{ marginTop: 12 }}>{k('agree')}</p>
           </OrderSummary>
         </aside>
       </form>

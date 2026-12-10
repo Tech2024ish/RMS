@@ -7,20 +7,17 @@ import { paymentSummary } from '../../../data/selectors'
 import { cx } from '../../../utils/cx'
 import { formatDateTime, formatMoney, formatRelative, useCurrency } from '../../../utils/format'
 import { Media } from '../components/RestaurantCard'
+import { useT } from '../../../i18n/I18nProvider'
 
-const STEPS = [
-  ['pending', 'Order sent', 'Waiting for the restaurant to accept'],
-  ['confirmed', 'Accepted', 'The restaurant has your order'],
-  ['preparing', 'Being prepared', 'The kitchen is cooking'],
-  ['ready', 'Ready for pickup', 'Head to the restaurant'],
-  ['completed', 'Collected', 'Enjoy your meal'],
-]
+// Order progress steps; titles and bodies are customer.orders.steps.<status>.{title,body}.
+const STEPS = ['pending', 'confirmed', 'preparing', 'ready', 'completed']
 
 function useReorder() {
   const { db } = useData()
   const cart = useCart()
   const navigate = useNavigate()
   const toast = useToast()
+  const { k } = useT('customer.orders')
   return (order) => {
     cart.clear()
     let added = 0
@@ -31,13 +28,14 @@ function useReorder() {
         added++
       }
     })
-    if (added < order.items.length) toast.info('Some dishes are unavailable', 'We added everything we could.')
+    if (added < order.items.length) toast.info(k('someUnavailable'), k('someUnavailableBody'))
     navigate('/eat/cart')
   }
 }
 
 export function Orders() {
   const { db, version, user } = useData()
+  const { t, k } = useT('customer.orders')
   const [filter, setFilter] = useState('all')
   const reorder = useReorder()
   const orders = useMemo(() => db.orders.filter((o) => o.customer_id === user.id).sort((a, b) => b.created_at.localeCompare(a.created_at)), [db, version, user]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -46,19 +44,19 @@ export function Orders() {
 
   return (
     <>
-      <PageHeader title="My orders" description="Track current orders and reorder favourites." />
+      <PageHeader title={t('customer.nav.orders')} description={k('description')} />
       <SegmentedControl
-        label="Filter orders"
+        label={k('filter')}
         value={filter}
         onChange={setFilter}
         options={[
-          { value: 'all', label: 'All', count: orders.length },
-          { value: 'active', label: 'In progress', count: orders.filter(active).length },
-          { value: 'past', label: 'Past' },
+          { value: 'all', label: t('ui.all'), count: orders.length },
+          { value: 'active', label: k('inProgress'), count: orders.filter(active).length },
+          { value: 'past', label: k('past') },
         ]}
       />
       <div className="stack" style={{ marginTop: 20 }}>
-        {visible.length === 0 && <EmptyState icon="bag" title="No orders here" body="Orders you place appear here." action={<ButtonLink to="/eat/discover">Find something to eat</ButtonLink>} />}
+        {visible.length === 0 && <EmptyState icon="bag" title={k('none')} body={k('noneBody')} action={<ButtonLink to="/eat/discover">{k('findFood')}</ButtonLink>} />}
         {visible.map((o) => {
           const r = db.restaurants.find((x) => x.id === o.restaurant_id)
           return (
@@ -79,11 +77,11 @@ export function Orders() {
                   <div className="row" style={{ '--gap': '6px' }}>
                     {!active(o) && (
                       <Button size="sm" variant="secondary" icon="refresh" onClick={() => reorder(o)}>
-                        Reorder
+                        {k('reorder')}
                       </Button>
                     )}
                     <ButtonLink to={`/eat/orders/${o.id}`} size="sm" variant={active(o) ? 'primary' : 'ghost'}>
-                      {active(o) ? 'Track' : 'Details'}
+                      {active(o) ? k('track') : k('details')}
                     </ButtonLink>
                   </div>
                 </div>
@@ -100,16 +98,17 @@ export function OrderTracking() {
   const { orderId } = useParams()
   const [params] = useSearchParams()
   const { db, user, actions } = useData()
+  const { t, k } = useT('customer.orders')
   const toast = useToast()
   const [cancelling, setCancelling] = useState(false)
   const reorder = useReorder()
   const order = db.orders.find((o) => o.id === Number(orderId) && o.customer_id === user.id)
   useCurrency(db.restaurants.find((r) => r.id === order?.restaurant_id)?.currency)
-  if (!order) return <EmptyState icon="bag" title="Order not found" action={<ButtonLink to="/eat/orders" variant="secondary">My orders</ButtonLink>} />
+  if (!order) return <EmptyState icon="bag" title={k('notFound')} action={<ButtonLink to="/eat/orders" variant="secondary">{t('customer.nav.orders')}</ButtonLink>} />
   const restaurant = db.restaurants.find((r) => r.id === order.restaurant_id)
   const payment = paymentSummary(db, order)
   const status = order.status === 'served' ? 'ready' : order.status
-  const index = STEPS.findIndex(([s]) => s === status)
+  const index = STEPS.indexOf(status)
 
   return (
     <>
@@ -118,23 +117,23 @@ export function OrderTracking() {
           <span className="confirm-hero__icon">
             <Icon name="check" size={34} />
           </span>
-          <h1 className="c-greeting">Order placed</h1>
-          <p className="text-muted">Order #{order.id} has gone to {restaurant?.name}. We will update this page as it progresses.</p>
+          <h1 className="c-greeting">{t('customer.checkout.placed')}</h1>
+          <p className="text-muted">{k('placedBody', { id: order.id, name: restaurant?.name ?? '' })}</p>
         </div>
       )}
-      {!params.get('placed') && <PageHeader breadcrumbs={[{ label: 'My orders', to: '/eat/orders' }, { label: `#${order.id}` }]} title={`Order #${order.id}`} description={`${restaurant?.name} · ${formatDateTime(order.created_at)}`} />}
+      {!params.get('placed') && <PageHeader breadcrumbs={[{ label: t('customer.nav.orders'), to: '/eat/orders' }, { label: `#${order.id}` }]} title={t('business.orderNumber', { id: order.id })} description={`${restaurant?.name} · ${formatDateTime(order.created_at)}`} />}
       <div className="r-layout" style={{ marginTop: 0 }}>
-        <Card title="Status">
+        <Card title={t('business.team.col.status')}>
           {order.status === 'cancelled' ? (
-            <Alert tone="danger" title="This order was cancelled">If you were charged, contact {restaurant?.name} on {restaurant?.phone}.</Alert>
+            <Alert tone="danger" title={k('cancelledTitle')}>{k('cancelledBody', { name: restaurant?.name ?? '', phone: restaurant?.phone ?? '' })}</Alert>
           ) : (
             <ol className="tracker">
-              {STEPS.map(([key, title, body], i) => (
+              {STEPS.map((key, i) => (
                 <li key={key} className={cx(i < index && 'is-done', i === index && 'is-current', i === index && key === 'completed' && 'is-done')}>
                   <span className="tracker__dot">{(i < index || (i === index && key === 'completed')) && <Icon name="check" size={12} />}</span>
                   <div>
-                    <p className={cx('strong', i > index && 'text-subtle')}>{title}</p>
-                    <p className="text-sm text-muted">{body}</p>
+                    <p className={cx('strong', i > index && 'text-subtle')}>{k(`steps.${key}.title`)}</p>
+                    <p className="text-sm text-muted">{k(`steps.${key}.body`)}</p>
                   </div>
                 </li>
               ))}
@@ -142,7 +141,7 @@ export function OrderTracking() {
           )}
         </Card>
         <aside className="r-layout__aside stack">
-          <Card title="Items">
+          <Card title={k('items')}>
             <ul className="line-items">
               {order.items.map((i) => (
                 <li key={i.id} className="row row--between text-sm" style={{ padding: '8px 0', borderBottom: '1px solid var(--color-line)' }}>
@@ -154,28 +153,28 @@ export function OrderTracking() {
               ))}
             </ul>
             <div className="row row--between" style={{ marginTop: 12 }}>
-              <span className="strong">Total</span>
+              <span className="strong">{t('customer.cart.total')}</span>
               <span className="price">{formatMoney(order.total)}</span>
             </div>
           </Card>
-          <Card title="Pickup">
+          <Card title={k('pickup')}>
             <DetailList
               items={[
-                ['Restaurant', restaurant?.name],
-                ['Address', restaurant?.address],
-                ['Phone', restaurant?.phone],
-                ['Payment', <StatusBadge key="p" status={payment.payment_status} />],
+                [t('admin.restaurants.col.restaurant'), restaurant?.name],
+                [k('address'), restaurant?.address],
+                [t('auth.fields.phone'), restaurant?.phone],
+                [t('customer.checkout.payment'), <StatusBadge key="p" status={payment.payment_status} />],
               ]}
             />
           </Card>
           {['completed', 'cancelled'].includes(order.status) && (
             <Button variant="secondary" icon="refresh" block onClick={() => reorder(order)}>
-              Order again
+              {k('again')}
             </Button>
           )}
           {order.status === 'pending' && (
             <Button variant="ghost" block onClick={() => setCancelling(true)} style={{ color: 'var(--color-danger)' }}>
-              Cancel order
+              {k('cancel')}
             </Button>
           )}
         </aside>
@@ -184,12 +183,12 @@ export function OrderTracking() {
         open={cancelling}
         onClose={() => setCancelling(false)}
         onConfirm={async () => {
-          await attempt(() => actions.cancelMyOrder(order.id), { toast, success: 'Order cancelled' })
+          await attempt(() => actions.cancelMyOrder(order.id), { toast, success: k('cancelled') })
           setCancelling(false)
         }}
-        title={`Cancel order #${order.id}?`}
-        body={`${restaurant?.name ?? 'The restaurant'} has not accepted it yet, so you can still withdraw it.`}
-        confirmLabel="Cancel order"
+        title={k('cancelTitle', { id: order.id })}
+        body={k('cancelBody', { name: restaurant?.name ?? '' })}
+        confirmLabel={k('cancel')}
       />
     </>
   )

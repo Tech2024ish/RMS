@@ -3,47 +3,35 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Alert, Button, Checkbox, Field, Input, PasswordInput, rules, schema, useForm } from '../../../components/ui'
 import { HOME } from '../../../config/routes'
 import { attempt, useData } from '../../../data/store'
+import { useI18n } from '../../../i18n/I18nProvider'
+import { rich } from '../../../i18n/rich'
 import { AuthLayout } from '../AuthLayout'
 
+const link = (to) => (text) => (
+  <Link to={to} className="strong" style={{ color: 'var(--color-primary)' }}>
+    {text}
+  </Link>
+)
+
+// Text lives in locales/<lang>/auth.js under auth.signIn.<experience>.
 const COPY = {
-  business: {
-    title: 'Restaurant team sign-in',
-    subtitle: 'For owners, managers and staff. You will see the tools your role allows.',
-    footer: (
-      <>
-        New to RMS? <Link to="/business/register" className="strong" style={{ color: 'var(--color-primary)' }}>Create an account</Link> to open a restaurant or join your team.
-      </>
-    ),
-    switch: { to: '/sign-in', label: 'Looking to book a table? Sign in as a guest' },
-  },
-  customer: {
-    title: 'Sign in',
-    subtitle: 'Book tables, order ahead and track your orders.',
-    footer: (
-      <>
-        New here? <Link to="/register" className="strong" style={{ color: 'var(--color-primary)' }}>Create an account</Link>
-      </>
-    ),
-    switch: { to: '/business/sign-in', label: 'Work at a restaurant? Team sign-in' },
-  },
-  admin: {
-    title: 'Administrator sign-in',
-    subtitle: 'Restricted access for RMS platform staff.',
-    footer: null,
-    switch: null,
-  },
+  business: { footer: '/business/register', switchTo: '/sign-in' },
+  customer: { footer: '/register', switchTo: '/business/sign-in' },
+  admin: { footer: null, switchTo: null },
 }
 
 export function SignIn({ experience }) {
   const { actions, sessionNotice } = useData()
+  const { t } = useI18n()
   const navigate = useNavigate()
   const location = useLocation()
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const copy = COPY[experience]
+  const k = (key) => t(`auth.signIn.${experience}.${key}`)
   // Accounts with two-step verification are asked for an authenticator code after the password.
   const [needsCode, setNeedsCode] = useState(false)
-  const form = useForm({ email: '', password: '', remember: true, otp: '' }, schema({ email: rules.email, password: rules.required('Password') }))
+  const form = useForm({ email: '', password: '', remember: true, otp: '' }, schema({ email: rules.email, password: rules.required(t('auth.fields.password')) }))
 
   const submit = form.handleSubmit(async (values) => {
     setError('')
@@ -64,22 +52,22 @@ export function SignIn({ experience }) {
 
   return (
     <AuthLayout variant={experience}>
-      <h1 className="auth__title">{copy.title}</h1>
-      <p className="auth__subtitle">{copy.subtitle}</p>
+      <h1 className="auth__title">{k('title')}</h1>
+      <p className="auth__subtitle">{k('subtitle')}</p>
       <form className="stack" style={{ '--gap': '18px', marginTop: 32 }} onSubmit={submit} noValidate>
-        {!error && sessionNotice && experience !== 'admin' && <Alert tone="warning" title="Signed out">{sessionNotice}</Alert>}
-        {error && <Alert tone="danger" title="Sign-in failed">{error}</Alert>}
-        <Field label="Email" required error={form.errors.email}>
+        {!error && sessionNotice && experience !== 'admin' && <Alert tone="warning" title={t('auth.signIn.signedOut')}>{sessionNotice}</Alert>}
+        {error && <Alert tone="danger" title={t('auth.signIn.failed')}>{error}</Alert>}
+        <Field label={t('auth.fields.email')} required error={form.errors.email}>
           <Input type="email" autoComplete="email" {...form.bind('email')} />
         </Field>
         <Field
-          label="Password"
+          label={t('auth.fields.password')}
           required
           error={form.errors.password}
           labelAction={
             experience !== 'admin' && (
               <Link to={`/forgot-password?type=${experience}`} className="text-sm" style={{ color: 'var(--color-primary)' }}>
-                Forgot password?
+                {t('auth.signIn.forgot')}
               </Link>
             )
           }
@@ -87,30 +75,30 @@ export function SignIn({ experience }) {
           <PasswordInput {...form.bind('password')} />
         </Field>
         {needsCode && (
-          <Field label="Authenticator code" required error={form.errors.otp} hint="Two-step verification is on. Enter the 6-digit code from your authenticator app.">
+          <Field label={t('auth.fields.otp')} required error={form.errors.otp} hint={t('auth.signIn.otpHint')}>
             <Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus {...form.bind('otp')} />
           </Field>
         )}
-        <Checkbox label="Keep me signed in on this device" {...form.bind('remember')} checked={form.values.remember} />
+        <Checkbox label={t('auth.signIn.remember')} {...form.bind('remember')} checked={form.values.remember} />
         <Button type="submit" size="lg" block loading={loading} variant={experience === 'admin' ? 'ink' : 'primary'}>
-          {loading ? 'Signing in…' : 'Sign in'}
+          {loading ? t('auth.signIn.submitting') : t('auth.signIn.submit')}
         </Button>
       </form>
 
-      {copy.footer && <p className="text-sm text-muted" style={{ marginTop: 24, textAlign: 'center' }}>{copy.footer}</p>}
-      {copy.switch && (
+      {copy.footer && <p className="text-sm text-muted" style={{ marginTop: 24, textAlign: 'center' }}>{rich(k('footer'), { link: link(copy.footer) })}</p>}
+      {copy.switchTo && (
         <>
           <div className="auth__divider" style={{ margin: '20px 0' }}>
-            or
+            {t('auth.or')}
           </div>
-          <Link to={copy.switch.to} className="btn btn--secondary btn--block">
-            {copy.switch.label}
+          <Link to={copy.switchTo} className="btn btn--secondary btn--block">
+            {k('switch')}
           </Link>
         </>
       )}
       {experience === 'admin' && (
         <p className="text-xs text-subtle" style={{ marginTop: 24 }}>
-          Administrator accounts are issued internally. There is no public registration. Sign-in attempts are recorded in the platform audit log.
+          {t('auth.signIn.admin.notice')}
         </p>
       )}
     </AuthLayout>

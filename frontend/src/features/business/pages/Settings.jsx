@@ -20,17 +20,14 @@ import {
   useToast,
 } from '../../../components/ui'
 import { useWorkspace } from '../../../context/AppContexts'
-import { useI18n } from '../../../i18n/I18nProvider'
+import { useI18n, useT } from '../../../i18n/I18nProvider'
 import { attempt, useData } from '../../../data/store'
 import { formatDate, formatRelative } from '../../../utils/format'
 import { EmailSetting, NotificationSettings, SignOutOthers, TwoFactorSettings } from '../../shared/AccountSecurity'
 
-const TEAM_NOTIFICATIONS = [
-  { key: 'orders', label: 'New and pending orders', description: 'When a guest places an order online.' },
-  { key: 'reservations', label: 'Reservation requests', description: 'When a guest books or cancels.' },
-  { key: 'stock', label: 'Low stock', description: 'When an item falls to its reorder level.' },
-  { key: 'digest', label: 'Weekly performance digest', description: 'Every Monday morning, by email.' },
-]
+const TEAM_NOTIFICATIONS = ['orders', 'reservations', 'stock', 'digest']
+const SITTINGS = ['60', '90', '120', '150', '180']
+const LATE_AFTER = ['15', '30', '45']
 
 const CURRENCIES = ['RWF', 'USD', 'EUR', 'GBP', 'KES', 'UGX', 'TZS']
 
@@ -48,6 +45,7 @@ function SettingRow({ title, body, children }) {
 
 export function RestaurantSettings() {
   const { actions } = useData()
+  const { t, k } = useT('business.settings')
   const { restaurant, can } = useWorkspace()
   const toast = useToast()
   const navigate = useNavigate()
@@ -58,51 +56,53 @@ export function RestaurantSettings() {
 
   return (
     <>
-      <PageHeader title="Restaurant settings" description="Service rules and preferences for this location." />
+      <PageHeader title={k('title')} description={k('description')} />
       <div className="dash-grid">
         <div className="stack">
-          <Card title="Reservations">
-            <SettingRow title="Accept online reservations" body="Guests can book tables from your public page.">
+          <Card title={t('business.nav.reservations')}>
+            <SettingRow title={k('onlineReservations')} body={k('onlineReservationsBody')}>
               <Switch
                 checked={restaurant.listing?.accepts_reservations ?? true}
-                label="Accept online reservations"
+                label={k('onlineReservations')}
                 disabled={!owner}
-                onChange={(v) => attempt(() => actions.updateRestaurant(restaurant.id, { listing: { ...restaurant.listing, accepts_reservations: v } }), { toast, success: v ? 'Online booking turned on' : 'Online booking turned off' })}
+                onChange={(v) => attempt(() => actions.updateRestaurant(restaurant.id, { listing: { ...restaurant.listing, accepts_reservations: v } }), { toast, success: v ? k('bookingOn') : k('bookingOff') })}
               />
             </SettingRow>
-            <SettingRow title="Default sitting length" body="How long a table is held for each booking.">
-              <Select value={settings.sitting ?? '120'} disabled={!owner} onChange={(e) => update({ sitting: e.target.value }, 'Sitting length updated')} style={{ width: 140 }}>
-                <option value="60">1 hour</option>
-                <option value="90">90 minutes</option>
-                <option value="120">2 hours</option>
-                <option value="150">2.5 hours</option>
-                <option value="180">3 hours</option>
+            <SettingRow title={k('sitting')} body={k('sittingBody')}>
+              <Select value={settings.sitting ?? '120'} disabled={!owner} onChange={(e) => update({ sitting: e.target.value }, k('sittingUpdated'))} style={{ width: 140 }}>
+                {SITTINGS.map((m) => (
+                  <option key={m} value={m}>
+                    {k(`duration.${m}`)}
+                  </option>
+                ))}
               </Select>
             </SettingRow>
-            <SettingRow title="Confirm bookings automatically" body="Otherwise new bookings wait as pending until staff confirm them.">
-              <Switch checked={Boolean(settings.autoConfirm)} label="Confirm bookings automatically" disabled={!owner} onChange={(v) => update({ autoConfirm: v }, 'Preference saved')} />
+            <SettingRow title={k('autoConfirm')} body={k('autoConfirmBody')}>
+              <Switch checked={Boolean(settings.autoConfirm)} label={k('autoConfirm')} disabled={!owner} onChange={(v) => update({ autoConfirm: v }, k('saved'))} />
             </SettingRow>
           </Card>
-          <Card title="Orders">
-            <SettingRow title="Accept online orders" body="Guests can order from your menu for pickup.">
-              <Switch checked={settings.onlineOrders ?? true} label="Accept online orders" disabled={!owner} onChange={(v) => update({ onlineOrders: v }, 'Preference saved')} />
+          <Card title={t('business.nav.orders')}>
+            <SettingRow title={k('onlineOrders')} body={k('onlineOrdersBody')}>
+              <Switch checked={settings.onlineOrders ?? true} label={k('onlineOrders')} disabled={!owner} onChange={(v) => update({ onlineOrders: v }, k('saved'))} />
             </SettingRow>
-            <SettingRow title="Late-order alert" body="Highlight tickets that have waited longer than this.">
-              <Select value={settings.lateAfter ?? '30'} disabled={!owner} onChange={(e) => update({ lateAfter: e.target.value }, 'Preference saved')} style={{ width: 140 }}>
-                <option value="15">15 minutes</option>
-                <option value="30">30 minutes</option>
-                <option value="45">45 minutes</option>
+            <SettingRow title={k('lateAlert')} body={k('lateAlertBody')}>
+              <Select value={settings.lateAfter ?? '30'} disabled={!owner} onChange={(e) => update({ lateAfter: e.target.value }, k('saved'))} style={{ width: 140 }}>
+                {LATE_AFTER.map((m) => (
+                  <option key={m} value={m}>
+                    {k('minutes', { count: Number(m) })}
+                  </option>
+                ))}
               </Select>
             </SettingRow>
           </Card>
         </div>
         <div className="stack">
-          <Card title="Regional">
-            <SettingRow title="Currency" body="Prices, payments and reports for this restaurant.">
+          <Card title={k('regional')}>
+            <SettingRow title={k('currency')} body={k('currencyBody')}>
               <Select
                 value={restaurant.currency ?? 'USD'}
                 disabled={!owner}
-                onChange={(e) => attempt(() => actions.updateRestaurant(restaurant.id, { currency: e.target.value }), { toast, success: 'Currency updated' })}
+                onChange={(e) => attempt(() => actions.updateRestaurant(restaurant.id, { currency: e.target.value }), { toast, success: k('currencyUpdated') })}
                 style={{ width: 140 }}
               >
                 {[...new Set([restaurant.currency ?? 'USD', ...CURRENCIES])].map((c) => (
@@ -114,22 +114,22 @@ export function RestaurantSettings() {
             </SettingRow>
             <DetailList
               items={[
-                ['Time zone', Intl.DateTimeFormat().resolvedOptions().timeZone],
-                ['Date format', 'Month day, year'],
+                [k('timeZone'), Intl.DateTimeFormat().resolvedOptions().timeZone],
+                [k('dateFormat'), formatDate(new Date())],
               ]}
             />
           </Card>
           {owner && (
-            <Card title="Availability" subtitle="Temporarily stop accepting guests at this restaurant.">
+            <Card title={k('availability')} subtitle={k('availabilitySubtitle')}>
               <div className="stack">
                 <Alert tone={restaurant.is_active ? 'info' : 'warning'}>
-                  {restaurant.is_active ? 'This restaurant is open to guests.' : 'This restaurant is paused. Guests cannot find, book or order.'}
+                  {restaurant.is_active ? k('open') : k('paused')}
                 </Alert>
-                <Button variant={restaurant.is_active ? 'destructive' : 'primary'} onClick={() => (restaurant.is_active ? setConfirm(true) : attempt(() => actions.updateRestaurant(restaurant.id, { is_active: true }), { toast, success: 'Restaurant reopened' }))}>
-                  {restaurant.is_active ? 'Pause restaurant' : 'Reopen restaurant'}
+                <Button variant={restaurant.is_active ? 'destructive' : 'primary'} onClick={() => (restaurant.is_active ? setConfirm(true) : attempt(() => actions.updateRestaurant(restaurant.id, { is_active: true }), { toast, success: k('reopened') }))}>
+                  {restaurant.is_active ? k('pause') : k('reopen')}
                 </Button>
                 <Button variant="ghost" onClick={() => navigate('/app/restaurant')}>
-                  Edit restaurant profile
+                  {k('editProfile')}
                 </Button>
               </div>
             </Card>
@@ -141,12 +141,12 @@ export function RestaurantSettings() {
         tone="warning"
         onClose={() => setConfirm(false)}
         onConfirm={() => {
-          attempt(() => actions.updateRestaurant(restaurant.id, { is_active: false }), { toast, success: 'Restaurant paused' })
+          attempt(() => actions.updateRestaurant(restaurant.id, { is_active: false }), { toast, success: k('pausedToast') })
           setConfirm(false)
         }}
-        title={`Pause ${restaurant.name}?`}
-        body="Your public listing is hidden and guests cannot book or order until you reopen. Your team can still sign in and existing data is kept."
-        confirmLabel="Pause restaurant"
+        title={k('pauseTitle', { name: restaurant.name })}
+        body={k('pauseBody')}
+        confirmLabel={k('pause')}
       />
     </>
   )
@@ -156,39 +156,40 @@ export function AccountSettings() {
   const { user, actions } = useData()
   const { t } = useI18n()
   const toast = useToast()
-  const form = useForm({ first_name: user.first_name, last_name: user.last_name, phone: user.phone ?? '' }, schema({ first_name: rules.required('First name') }))
-  const save = form.handleSubmit(async (values) => attempt(() => actions.updateProfile(values), { toast, setErrors: form.setErrors, success: 'Profile updated' }))
+  const form = useForm({ first_name: user.first_name, last_name: user.last_name, phone: user.phone ?? '' }, schema({ first_name: rules.required(t('auth.fields.firstName')) }))
+  const save = form.handleSubmit(async (values) => attempt(() => actions.updateProfile(values), { toast, setErrors: form.setErrors, success: t('account.profileUpdated') }))
+  const notifications = TEAM_NOTIFICATIONS.map((name) => ({ key: name, label: t(`account.notify.${name}`), description: t(`account.notify.${name}Hint`) }))
   return (
     <>
-      <PageHeader title="Account" description="Your personal details and preferences across every restaurant." />
+      <PageHeader title={t('business.nav.account')} description={t('account.teamDescription')} />
       <div className="dash-grid">
         <div className="stack">
-          <Card title="Profile">
+          <Card title={t('account.profile')}>
             <form className="form-grid form-grid--2" onSubmit={save} noValidate>
-              <Field label="First name" required error={form.errors.first_name}>
+              <Field label={t('auth.fields.firstName')} required error={form.errors.first_name}>
                 <Input autoComplete="given-name" {...form.bind('first_name')} />
               </Field>
-              <Field label="Last name">
+              <Field label={t('auth.fields.lastName')}>
                 <Input autoComplete="family-name" {...form.bind('last_name')} />
               </Field>
-              <Field label="Phone" error={form.errors.phone} className="span-2">
+              <Field label={t('auth.fields.phone')} error={form.errors.phone} className="span-2">
                 <Input type="tel" autoComplete="tel" {...form.bind('phone')} />
               </Field>
               <EmailSetting />
               <div className="form-actions span-2">
-                <Button type="submit">Save profile</Button>
+                <Button type="submit">{t('account.saveProfile')}</Button>
               </div>
             </form>
           </Card>
-          <Card title="Notifications" subtitle="What we alert you about in the app and by email.">
-            <NotificationSettings options={TEAM_NOTIFICATIONS} />
+          <Card title={t('account.notifications')} subtitle={t('account.notificationsSubtitle')}>
+            <NotificationSettings options={notifications} />
           </Card>
         </div>
-        <Card title="Appearance">
+        <Card title={t('account.appearance')}>
           <div className="field">
             <span className="field__label">{t('prefs.theme')}</span>
             <ThemePicker />
-            <p className="field__hint">Dark mode is easier on the eyes during evening service.</p>
+            <p className="field__hint">{t('account.darkHint')}</p>
           </div>
           <div className="field" style={{ marginTop: 'var(--space-5)' }}>
             <span className="field__label">{t('prefs.language')}</span>
@@ -202,54 +203,55 @@ export function AccountSettings() {
 
 export function SecuritySettings() {
   const { user, actions } = useData()
+  const { t } = useI18n()
   const toast = useToast()
   const form = useForm(
     { current_password: '', new_password: '', confirm: '' },
     schema({
-      current_password: rules.required('Current password'),
-      new_password: [rules.password, (v, all) => (v === all.current_password ? 'Choose a password you have not used here.' : '')],
-      confirm: (v, all) => (v !== all.new_password ? 'Passwords do not match.' : ''),
+      current_password: rules.required(t('account.currentPassword')),
+      new_password: [rules.password, (v, all) => (v === all.current_password ? t('account.passwordReused') : '')],
+      confirm: (v, all) => (v !== all.new_password ? t('account.passwordMismatch') : ''),
     }),
   )
   const submit = form.handleSubmit(async ({ current_password, new_password }) => {
-    const ok = await attempt(() => actions.changePassword({ current_password, new_password }), { toast, setErrors: form.setErrors, success: ['Password changed', 'Use it next time you sign in.'] })
+    const ok = await attempt(() => actions.changePassword({ current_password, new_password }), { toast, setErrors: form.setErrors, success: [t('account.passwordChanged'), t('account.passwordChangedBody')] })
     if (ok) form.reset()
   })
   return (
     <>
-      <PageHeader title="Security" description="Protect your account and every restaurant it can access." />
+      <PageHeader title={t('business.nav.security')} description={t('account.securityDescription')} />
       <div className="dash-grid">
-        <Card title="Change password">
+        <Card title={t('account.changePassword')}>
           <form className="form-grid" onSubmit={submit} noValidate style={{ maxWidth: 440 }}>
-            <Field label="Current password" required error={form.errors.current_password}>
+            <Field label={t('account.currentPassword')} required error={form.errors.current_password}>
               <PasswordInput {...form.bind('current_password')} />
             </Field>
-            <Field label="New password" required error={form.errors.new_password} hint="At least 8 characters, with letters and numbers.">
+            <Field label={t('auth.fields.newPassword')} required error={form.errors.new_password} hint={t('auth.fields.passwordHint')}>
               <PasswordInput autoComplete="new-password" {...form.bind('new_password')} />
             </Field>
-            <Field label="Confirm new password" required error={form.errors.confirm}>
+            <Field label={t('account.confirmNewPassword')} required error={form.errors.confirm}>
               <PasswordInput autoComplete="new-password" {...form.bind('confirm')} />
             </Field>
             <div>
-              <Button type="submit">Update password</Button>
+              <Button type="submit">{t('account.updatePassword')}</Button>
             </div>
           </form>
         </Card>
         <div className="stack">
-          <Card title="Sessions">
+          <Card title={t('account.sessions')}>
             <DetailList
               items={[
-                ['This device', 'Active now'],
-                ['Last sign-in', user.last_login ? formatRelative(user.last_login) : '—'],
-                ['Account created', formatDate(user.date_joined)],
-                ['Session length', '15-minute access, renewed automatically'],
+                [t('account.thisDevice'), t('account.activeNow')],
+                [t('business.team.lastSignIn'), user.last_login ? formatRelative(user.last_login) : '—'],
+                [t('account.created'), formatDate(user.date_joined)],
+                [t('account.sessionLength'), t('account.sessionLengthValue')],
               ]}
             />
             <div style={{ marginTop: 16 }}>
               <SignOutOthers />
             </div>
           </Card>
-          <Card title="Two-step verification" subtitle="A code from your phone at every sign-in.">
+          <Card title={t('account.twoFactor')} subtitle={t('account.twoFactorSubtitle')}>
             <TwoFactorSettings />
           </Card>
         </div>

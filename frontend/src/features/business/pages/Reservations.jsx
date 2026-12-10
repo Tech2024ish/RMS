@@ -23,7 +23,13 @@ import {
 } from '../../../components/ui'
 import { useWorkspace } from '../../../context/AppContexts'
 import { attempt, useData } from '../../../data/store'
-import { addDays, formatDate, formatTime, formatWeekday, fullName, parseDate, toISODate, today } from '../../../utils/format'
+import { addDays, formatDate, formatTime, fullName, parseDate, toISODate, today } from '../../../utils/format'
+import { useI18n } from '../../../i18n/I18nProvider'
+
+const useText = () => {
+  const { t } = useI18n()
+  return { t, k: (key, vars) => t(`business.reservations.${key}`, vars) }
+}
 
 const OPEN_HOUR = 11
 const CLOSE_HOUR = 24
@@ -34,24 +40,25 @@ function guestName(db, r) {
 
 function ReservationForm({ open, onClose, rid, tables, date }) {
   const { actions } = useData()
+  const { t, k } = useText()
   const toast = useToast()
   const form = useForm(
     { guest_name: '', guest_phone: '', reservation_date: date, start_time: '19:00', end_time: '21:00', party_size: 2, table_id: '', notes: '' },
     schema({
-      guest_name: rules.required('Guest name'),
-      reservation_date: rules.required('Date'),
-      start_time: rules.required('Start time'),
-      end_time: [rules.required('End time'), (v, all) => (v <= all.start_time ? 'End time must be after the start time.' : '')],
-      party_size: (v) => (Number(v) < 1 ? 'At least one guest.' : ''),
-      table_id: rules.required('Table'),
+      guest_name: rules.required(k('f.guestName')),
+      reservation_date: rules.required(k('f.date')),
+      start_time: rules.required(k('f.startTime')),
+      end_time: [rules.required(k('f.endTime')), (v, all) => (v <= all.start_time ? k('endAfterStart') : '')],
+      party_size: (v) => (Number(v) < 1 ? k('atLeastOne') : ''),
+      table_id: rules.required(k('f.table')),
     }),
   )
-  const fitting = tables.filter((t) => t.status !== 'inactive' && t.capacity >= Number(form.values.party_size || 1))
+  const fitting = tables.filter((x) => x.status !== 'inactive' && x.capacity >= Number(form.values.party_size || 1))
   const submit = form.handleSubmit(async (values) => {
     const ok = await attempt(() => actions.createReservation(rid, { ...values, party_size: Number(values.party_size), table_id: Number(values.table_id) }), {
       toast,
       setErrors: form.setErrors,
-      success: ['Reservation created', `${values.guest_name}, ${formatDate(values.reservation_date)} at ${formatTime(values.start_time)}`],
+      success: [k('created'), k('createdBody', { name: values.guest_name, date: formatDate(values.reservation_date), time: formatTime(values.start_time) })],
     })
     if (ok) onClose()
   })
@@ -60,49 +67,49 @@ function ReservationForm({ open, onClose, rid, tables, date }) {
       open={open}
       onClose={onClose}
       width={600}
-      title="New reservation"
-      description="For phone or walk-in bookings. New reservations start as pending."
+      title={k('new')}
+      description={k('newDescription')}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button type="submit" form="reservation-form">
-            Create reservation
+            {k('create')}
           </Button>
         </>
       }
     >
       <form id="reservation-form" className="form-grid form-grid--2" onSubmit={submit} noValidate>
-        <Field label="Guest name" required error={form.errors.guest_name}>
+        <Field label={k('f.guestName')} required error={form.errors.guest_name}>
           <Input {...form.bind('guest_name')} autoComplete="off" data-autofocus />
         </Field>
-        <Field label="Phone" hint="Optional, for confirmations.">
+        <Field label={t('auth.fields.phone')} hint={k('phoneHint')}>
           <Input type="tel" {...form.bind('guest_phone')} />
         </Field>
-        <Field label="Date" required error={form.errors.reservation_date}>
+        <Field label={k('f.date')} required error={form.errors.reservation_date}>
           <Input type="date" min={today()} {...form.bind('reservation_date')} />
         </Field>
-        <Field label="Party size" required error={form.errors.party_size}>
+        <Field label={k('f.partySize')} required error={form.errors.party_size}>
           <Input type="number" min="1" max="30" {...form.bind('party_size')} />
         </Field>
-        <Field label="Start" required error={form.errors.start_time}>
+        <Field label={k('f.start')} required error={form.errors.start_time}>
           <Input type="time" {...form.bind('start_time')} />
         </Field>
-        <Field label="End" required error={form.errors.end_time}>
+        <Field label={k('f.end')} required error={form.errors.end_time}>
           <Input type="time" {...form.bind('end_time')} />
         </Field>
-        <Field label="Table" required error={form.errors.table_id} className="span-2" hint={`${fitting.length} tables seat this party.`}>
+        <Field label={k('f.table')} required error={form.errors.table_id} className="span-2" hint={k('fitting', { count: fitting.length })}>
           <Select {...form.bind('table_id')}>
-            <option value="">Choose a table</option>
-            {fitting.map((t) => (
-              <option key={t.id} value={t.id}>
-                Table {t.table_number} · {t.capacity} seats
+            <option value="">{k('chooseTable')}</option>
+            {fitting.map((x) => (
+              <option key={x.id} value={x.id}>
+                {k('tableSeats', { number: x.table_number, count: x.capacity })}
               </option>
             ))}
           </Select>
         </Field>
-        <Field label="Notes" className="span-2" hint="Allergies, occasions, seating requests.">
+        <Field label={k('f.notes')} className="span-2" hint={k('notesHint')}>
           <Textarea rows={2} {...form.bind('notes')} />
         </Field>
       </form>
@@ -111,6 +118,7 @@ function ReservationForm({ open, onClose, rid, tables, date }) {
 }
 
 function Timeline({ reservations, tables, onSelect, isToday, db }) {
+  const { t } = useI18n()
   const hours = Array.from({ length: CLOSE_HOUR - OPEN_HOUR }, (_, i) => OPEN_HOUR + i)
   const span = (CLOSE_HOUR - OPEN_HOUR) * 60
   const pos = (time) => {
@@ -127,14 +135,14 @@ function Timeline({ reservations, tables, onSelect, isToday, db }) {
             <span key={h}>{formatTime(`${h % 24}:00`)}</span>
           ))}
         </div>
-        {tables.map((t) => (
-          <div key={t.id} className="timeline__row">
+        {tables.map((table) => (
+          <div key={table.id} className="timeline__row">
             <span className="timeline__label">
-              T{t.table_number} <span className="text-subtle">· {t.capacity}</span>
+              {t('business.reservations.tableShort', { number: table.table_number })} <span className="text-subtle">· {table.capacity}</span>
             </span>
             <div className="timeline__track">
               {reservations
-                .filter((r) => r.table_id === t.id)
+                .filter((r) => r.table_id === table.id)
                 .map((r) => (
                   <button
                     key={r.id}
@@ -142,7 +150,7 @@ function Timeline({ reservations, tables, onSelect, isToday, db }) {
                     className={`timeline__block timeline__block--${r.status}`}
                     style={{ left: `${pos(r.start_time)}%`, width: `${pos(r.end_time) - pos(r.start_time)}%` }}
                     onClick={() => onSelect(r.id)}
-                    title={`${guestName(db, r)} · ${r.party_size} guests`}
+                    title={`${guestName(db, r)} · ${t('business.guests', { count: r.party_size })}`}
                   >
                     {guestName(db, r)} · {r.party_size}
                   </button>
@@ -158,6 +166,7 @@ function Timeline({ reservations, tables, onSelect, isToday, db }) {
 
 export default function Reservations() {
   const { db, version, actions } = useData()
+  const { t, k } = useText()
   const { rid, allowed } = useWorkspace()
   const canManage = allowed('manageReservations')
   const toast = useToast()
@@ -170,7 +179,7 @@ export default function Reservations() {
 
   const { tables, all } = useMemo(
     () => ({
-      tables: db.tables.filter((t) => t.restaurant_id === rid && t.status !== 'inactive').sort((a, b) => a.table_number - b.table_number),
+      tables: db.tables.filter((x) => x.restaurant_id === rid && x.status !== 'inactive').sort((a, b) => a.table_number - b.table_number),
       all: db.reservations.filter((r) => r.restaurant_id === rid),
     }),
     [db, version, rid], // eslint-disable-line react-hooks/exhaustive-deps
@@ -187,73 +196,70 @@ export default function Reservations() {
   return (
     <>
       <PageHeader
-        title="Reservations"
-        description="Confirm bookings, seat guests and keep the floor moving."
-        actions={<Button icon="plus" onClick={() => setCreating(true)}>New reservation</Button>}
+        title={t('business.nav.reservations')}
+        description={k('description')}
+        actions={<Button icon="plus" onClick={() => setCreating(true)}>{k('new')}</Button>}
       />
 
-      <div className="date-strip" role="group" aria-label="Choose a day" style={{ marginBottom: 20 }}>
+      <div className="date-strip" role="group" aria-label={k('chooseDay')} style={{ marginBottom: 20 }}>
         {days.map((d) => {
           const count = all.filter((r) => r.reservation_date === d && r.status !== 'cancelled').length
           return (
             <button key={d} type="button" className="date-pill" aria-pressed={d === date} onClick={() => setDate(d)}>
-              {d === today() ? 'Today' : formatWeekday(d).split(',')[0]}
+              {d === today() ? t('business.overview.today') : formatDate(d, { weekday: 'short' })}
               <strong>{parseDate(d).getDate()}</strong>
-              <span className="date-pill__count">{count} booked</span>
+              <span className="date-pill__count">{k('booked', { count })}</span>
             </button>
           )
         })}
       </div>
 
       <div className="grid grid--4" style={{ marginBottom: 24 }}>
-        <StatCard label="Bookings" icon="calendar" value={dayRows.filter((r) => r.status !== 'cancelled').length} hint={formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })} />
-        <StatCard label="Guests expected" icon="users" value={guests} hint="Excluding cancellations" />
-        <StatCard label="Awaiting confirmation" icon="clock" value={dayRows.filter((r) => r.status === 'pending').length} hint="Confirm to hold the table" />
-        <StatCard label="Cancelled" icon="ban" value={dayRows.filter((r) => r.status === 'cancelled').length} hint="On this day" />
+        <StatCard label={k('bookings')} icon="calendar" value={dayRows.filter((r) => r.status !== 'cancelled').length} hint={formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })} />
+        <StatCard label={k('guestsExpected')} icon="users" value={guests} hint={t('business.orders.excludingCancellations')} />
+        <StatCard label={k('awaiting')} icon="clock" value={dayRows.filter((r) => r.status === 'pending').length} hint={k('awaitingHint')} />
+        <StatCard label={t('status.cancelled')} icon="ban" value={dayRows.filter((r) => r.status === 'cancelled').length} hint={k('onThisDay')} />
       </div>
 
       <Card flush>
         <div className="toolbar">
           <SegmentedControl
-            label="Status"
+            label={k('col.status')}
             value={statusFilter}
             onChange={setStatusFilter}
             options={[
-              { value: 'active', label: 'Upcoming' },
-              { value: 'pending', label: 'Pending' },
-              { value: 'confirmed', label: 'Confirmed' },
-              { value: 'completed', label: 'Completed' },
-              { value: 'cancelled', label: 'Cancelled' },
-              { value: 'all', label: 'All' },
+              { value: 'active', label: k('upcoming') },
+              ...['pending', 'confirmed', 'completed', 'cancelled'].map((s) => ({ value: s, label: t(`status.${s}`) })),
+              { value: 'all', label: t('ui.all') },
             ]}
           />
           <span className="spacer" />
           <SegmentedControl
-            label="View"
+            label={t('business.orders.view')}
             value={view}
             onChange={setView}
             options={[
-              { value: 'timeline', label: 'Timeline' },
-              { value: 'list', label: 'List' },
+              { value: 'timeline', label: k('timeline') },
+              { value: 'list', label: t('business.orders.list') },
             ]}
           />
         </div>
         {visible.length === 0 ? (
-          <EmptyState icon="calendar" title="No reservations to show" body="Change the filter or pick another day." action={<Button variant="secondary" icon="plus" onClick={() => setCreating(true)}>New reservation</Button>} />
+          <EmptyState icon="calendar" title={k('none')} body={k('noneBody')} action={<Button variant="secondary" icon="plus" onClick={() => setCreating(true)}>{k('new')}</Button>} />
         ) : view === 'timeline' ? (
           <Timeline reservations={visible} tables={tables} onSelect={setSelectedId} isToday={date === today()} db={db} />
         ) : (
           <DataTable
-            caption="Reservations"
+            caption={t('business.nav.reservations')}
             rows={visible}
             onRowClick={(r) => setSelectedId(r.id)}
             columns={[
-              { key: 'time', header: 'Time', render: (r) => `${formatTime(r.start_time)} – ${formatTime(r.end_time)}` },
-              { key: 'guest', header: 'Guest', primary: true, render: (r) => <span className="strong">{guestName(db, r)}</span> },
-              { key: 'party_size', header: 'Party', align: 'right' },
-              { key: 'table_number', header: 'Table', render: (r) => `Table ${r.table_number}` },
-              { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
-              { key: 'notes', header: 'Notes', mobile: false, render: (r) => <span className="text-muted truncate" style={{ maxWidth: 220, display: 'inline-block' }}>{r.notes || '—'}</span> },
+              { key: 'time', header: k('col.time'), render: (r) => `${formatTime(r.start_time)} – ${formatTime(r.end_time)}` },
+              { key: 'guest', header: k('col.guest'), primary: true, render: (r) => <span className="strong">{guestName(db, r)}</span> },
+              { key: 'party_size', header: k('col.party'), align: 'right' },
+              { key: 'table_number', header: k('f.table'), render: (r) => t('business.tableNumber', { number: r.table_number }) },
+              { key: 'status', header: k('col.status'), render: (r) => <StatusBadge status={r.status} /> },
+              { key: 'notes', header: k('f.notes'), mobile: false, render: (r) => <span className="text-muted truncate" style={{ maxWidth: 220, display: 'inline-block' }}>{r.notes || '—'}</span> },
             ]}
           />
         )}
@@ -269,17 +275,17 @@ export default function Reservations() {
             <>
               {canManage && ['pending', 'confirmed'].includes(selected.status) && (
                 <Button variant="ghost" onClick={() => setCancelling(selected)} style={{ marginRight: 'auto', color: 'var(--color-danger)' }}>
-                  Cancel booking
+                  {k('cancelBooking')}
                 </Button>
               )}
               {canManage && selected.status === 'pending' && (
-                <Button icon="check" onClick={() => setStatus(selected, 'confirmed', 'Reservation confirmed')}>
-                  Confirm
+                <Button icon="check" onClick={() => setStatus(selected, 'confirmed', k('confirmed'))}>
+                  {t('ui.confirm')}
                 </Button>
               )}
               {canManage && selected.status === 'confirmed' && (
-                <Button icon="checkCircle" onClick={() => setStatus(selected, 'completed', 'Reservation completed')}>
-                  Mark completed
+                <Button icon="checkCircle" onClick={() => setStatus(selected, 'completed', k('completed'))}>
+                  {k('markCompleted')}
                 </Button>
               )}
             </>
@@ -291,34 +297,34 @@ export default function Reservations() {
             <StatusBadge status={selected.status} />
             <DetailList
               items={[
-                ['Party size', `${selected.party_size} guests`],
-                ['Table', `Table ${selected.table_number}`],
-                ['Time', `${formatTime(selected.start_time)} – ${formatTime(selected.end_time)}`],
-                ['Phone', selected.guest_phone || '—'],
-                ['Reference', `RES-${selected.id}`],
-                ['Booked', formatDate(selected.created_at)],
+                [k('f.partySize'), t('business.guests', { count: selected.party_size })],
+                [k('f.table'), t('business.tableNumber', { number: selected.table_number })],
+                [k('col.time'), `${formatTime(selected.start_time)} – ${formatTime(selected.end_time)}`],
+                [t('auth.fields.phone'), selected.guest_phone || '—'],
+                [k('reference'), `RES-${selected.id}`],
+                [k('bookedOn'), formatDate(selected.created_at)],
               ]}
             />
             <div>
-              <p className="field__label" style={{ marginBottom: 6 }}>Notes</p>
-              <p className="text-sm text-muted">{selected.notes || 'No notes.'}</p>
+              <p className="field__label" style={{ marginBottom: 6 }}>{k('f.notes')}</p>
+              <p className="text-sm text-muted">{selected.notes || k('noNotes')}</p>
             </div>
             {!canManage && ['pending', 'confirmed'].includes(selected.status) && (
-              <p className="text-sm text-muted">A manager or the owner confirms, moves or cancels bookings.</p>
+              <p className="text-sm text-muted">{k('staffNote')}</p>
             )}
             {canManage && ['pending', 'confirmed'].includes(selected.status) && (
-              <Field label="Move to table">
+              <Field label={k('moveTable')}>
                 <Select
                   value={selected.table_id}
                   onChange={(e) =>
-                    attempt(() => actions.updateReservation(selected.id, { table_id: Number(e.target.value) }), { toast, success: 'Table changed' })
+                    attempt(() => actions.updateReservation(selected.id, { table_id: Number(e.target.value) }), { toast, success: k('tableChanged') })
                   }
                 >
                   {tables
-                    .filter((t) => t.capacity >= selected.party_size)
-                    .map((t) => (
-                      <option key={t.id} value={t.id}>
-                        Table {t.table_number} · {t.capacity} seats
+                    .filter((x) => x.capacity >= selected.party_size)
+                    .map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {k('tableSeats', { number: x.table_number, count: x.capacity })}
                       </option>
                     ))}
                 </Select>
@@ -333,12 +339,12 @@ export default function Reservations() {
         open={Boolean(cancelling)}
         onClose={() => setCancelling(null)}
         onConfirm={() => {
-          setStatus(cancelling, 'cancelled', 'Reservation cancelled')
+          setStatus(cancelling, 'cancelled', k('cancelled'))
           setCancelling(null)
         }}
-        title="Cancel this reservation?"
-        body={cancelling && `${guestName(db, cancelling)}, party of ${cancelling.party_size}. The table becomes available for other guests. This cannot be undone.`}
-        confirmLabel="Cancel reservation"
+        title={k('cancelTitle')}
+        body={cancelling && k('cancelBody', { name: guestName(db, cancelling), count: cancelling.party_size })}
+        confirmLabel={k('cancelConfirm')}
       />
     </>
   )

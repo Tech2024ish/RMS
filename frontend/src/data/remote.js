@@ -8,6 +8,8 @@
  * Nothing in this cache is written to localStorage.
  */
 import { api, ApiError, clearTokens, downloadFile, mediaUrl, request, setTokens } from './api.js'
+import { translate } from '../i18n/runtime.js'
+import { weekdayName } from '../utils/format.js'
 
 export const createRemoteDb = () => ({
   users: [],
@@ -35,6 +37,7 @@ const ORDER_ACTIONS = { confirmed: 'confirm', preparing: 'prepare', ready: 'read
 const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]))
 const replaceFor = (rows, rid, key, next) => [...rows.filter((r) => r[key] !== rid), ...next]
 
+// Internal row keys (Monday = weekday 0, as in the API); shown with weekdayName().
 export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const hhmm = (t) => String(t ?? '').slice(0, 5)
 
@@ -57,7 +60,7 @@ export function hoursSummary(rows = []) {
     if (last && last.span === span && last.to === h.weekday - 1) last.to = h.weekday
     else groups.push({ from: h.weekday, to: h.weekday, span })
   }
-  const short = (d) => WEEKDAYS[d].slice(0, 3)
+  const short = (d) => weekdayName(d, 'short')
   return groups.map((g) => `${short(g.from)}${g.to > g.from ? `–${short(g.to)}` : ''} ${g.span}`).join(' · ')
 }
 
@@ -74,7 +77,10 @@ export function mapRestaurant(r, me) {
       neighborhood: r.neighborhood ?? '',
       image: mediaUrl(r.image_url),
       accepts_reservations: r.accepts_reservations ?? true,
-      opening_hours: hoursSummary(r.opening_hours),
+      // Worded when read, so the day names follow the interface language.
+      get opening_hours() {
+        return hoursSummary(r.opening_hours)
+      },
       tags: r.tags ?? [],
     },
     settings: {
@@ -155,7 +161,7 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
   const leader = (rid) => ['owner', 'manager'].includes(roleOf(rid))
   const ridOf = (collection, id, key = 'restaurant_id') => {
     const row = db()[collection].find((x) => x.id === Number(id))
-    if (!row) throw new ApiError(404, { detail: 'This record no longer exists. Refresh the page.' })
+    if (!row) throw new ApiError(404, { detail: translate('ui.errors.recordGone') })
     return row[key]
   }
 
@@ -306,7 +312,7 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
     }
     const results = await Promise.allSettled(Object.values(jobs).map((fn) => fn(rid)))
     Object.keys(jobs).forEach((key, i) => {
-      if (results[i].status === 'rejected') status.errors[key] = results[i].reason?.message ?? 'Could not load.'
+      if (results[i].status === 'rejected') status.errors[key] = results[i].reason?.message ?? translate('ui.errors.loadFailed')
     })
     status.loading = false
     status.loaded = true

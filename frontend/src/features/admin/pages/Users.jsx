@@ -19,17 +19,16 @@ import {
 } from '../../../components/ui'
 import { attempt, useData } from '../../../data/store'
 import { downloadCsv } from '../../../utils/csv'
-import { formatDate, formatMoney, formatRelative, fullName, humanize } from '../../../utils/format'
+import { formatDate, formatMoney, formatRelative, fullName } from '../../../utils/format'
 import { DAY_MS, useNow } from '../../../utils/useNow'
+import { useT } from '../../../i18n/I18nProvider'
+import { statusLabel } from '../../../components/ui'
 
-const COPY = {
-  customer: { title: 'Customers', description: 'Guests who discover, book and order through RMS.' },
-  business: { title: 'Business accounts', description: 'Owners, managers and staff who operate restaurants.' },
-  admin: { title: 'Administrators', description: 'RMS staff with platform administration access. Accounts are issued internally.' },
-}
+// Page copy per account kind lives under admin.users.kinds.<kind>.
 
 export default function Users({ kind }) {
   const { db, version, user: me, actions } = useData()
+  const { t, k } = useT('admin.users')
   const toast = useToast()
   const now = useNow()
   const [query, setQuery] = useState('')
@@ -52,7 +51,7 @@ export default function Users({ kind }) {
   const visible = users.filter((u) => (status === 'all' || (status === 'active') === u.is_active) && `${fullName(u)} ${u.email}`.toLowerCase().includes(query.toLowerCase()))
   const pager = usePagination(visible, 12)
   const user = selected && users.find((u) => u.id === selected)
-  const copy = COPY[kind]
+  const copy = { title: k(`kinds.${kind}.title`), description: k(`kinds.${kind}.description`) }
 
   return (
     <>
@@ -60,28 +59,28 @@ export default function Users({ kind }) {
         title={copy.title}
         description={copy.description}
         actions={
-          <Button variant="secondary" icon="download" onClick={() => downloadCsv(visible.map((u) => ({ id: u.id, email: u.email, name: fullName(u), active: u.is_active, joined: u.date_joined, last_login: u.last_login })), copy.title.toLowerCase().replace(/ /g, '-'))}>
-            Export CSV
+          <Button variant="secondary" icon="download" onClick={() => downloadCsv(visible.map((u) => ({ id: u.id, email: u.email, name: fullName(u), active: u.is_active, joined: u.date_joined, last_login: u.last_login })), `${kind}-accounts`)}>
+            {t('business.payments.exportCsv')}
           </Button>
         }
       />
       <div className="grid grid--4" style={{ marginBottom: 24 }}>
-        <StatCard label="Total" icon="users" value={users.length} />
-        <StatCard label="Active" icon="checkCircle" value={users.filter((u) => u.is_active).length} />
-        <StatCard label="Deactivated" icon="ban" value={users.filter((u) => !u.is_active).length} />
-        <StatCard label="Joined · 30 days" icon="sparkles" value={users.filter((u) => now - new Date(u.date_joined) < 30 * DAY_MS).length} />
+        <StatCard label={t('admin.restaurants.total')} icon="users" value={users.length} />
+        <StatCard label={statusLabel('active')} icon="checkCircle" value={users.filter((u) => u.is_active).length} />
+        <StatCard label={statusLabel('deactivated')} icon="ban" value={users.filter((u) => !u.is_active).length} />
+        <StatCard label={k('joined30')} icon="sparkles" value={users.filter((u) => now - new Date(u.date_joined) < 30 * DAY_MS).length} />
       </div>
       <Card flush>
         <div className="toolbar">
-          <SearchInput label="Search by name or email" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <SearchInput label={k('search')} value={query} onChange={(e) => setQuery(e.target.value)} />
           <SegmentedControl
-            label="Status"
+            label={k('col.status')}
             value={status}
             onChange={setStatus}
             options={[
-              { value: 'all', label: 'All' },
-              { value: 'active', label: 'Active' },
-              { value: 'inactive', label: 'Deactivated' },
+              { value: 'all', label: t('ui.all') },
+              { value: 'active', label: statusLabel('active') },
+              { value: 'inactive', label: statusLabel('deactivated') },
             ]}
           />
         </div>
@@ -92,7 +91,7 @@ export default function Users({ kind }) {
           columns={[
             {
               key: 'name',
-              header: 'User',
+              header: k('col.user'),
               primary: true,
               render: (u) => (
                 <span className="row">
@@ -104,14 +103,14 @@ export default function Users({ kind }) {
                 </span>
               ),
             },
-            { key: 'status', header: 'Status', render: (u) => <StatusBadge status={u.is_active ? 'active' : 'deactivated'} /> },
+            { key: 'status', header: k('col.status'), render: (u) => <StatusBadge status={u.is_active ? 'active' : 'deactivated'} /> },
             kind === 'business'
-              ? { key: 'restaurants', header: 'Restaurants', align: 'right', render: (u) => u.memberships.length }
+              ? { key: 'restaurants', header: t('admin.nav.restaurants'), align: 'right', render: (u) => u.memberships.length }
               : kind === 'customer'
-                ? { key: 'orders', header: 'Orders', align: 'right', render: (u) => u.orders.length }
-                : { key: 'role', header: 'Role', render: () => 'Platform administrator' },
-            { key: 'last', header: 'Last sign-in', render: (u) => (u.last_login ? formatRelative(u.last_login) : 'Never') },
-            { key: 'joined', header: 'Joined', mobile: false, render: (u) => formatDate(u.date_joined) },
+                ? { key: 'orders', header: t('business.nav.orders'), align: 'right', render: (u) => u.orders.length }
+                : { key: 'role', header: t('business.team.col.role'), render: () => k('platformAdmin') },
+            { key: 'last', header: t('business.team.lastSignIn'), render: (u) => (u.last_login ? formatRelative(u.last_login) : t('business.inventory.never')) },
+            { key: 'joined', header: k('col.joined'), mobile: false, render: (u) => formatDate(u.date_joined) },
           ]}
         />
         <Pagination {...pager} />
@@ -126,7 +125,7 @@ export default function Users({ kind }) {
           user &&
           user.id !== me.id && (
             <Button variant={user.is_active ? 'destructive' : 'primary'} onClick={() => setToggling(user)}>
-              {user.is_active ? 'Deactivate account' : 'Reactivate account'}
+              {user.is_active ? k('deactivate') : k('reactivate')}
             </Button>
           )
         }
@@ -135,16 +134,16 @@ export default function Users({ kind }) {
           <div className="stack" style={{ '--gap': '24px' }}>
             <DetailList
               items={[
-                ['User ID', <span key="i" className="mono">{user.id}</span>],
-                ['Account type', humanize(user.kind)],
-                ['Status', <StatusBadge key="s" status={user.is_active ? 'active' : 'deactivated'} />],
-                ['Joined', formatDate(user.date_joined)],
-                ['Last sign-in', user.last_login ? formatRelative(user.last_login) : 'Never'],
+                [k('userId'), <span key="i" className="mono">{user.id}</span>],
+                [k('accountType'), k(`kinds.${user.kind}.one`)],
+                [k('col.status'), <StatusBadge key="s" status={user.is_active ? 'active' : 'deactivated'} />],
+                [k('col.joined'), formatDate(user.date_joined)],
+                [t('business.team.lastSignIn'), user.last_login ? formatRelative(user.last_login) : t('business.inventory.never')],
               ]}
             />
             {user.memberships.length > 0 && (
               <div>
-                <h3 className="card__title" style={{ marginBottom: 8 }}>Restaurant memberships</h3>
+                <h3 className="card__title" style={{ marginBottom: 8 }}>{k('memberships')}</h3>
                 {user.memberships.map((m) => (
                   <div key={m.id} className="list-row">
                     <span className="spacer text-sm">{db.restaurants.find((r) => r.id === m.restaurant_id)?.name}</span>
@@ -156,12 +155,12 @@ export default function Users({ kind }) {
             {user.orders.length > 0 && (
               <DetailList
                 items={[
-                  ['Orders placed', user.orders.length],
-                  ['Total ordered', formatMoney(user.orders.reduce((s, o) => s + Number(o.total), 0))],
+                  [k('ordersPlaced'), user.orders.length],
+                  [k('totalOrdered'), formatMoney(user.orders.reduce((s, o) => s + Number(o.total), 0))],
                 ]}
               />
             )}
-            {user.id === me.id && <Alert tone="info">This is your account. Another administrator must change its status.</Alert>}
+            {user.id === me.id && <Alert tone="info">{k('yourAccount')}</Alert>}
           </div>
         )}
       </Drawer>
@@ -170,16 +169,12 @@ export default function Users({ kind }) {
         tone={toggling?.is_active ? 'danger' : 'warning'}
         onClose={() => setToggling(null)}
         onConfirm={() => {
-          attempt(() => actions.setUserActive(toggling.id, !toggling.is_active), { toast, success: toggling.is_active ? 'Account deactivated' : 'Account reactivated' })
+          attempt(() => actions.setUserActive(toggling.id, !toggling.is_active), { toast, success: toggling.is_active ? k('deactivated') : k('reactivated') })
           setToggling(null)
         }}
-        title={toggling?.is_active ? `Deactivate ${fullName(toggling)}?` : `Reactivate ${toggling ? fullName(toggling) : ''}?`}
-        body={
-          toggling?.is_active
-            ? 'They are signed out everywhere and cannot sign in until reactivated. Their data, orders and audit history are kept. This action is recorded in the audit log.'
-            : 'They will be able to sign in again with their existing password.'
-        }
-        confirmLabel={toggling?.is_active ? 'Deactivate' : 'Reactivate'}
+        title={toggling?.is_active ? k('deactivateTitle', { name: fullName(toggling) }) : k('reactivateTitle', { name: toggling ? fullName(toggling) : '' })}
+        body={toggling?.is_active ? k('deactivateBody') : k('reactivateBody')}
+        confirmLabel={toggling?.is_active ? k('deactivateConfirm') : k('reactivateConfirm')}
       />
     </>
   )

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { cx } from '../../utils/cx'
 import { Button } from './Button'
 import { EmptyState, Skeleton } from './Display'
+import { translate as t } from '../../i18n/runtime'
 
 /**
  * Responsive data table: a real <table> from 768px up, stacked record cards
@@ -18,7 +19,7 @@ export function DataTable({ columns, rows, rowKey = 'id', onRowClick, loading, e
       </div>
     )
   }
-  if (!rows.length) return empty ?? <EmptyState title="Nothing here yet" />
+  if (!rows.length) return empty ?? <EmptyState title={t('ui.empty')} />
 
   const cell = (col, row) => (col.render ? col.render(row) : row[col.key])
   const primary = columns.find((c) => c.primary) ?? columns[0]
@@ -98,19 +99,19 @@ export function Pagination({ page, pages, total, pageSize, setPage }) {
   const from = (page - 1) * pageSize + 1
   const to = Math.min(total, page * pageSize)
   return (
-    <nav className="pagination" aria-label="Pagination">
+    <nav className="pagination" aria-label={t('ui.pagination.label')}>
       <span className="tabular">
-        {from}–{to} of {total}
+        {t('ui.pagination.range', { from, to, total })}
       </span>
       <div className="row" style={{ '--gap': '6px' }}>
         <Button variant="secondary" size="sm" icon="chevronLeft" disabled={page <= 1} onClick={() => setPage(page - 1)}>
-          Previous
+          {t('ui.pagination.previous')}
         </Button>
         <span className="tabular hide-mobile">
-          Page {page} of {pages}
+          {t('ui.pagination.page', { page, pages })}
         </span>
         <Button variant="secondary" size="sm" trailingIcon="chevronRight" disabled={page >= pages} onClick={() => setPage(page + 1)}>
-          Next
+          {t('ui.pagination.next')}
         </Button>
       </div>
     </nav>

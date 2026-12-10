@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useMemo, useState } from 'react
 import { cx } from '../../utils/cx'
 import { Button } from './Button'
 import { Icon } from './Icon'
+import { translate } from '../../i18n/runtime'
 
 const ToastContext = createContext(null)
 
@@ -42,7 +43,7 @@ export function ToastProvider({ children }) {
               <p className="toast__title">{t.title}</p>
               {t.body && <p className="toast__body">{t.body}</p>}
             </div>
-            <Button variant="ghost" size="sm" iconOnly icon="x" label="Dismiss notification" onClick={() => dismiss(t.id)} />
+            <Button variant="ghost" size="sm" iconOnly icon="x" label={translate('ui.dismissNotification')} onClick={() => dismiss(t.id)} />
           </div>
         ))}
       </div>

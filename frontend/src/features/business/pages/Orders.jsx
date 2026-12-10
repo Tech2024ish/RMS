@@ -11,6 +11,7 @@ import {
   SegmentedControl,
   StatCard,
   StatusBadge,
+  statusLabel,
   Tabs,
   usePagination,
   useToast,
@@ -22,24 +23,21 @@ import { cx } from '../../../utils/cx'
 import { formatDateTime, formatMoney, formatRelative, today } from '../../../utils/format'
 import { NewOrderModal } from '../components/NewOrderModal'
 import { useNow } from '../../../utils/useNow'
+import { useI18n } from '../../../i18n/I18nProvider'
 
-const BOARD = [
-  { status: 'pending', label: 'New' },
-  { status: 'confirmed', label: 'Confirmed' },
-  { status: 'preparing', label: 'In the kitchen' },
-  { status: 'ready', label: 'Ready to serve' },
-  { status: 'served', label: 'Served · awaiting payment' },
-]
+// Column and tab names: business.orders.board.<status> and business.orders.tabs.<value>.
+const BOARD = ['pending', 'confirmed', 'preparing', 'ready', 'served'].map((status) => ({ status }))
 
 const TABS = [
-  { value: 'active', label: 'Active', statuses: ['pending', 'confirmed', 'preparing', 'ready', 'served'] },
-  { value: 'pending', label: 'Pending', statuses: ['pending'] },
-  { value: 'completed', label: 'Completed', statuses: ['completed'] },
-  { value: 'cancelled', label: 'Cancelled', statuses: ['cancelled'] },
-  { value: 'all', label: 'All orders', statuses: null },
+  { value: 'active', statuses: ['pending', 'confirmed', 'preparing', 'ready', 'served'] },
+  { value: 'pending', statuses: ['pending'] },
+  { value: 'completed', statuses: ['completed'] },
+  { value: 'cancelled', statuses: ['cancelled'] },
+  { value: 'all', statuses: null },
 ]
 
 function Ticket({ order, tableNumber, onAdvance, now }) {
+  const { t } = useI18n()
   const minutes = Math.round((now - new Date(order.created_at)) / 60000)
   const step = NEXT_STEP[order.status]
   return (
@@ -48,18 +46,18 @@ function Ticket({ order, tableNumber, onAdvance, now }) {
         <Link to={`/app/orders/${order.id}`} className="strong">
           #{order.id}
         </Link>
-        <span className={cx('text-xs', minutes > 30 && order.status !== 'served' ? 'ticket__age--late' : 'text-subtle')}>{minutes < 1 ? 'now' : `${minutes} min`}</span>
+        <span className={cx('text-xs', minutes > 30 && order.status !== 'served' ? 'ticket__age--late' : 'text-subtle')}>{minutes < 1 ? t('business.orders.now') : t('business.orders.minutes', { count: minutes })}</span>
       </div>
-      <p className="text-xs text-subtle">{tableNumber ? `Table ${tableNumber}` : 'Counter / takeaway'}</p>
+      <p className="text-xs text-subtle">{tableNumber ? t('business.tableNumber', { number: tableNumber }) : t('business.orders.counterTakeaway')}</p>
       <ul className="ticket__items">
         {order.items.slice(0, 4).map((i) => (
           <li key={i.id}>
             {i.quantity}× {i.item_name}
           </li>
         ))}
-        {order.items.length > 4 && <li className="text-subtle">+{order.items.length - 4} more</li>}
+        {order.items.length > 4 && <li className="text-subtle">{t('business.orders.more', { count: order.items.length - 4 })}</li>}
       </ul>
-      {order.notes && <p className="text-xs" style={{ color: 'var(--color-warning)' }}>Note: {order.notes}</p>}
+      {order.notes && <p className="text-xs" style={{ color: 'var(--color-warning)' }}>{t('business.orders.note', { note: order.notes })}</p>}
       <div className="row row--between">
         <span className="price text-sm">{formatMoney(order.total)}</span>
         {step && (
@@ -74,6 +72,8 @@ function Ticket({ order, tableNumber, onAdvance, now }) {
 
 export default function Orders() {
   const { db, version, actions } = useData()
+  const { t } = useI18n()
+  const k = (key, vars) => t(`business.orders.${key}`, vars)
   const { rid, allowed } = useWorkspace()
   const toast = useToast()
   const navigate = useNavigate()
@@ -86,63 +86,63 @@ export default function Orders() {
 
   const orders = useMemo(() => ordersFor(db, rid), [db, version, rid]) // eslint-disable-line react-hooks/exhaustive-deps
   const tableNo = (id) => db.tables.find((t) => t.id === id)?.table_number
-  const current = TABS.find((t) => t.value === tab)
+  const current = TABS.find((x) => x.value === tab)
   const filtered = orders.filter(
     (o) =>
       (!current.statuses || current.statuses.includes(o.status)) &&
       (!date || o.created_at.slice(0, 10) === date) &&
-      (!query || `#${o.id} ${o.items.map((i) => i.item_name).join(' ')} table ${tableNo(o.table_id) ?? ''}`.toLowerCase().includes(query.toLowerCase())),
+      (!query || `#${o.id} ${o.items.map((i) => i.item_name).join(' ')} ${t('business.tableNumber', { number: tableNo(o.table_id) ?? '' })}`.toLowerCase().includes(query.toLowerCase())),
   )
   const pager = usePagination(filtered, 12)
   const todays = orders.filter((o) => o.created_at.slice(0, 10) === today())
   const active = orders.filter((o) => TABS[0].statuses.includes(o.status))
   const showBoard = tab === 'active' && view === 'board'
 
-  const advance = (order, next) => attempt(() => actions.transitionOrder(order.id, next), { toast, success: `Order #${order.id} → ${next}` })
+  const advance = (order, next) => attempt(() => actions.transitionOrder(order.id, next), { toast, success: k('advanced', { id: order.id, status: statusLabel(next) }) })
 
   return (
     <>
       <PageHeader
-        title="Orders"
-        description="Every order from first ticket to final payment."
-        actions={<Button icon="plus" onClick={() => setParams({ new: '1' })}>New order</Button>}
+        title={t('business.nav.orders')}
+        description={k('description')}
+        actions={<Button icon="plus" onClick={() => setParams({ new: '1' })}>{t('business.overview.newOrder')}</Button>}
       />
       <div className="grid grid--4" style={{ marginBottom: 24 }}>
-        <StatCard label="Active now" icon="flame" value={active.length} hint={`${active.filter((o) => o.status === 'pending').length} waiting for confirmation`} />
-        <StatCard label="Orders today" icon="receipt" value={todays.length} hint={`${todays.filter((o) => o.status === 'cancelled').length} cancelled`} />
-        <StatCard label="Revenue today" icon="wallet" value={formatMoney(todays.filter((o) => o.status !== 'cancelled').reduce((s, o) => s + Number(o.total), 0))} hint="Excluding cancellations" />
-        <StatCard label="Awaiting payment" icon="card" value={active.filter((o) => o.status === 'served').length} hint="Served, not yet completed" />
+        <StatCard label={k('activeNow')} icon="flame" value={active.length} hint={k('waitingConfirmation', { count: active.filter((o) => o.status === 'pending').length })} />
+        <StatCard label={t('business.overview.ordersToday')} icon="receipt" value={todays.length} hint={k('cancelledCount', { count: todays.filter((o) => o.status === 'cancelled').length })} />
+        <StatCard label={k('revenueToday')} icon="wallet" value={formatMoney(todays.filter((o) => o.status !== 'cancelled').reduce((s, o) => s + Number(o.total), 0))} hint={k('excludingCancellations')} />
+        <StatCard label={k('awaitingPayment')} icon="card" value={active.filter((o) => o.status === 'served').length} hint={k('awaitingPaymentHint')} />
       </div>
 
       <Card flush>
         <div style={{ padding: '0 16px' }}>
           <Tabs
-            label="Order status"
+            label={k('statusLabel')}
             value={tab}
             onChange={(v) => {
               setTab(v)
               pager.setPage(1)
             }}
-            tabs={TABS.map((t) => ({ value: t.value, label: t.label, count: t.statuses ? orders.filter((o) => t.statuses.includes(o.status)).length : undefined }))}
+            tabs={TABS.map((x) => ({ value: x.value, label: k(`tabs.${x.value}`), count: x.statuses ? orders.filter((o) => x.statuses.includes(o.status)).length : undefined }))}
           />
         </div>
         <div className="toolbar">
-          <SearchInput label="Search orders" value={query} onChange={(e) => setQuery(e.target.value)} />
-          <Input type="date" aria-label="Filter by day" value={date} max={today()} onChange={(e) => setDate(e.target.value)} style={{ width: 170 }} />
+          <SearchInput label={k('search')} value={query} onChange={(e) => setQuery(e.target.value)} />
+          <Input type="date" aria-label={k('filterDay')} value={date} max={today()} onChange={(e) => setDate(e.target.value)} style={{ width: 170 }} />
           {date && (
             <Button variant="ghost" size="sm" onClick={() => setDate('')}>
-              Clear date
+              {k('clearDate')}
             </Button>
           )}
           <span className="spacer" />
           {tab === 'active' && (
             <SegmentedControl
-              label="View"
+              label={k('view')}
               value={view}
               onChange={setView}
               options={[
-                { value: 'board', label: 'Board' },
-                { value: 'list', label: 'List' },
+                { value: 'board', label: k('board.view') },
+                { value: 'list', label: k('list') },
               ]}
             />
           )}
@@ -152,15 +152,15 @@ export default function Orders() {
             {BOARD.map((col) => {
               const rows = filtered.filter((o) => o.status === col.status).reverse()
               return (
-                <section key={col.status} className="board__column" aria-label={col.label}>
+                <section key={col.status} className="board__column" aria-label={k(`board.${col.status}`)}>
                   <div className="board__head">
-                    <span>{col.label}</span>
+                    <span>{k(`board.${col.status}`)}</span>
                     <StatusBadge status={col.status} label={String(rows.length)} />
                   </div>
                   {rows.map((o) => (
                     <Ticket key={o.id} order={o} tableNumber={tableNo(o.table_id)} onAdvance={advance} now={now} />
                   ))}
-                  {!rows.length && <p className="text-xs text-subtle" style={{ padding: 8 }}>Nothing here</p>}
+                  {!rows.length && <p className="text-xs text-subtle" style={{ padding: 8 }}>{k('nothingHere')}</p>}
                 </section>
               )
             })}
@@ -168,17 +168,17 @@ export default function Orders() {
         ) : (
           <>
             <DataTable
-              caption="Orders"
+              caption={t('business.nav.orders')}
               rows={pager.slice}
               onRowClick={(o) => navigate(`/app/orders/${o.id}`)}
               columns={[
-                { key: 'id', header: 'Order', primary: true, render: (o) => <span className="strong">#{o.id}</span> },
-                { key: 'created_at', header: 'Placed', render: (o) => <span title={formatDateTime(o.created_at)}>{formatRelative(o.created_at)}</span> },
-                { key: 'table', header: 'Table', render: (o) => (o.table_id ? `Table ${tableNo(o.table_id)}` : 'Counter') },
-                { key: 'items', header: 'Items', mobile: false, render: (o) => <span className="text-muted">{o.items.reduce((s, i) => s + i.quantity, 0)} items</span> },
-                { key: 'status', header: 'Status', render: (o) => <StatusBadge status={o.status} /> },
-                { key: 'payment', header: 'Payment', render: (o) => o.status === 'cancelled' || !allowed('viewPayments') ? <span className="text-subtle">—</span> : <StatusBadge status={paymentSummary(db, o).payment_status} /> },
-                { key: 'total', header: 'Total', align: 'right', render: (o) => <span className="price">{formatMoney(o.total)}</span> },
+                { key: 'id', header: k('col.order'), primary: true, render: (o) => <span className="strong">#{o.id}</span> },
+                { key: 'created_at', header: k('col.placed'), render: (o) => <span title={formatDateTime(o.created_at)}>{formatRelative(o.created_at)}</span> },
+                { key: 'table', header: k('col.table'), render: (o) => (o.table_id ? t('business.tableNumber', { number: tableNo(o.table_id) }) : k('counter')) },
+                { key: 'items', header: k('col.items'), mobile: false, render: (o) => <span className="text-muted">{t('business.items', { count: o.items.reduce((s, i) => s + i.quantity, 0) })}</span> },
+                { key: 'status', header: k('col.status'), render: (o) => <StatusBadge status={o.status} /> },
+                { key: 'payment', header: k('col.payment'), render: (o) => o.status === 'cancelled' || !allowed('viewPayments') ? <span className="text-subtle">—</span> : <StatusBadge status={paymentSummary(db, o).payment_status} /> },
+                { key: 'total', header: k('col.total'), align: 'right', render: (o) => <span className="price">{formatMoney(o.total)}</span> },
               ]}
             />
             <Pagination {...pager} />

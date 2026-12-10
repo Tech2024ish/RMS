@@ -4,15 +4,18 @@ import { useWorkspace } from '../../../context/AppContexts'
 import { isUploadedCover } from '../../../data/api'
 import { attempt, useData } from '../../../data/store'
 import { formatDate } from '../../../utils/format'
+import { useT } from '../../../i18n/I18nProvider'
+import { translate } from '../../../i18n/runtime'
 
-const maxLength = (n) => (v) => (String(v ?? '').length > n ? `Use ${n} characters or fewer.` : '')
+const maxLength = (n) => (v) => (String(v ?? '').length > n ? translate('validation.maxLength', { count: n }) : '')
 
 export default function RestaurantProfile() {
   const { db, actions } = useData()
+  const { t, k } = useT('business.profile')
   const { restaurant, can } = useWorkspace()
   const toast = useToast()
   const editable = can('owner')
-  const tables = db.tables.filter((t) => t.restaurant_id === restaurant.id)
+  const tables = db.tables.filter((x) => x.restaurant_id === restaurant.id)
   const members = db.memberships.filter((m) => m.restaurant_id === restaurant.id)
 
   const form = useForm(
@@ -29,10 +32,10 @@ export default function RestaurantProfile() {
     },
     schema({
       // Limits of the restaurant record in the API (backend/domain/restaurants/models.py).
-      name: [rules.required('Restaurant name'), maxLength(150)],
-      phone: [(v) => (v && !/^[+\d][\d\s()-]{6,}$/.test(v) ? 'Enter a valid phone number.' : ''), maxLength(32)],
+      name: [rules.required(k('f.name')), maxLength(150)],
+      phone: [(v) => (v && !/^[+\d][\d\s()-]{6,}$/.test(v) ? t('validation.phoneInvalid') : ''), maxLength(32)],
       address: maxLength(255),
-      image: (v) => (v && /\s/.test(v.trim()) ? 'A web address cannot contain spaces.' : ''),
+      image: (v) => (v && /\s/.test(v.trim()) ? k('noSpaces') : ''),
     }),
   )
 
@@ -55,80 +58,79 @@ export default function RestaurantProfile() {
             image,
             tags: tags
               .split(',')
-              .map((t) => t.trim())
+              .map((tag) => tag.trim())
               .filter(Boolean),
           },
         }),
       {
       toast,
       setErrors: form.setErrors,
-      success: 'Restaurant profile saved',
+      success: k('saved'),
       },
     ),
   )
 
   return (
     <>
-      <PageHeader title="Restaurant profile" description="How your restaurant appears to guests and on receipts." />
+      <PageHeader title={k('title')} description={k('description')} />
       <div className="dash-grid">
-        <Card title="Business information" subtitle={editable ? undefined : 'Only the owner can edit these details.'}>
+        <Card title={k('business')} subtitle={editable ? undefined : k('ownerOnly')}>
           <form className="form-grid form-grid--2" onSubmit={save} noValidate>
-            <Field label="Restaurant name" required error={form.errors.name} className="span-2">
+            <Field label={k('f.name')} required error={form.errors.name} className="span-2">
               <Input {...form.bind('name')} disabled={!editable} />
             </Field>
-            <Field label="Cuisine" hint="Shown on your public listing.">
+            <Field label={k('f.cuisine')} hint={k('cuisineHint')}>
               <Input {...form.bind('cuisine')} disabled={!editable} />
             </Field>
-            <Field label="Phone" error={form.errors.phone}>
+            <Field label={t('auth.fields.phone')} error={form.errors.phone}>
               <Input type="tel" {...form.bind('phone')} disabled={!editable} />
             </Field>
-            <Field label="Address" className="span-2" error={form.errors.address}>
+            <Field label={k('f.address')} className="span-2" error={form.errors.address}>
               <Input {...form.bind('address')} disabled={!editable} />
             </Field>
-            <Field label="Neighbourhood" hint="Helps guests find you nearby.">
+            <Field label={k('f.neighborhood')} hint={k('neighborhoodHint')}>
               <Input {...form.bind('neighborhood')} disabled={!editable} />
             </Field>
-            <Field label="Price level">
+            <Field label={k('f.price')}>
               <Select {...form.bind('price_level')} disabled={!editable}>
-                <option value="1">$ · Budget</option>
-                <option value="2">$$ · Moderate</option>
-                <option value="3">$$$ · Upscale</option>
-                <option value="4">$$$$ · Fine dining</option>
+                {[1, 2, 3, 4].map((n) => (
+                  <option key={n} value={String(n)}>
+                    {'$'.repeat(n)} · {k(`price.${n}`)}
+                  </option>
+                ))}
               </Select>
             </Field>
-            <Field label="Tags" hint="Comma separated, e.g. Outdoor seating, Vegan options." error={form.errors.tags}>
+            <Field label={k('f.tags')} hint={k('tagsHint')} error={form.errors.tags}>
               <Input {...form.bind('tags')} disabled={!editable} />
             </Field>
             <CoverPhoto restaurant={restaurant} editable={editable} form={form} />
-            <Field label="Description" hint="A sentence or two about your food and atmosphere." className="span-2">
+            <Field label={t('business.menu.f.description')} hint={k('descriptionHint')} className="span-2">
               <Textarea rows={4} {...form.bind('description')} disabled={!editable} />
             </Field>
             {editable && (
               <div className="form-actions span-2">
                 <Button variant="secondary" onClick={form.reset}>
-                  Discard changes
+                  {k('discard')}
                 </Button>
-                <Button type="submit">Save profile</Button>
+                <Button type="submit">{k('save')}</Button>
               </div>
             )}
           </form>
         </Card>
         <div className="stack">
-          <Card title="Status">
+          <Card title={t('business.tables.f.status')}>
             <DetailList
               items={[
-                ['Listing', <StatusBadge key="s" status={restaurant.review_state ?? 'approved'} />],
-                ['Accepting guests', <StatusBadge key="a" status={restaurant.is_active ? 'active' : 'inactive'} />],
-                ['Created', formatDate(restaurant.created_at)],
-                ['Tables', tables.length],
-                ['Team members', members.length],
+                [k('listing'), <StatusBadge key="s" status={restaurant.review_state ?? 'approved'} />],
+                [k('accepting'), <StatusBadge key="a" status={restaurant.is_active ? 'active' : 'inactive'} />],
+                [t('business.inventoryItem.created'), formatDate(restaurant.created_at)],
+                [t('business.nav.tables'), tables.length],
+                [t('business.team.members'), members.length],
               ]}
             />
           </Card>
-          <Card title="Branches" subtitle="Each location is managed as its own restaurant.">
-            <p className="text-sm text-muted">
-              Add another location from the restaurant switcher in the sidebar. Every branch keeps its own menu, tables, team and reports, and you can move between them at any time.
-            </p>
+          <Card title={k('branches')} subtitle={k('branchesSubtitle')}>
+            <p className="text-sm text-muted">{k('branchesBody')}</p>
           </Card>
         </div>
       </div>
@@ -142,6 +144,7 @@ const MAX_BYTES = 5 * 1024 * 1024
 /** Cover photo: upload a file (stored by the API), or paste a link to one hosted elsewhere. */
 function CoverPhoto({ restaurant, editable, form }) {
   const { actions } = useData()
+  const { t, k } = useT('business.profile')
   const toast = useToast()
   const input = useRef(null)
   const [busy, setBusy] = useState(null)
@@ -155,14 +158,14 @@ function CoverPhoto({ restaurant, editable, form }) {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
-    if (!ACCEPTED.split(',').includes(file.type)) return setError('Choose a JPEG, PNG or WebP photo.')
-    if (file.size > MAX_BYTES) return setError('Choose a photo smaller than 5 MB.')
+    if (!ACCEPTED.split(',').includes(file.type)) return setError(t('business.menu.photoType'))
+    if (file.size > MAX_BYTES) return setError(t('business.menu.photoSize'))
     setError('')
     setBusy('upload')
     await attempt(() => actions.uploadCover(restaurant.id, file), {
       toast,
-      setErrors: (fields) => setError(fields.image ?? fields.detail ?? 'The photo could not be uploaded.'),
-      success: 'Cover photo uploaded',
+      setErrors: (fields) => setError(fields.image ?? fields.detail ?? k('uploadFailed')),
+      success: k('coverUploaded'),
     })
     setBusy(null)
   }
@@ -170,14 +173,14 @@ function CoverPhoto({ restaurant, editable, form }) {
   const remove = async () => {
     setError('')
     setBusy('remove')
-    await attempt(() => actions.removeCover(restaurant.id), { toast, success: 'Cover photo removed' })
+    await attempt(() => actions.removeCover(restaurant.id), { toast, success: k('coverRemoved') })
     setBusy(null)
   }
 
   return (
     <Field
-      label="Cover photo"
-      hint="A landscape photo of your food or dining room. JPEG, PNG or WebP up to 5 MB; large photos are resized."
+      label={k('cover')}
+      hint={k('coverHint')}
       error={error || form.errors.image}
       className="span-2"
     >
@@ -195,10 +198,10 @@ function CoverPhoto({ restaurant, editable, form }) {
           }}
         >
           {image && !broken ? (
-            <img src={image} alt={`${restaurant.name} cover`} onError={() => setBrokenSrc(image)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            <img src={image} alt={k('coverAlt', { name: restaurant.name })} onError={() => setBrokenSrc(image)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           ) : (
             <span className="text-sm text-muted row" style={{ '--gap': '8px' }}>
-              <Icon name="upload" size={18} /> {image ? 'This link does not open as an image.' : 'No cover photo yet'}
+              <Icon name="upload" size={18} /> {image ? k('brokenLink') : k('noCover')}
             </span>
           )}
         </div>
@@ -207,11 +210,11 @@ function CoverPhoto({ restaurant, editable, form }) {
             <input ref={input} type="file" accept={ACCEPTED} hidden onChange={choose} />
             <div className="row" style={{ '--gap': '8px', flexWrap: 'wrap' }}>
               <Button variant="secondary" icon="upload" loading={busy === 'upload'} disabled={Boolean(busy)} onClick={() => input.current?.click()}>
-                {image ? 'Replace photo' : 'Upload photo'}
+                {image ? t('business.menu.replacePhoto') : k('uploadPhoto')}
               </Button>
               {image && (
                 <Button variant="ghost" icon="trash" loading={busy === 'remove'} disabled={Boolean(busy)} onClick={remove}>
-                  Remove
+                  {t('ui.remove')}
                 </Button>
               )}
             </div>
@@ -219,8 +222,8 @@ function CoverPhoto({ restaurant, editable, form }) {
               <Input
                 {...form.bind('image')}
                 inputMode="url"
-                placeholder="Or paste a link to a photo, e.g. www.example.com/cover.jpg"
-                aria-label="Cover photo link"
+                placeholder={k('linkPlaceholder')}
+                aria-label={k('linkLabel')}
               />
             )}
           </>

@@ -13,6 +13,7 @@ import { createRemoteActions, createRemoteDb } from './remote'
 import { createCustomerActions, createCustomerDb } from './customer'
 import { createAdminActions, createAdminDb } from './admin'
 import { setPlatformCurrency } from '../utils/format'
+import { translate } from '../i18n/runtime'
 import { useToast } from '../components/ui/Toast'
 
 const EXPERIENCE_KEY = 'rms.experience'
@@ -145,7 +146,7 @@ export function DataProvider({ children }) {
     () =>
       onSessionExpired(() => {
         setApiSession(null)
-        setSessionNotice('Your session expired. Please sign in again.')
+        setSessionNotice(translate('auth.signIn.sessionExpired'))
       }),
     [setApiSession],
   )
@@ -180,7 +181,7 @@ export function DataProvider({ children }) {
           if (experience === 'admin' && !user.is_platform_admin) {
             clearTokens()
             setApiSession(null)
-            throw new ValidationError({ detail: 'This account is not a platform administrator.' }, 403)
+            throw new ValidationError({ detail: translate('ui.errors.notAdmin') }, 403)
           }
           if (experience === 'business') await remoteActions.loadWorkspaces()
           return user
@@ -338,7 +339,7 @@ export function attempt(fn, { toast, setErrors, success } = {}) {
       return result.then(done, (err) => {
         if (err instanceof ValidationError) return fail(err)
         console.error(err)
-        toast?.error('Something went wrong. Please try again.')
+        toast?.error(translate('ui.errors.generic'))
         return undefined
       })
     }

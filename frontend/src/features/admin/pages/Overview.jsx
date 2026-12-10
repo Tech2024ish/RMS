@@ -4,10 +4,13 @@ import { Alert, Badge, ButtonLink, Card, Icon, PageHeader, StatCard, StatusBadge
 import { BarChart, TrendChart } from '../../../components/charts/Charts'
 import { useData } from '../../../data/store'
 import { change, ordersInRange, performance } from '../../../data/selectors'
-import { addDays, formatDate, formatMoney, formatNumber, formatRelative, formatShortDate, fullName, humanize, toISODate, today } from '../../../utils/format'
+import { addDays, formatDate, formatMoney, formatNumber, formatRelative, formatShortDate, fullName, toISODate, today } from '../../../utils/format'
+import { useT } from '../../../i18n/I18nProvider'
+import { codeLabel } from '../../../i18n/labels'
 
 export default function Overview() {
   const { db, version } = useData()
+  const { t, k } = useT('admin.overview')
 
   const d = useMemo(() => {
     const end = today()
@@ -46,45 +49,45 @@ export default function Overview() {
 
   return (
     <>
-      <PageHeader title="Platform overview" description="Health and growth across every restaurant on RMS." actions={<ButtonLink to="/admin/financial-reports" variant="secondary" icon="download">Reports</ButtonLink>} />
+      <PageHeader title={k('title')} description={k('description')} actions={<ButtonLink to="/admin/financial-reports" variant="secondary" icon="download">{k('reports')}</ButtonLink>} />
 
       {d.security.some((e) => e.severity === 'high') && (
         <div style={{ marginBottom: 20 }}>
-          <Alert tone="danger" title={`${d.security.filter((e) => e.severity === 'high').length} high-severity security alerts need review`}>
-            <Link to="/admin/security" style={{ textDecoration: 'underline' }}>Open security events</Link>
+          <Alert tone="danger" title={k('highAlerts', { count: d.security.filter((e) => e.severity === 'high').length })}>
+            <Link to="/admin/security" style={{ textDecoration: 'underline' }}>{k('openSecurity')}</Link>
           </Alert>
         </div>
       )}
 
       <div className="grid grid--4" style={{ marginBottom: 16 }}>
-        <StatCard label="Registered restaurants" icon="store" value={db.restaurants.length} hint={`${d.activeRestaurants.length} live · ${d.pending.length} in review`} />
-        <StatCard label="Business accounts" icon="building" value={d.businesses.length} hint={`${db.memberships.length} memberships`} />
-        <StatCard label="Customers" icon="users" value={formatNumber(d.customers.length)} hint={`${d.customers.filter((u) => !u.is_active).length} deactivated`} />
-        <StatCard label="Orders · 30 days" icon="receipt" value={formatNumber(d.perf.total_orders)} delta={change(d.perf.total_orders, d.prevPerf.total_orders)} />
+        <StatCard label={k('restaurants')} icon="store" value={db.restaurants.length} hint={k('restaurantsHint', { live: d.activeRestaurants.length, review: d.pending.length })} />
+        <StatCard label={k('businesses')} icon="building" value={d.businesses.length} hint={k('memberships', { count: db.memberships.length })} />
+        <StatCard label={k('customers')} icon="users" value={formatNumber(d.customers.length)} hint={k('deactivated', { count: d.customers.filter((u) => !u.is_active).length })} />
+        <StatCard label={t('business.overview.orders30')} icon="receipt" value={formatNumber(d.perf.total_orders)} delta={change(d.perf.total_orders, d.prevPerf.total_orders)} />
       </div>
       <div className="grid grid--4" style={{ marginBottom: 24 }}>
-        <StatCard label="Gross order value · 30 days" icon="wallet" value={formatMoney(d.perf.gross_sales, { compact: true })} delta={change(d.perf.gross_sales, d.prevPerf.gross_sales)} />
-        <StatCard label="Payments recorded" icon="card" value={formatMoney(d.perf.amount_collected, { compact: true })} hint="Across all restaurants" />
-        <StatCard label="Outstanding" icon="alert" value={formatMoney(d.perf.outstanding_amount, { compact: true })} hint={`${d.perf.unpaid_order_count} unpaid orders`} />
-        <StatCard label="Open security alerts" icon="shield" value={d.security.length} hint="Unresolved events" />
+        <StatCard label={k('gov30')} icon="wallet" value={formatMoney(d.perf.gross_sales, { compact: true })} delta={change(d.perf.gross_sales, d.prevPerf.gross_sales)} />
+        <StatCard label={k('paymentsRecorded')} icon="card" value={formatMoney(d.perf.amount_collected, { compact: true })} hint={k('acrossRestaurants')} />
+        <StatCard label={t('business.orderDetail.outstanding')} icon="alert" value={formatMoney(d.perf.outstanding_amount, { compact: true })} hint={k('unpaidOrders', { count: d.perf.unpaid_order_count })} />
+        <StatCard label={k('openAlerts')} icon="shield" value={d.security.length} hint={k('unresolved')} />
       </div>
 
       <div className="dash-grid" style={{ marginBottom: 16 }}>
-        <Card title="Platform order volume" subtitle="Gross order value per day, last 30 days">
+        <Card title={k('volume')} subtitle={k('volumeSubtitle')}>
           <TrendChart
             data={d.byDay.map((x) => ({ label: x.label, gross: x.gross }))}
-            series={[{ key: 'gross', label: 'Gross order value', color: 'var(--chart-2)' }]}
+            series={[{ key: 'gross', label: k('gov'), color: 'var(--chart-2)' }]}
             formatValue={(v) => formatMoney(v)}
             formatAxis={(v) => formatMoney(v, { compact: true })}
           />
         </Card>
-        <Card title="Registration trend" subtitle="New accounts and restaurants per month">
+        <Card title={k('registrations')} subtitle={k('registrationsSubtitle')}>
           <BarChart data={d.months} color="var(--chart-1)" />
         </Card>
       </div>
 
       <div className="dash-grid">
-        <Card title="Registration review queue" action={<ButtonLink to="/admin/restaurants?state=pending_review" variant="tertiary" size="sm" trailingIcon="arrowRight">Review all</ButtonLink>}>
+        <Card title={k('queue')} action={<ButtonLink to="/admin/restaurants?state=pending_review" variant="tertiary" size="sm" trailingIcon="arrowRight">{k('reviewAll')}</ButtonLink>}>
           {d.pending.length ? (
             d.pending.map((r) => (
               <Link key={r.id} to={`/admin/restaurants/${r.id}`} className="list-row">
@@ -94,26 +97,26 @@ export default function Overview() {
                 <div className="spacer">
                   <p className="list-row__title">{r.name}</p>
                   <p className="list-row__meta">
-                    {r.address} · submitted {formatRelative(r.created_at)}
+                    {r.address} · {k('submitted', { when: formatRelative(r.created_at) })}
                   </p>
                 </div>
                 <StatusBadge status="pending_review" />
               </Link>
             ))
           ) : (
-            <p className="text-sm text-muted">No restaurants waiting for review.</p>
+            <p className="text-sm text-muted">{k('queueEmpty')}</p>
           )}
-          <h3 className="card__title" style={{ margin: '24px 0 4px' }}>System activity</h3>
+          <h3 className="card__title" style={{ margin: '24px 0 4px' }}>{k('activity')}</h3>
           {d.activity.map((e) => (
             <div key={e.id} className="list-row">
               <span className="spacer text-sm">
-                <span className="strong">{fullName({ first_name: e.actor_first_name, last_name: e.actor_last_name, email: e.actor_email })}</span> <span className="text-muted">{humanize(e.action).toLowerCase()}</span>
+                <span className="strong">{fullName({ first_name: e.actor_first_name, last_name: e.actor_last_name, email: e.actor_email })}</span> <span className="text-muted">· {codeLabel('audit', e.action)}</span>
               </span>
               <span className="list-row__meta">{formatRelative(e.created_at)}</span>
             </div>
           ))}
         </Card>
-        <Card title="Security alerts" action={<Badge tone={d.security.length ? 'danger' : 'success'}>{d.security.length} open</Badge>}>
+        <Card title={k('securityAlerts')} action={<Badge tone={d.security.length ? 'danger' : 'success'}>{k('openCount', { count: d.security.length })}</Badge>}>
           {d.security.length ? (
             d.security.map((e) => (
               <Link key={e.id} to="/admin/security" className="list-row" style={{ alignItems: 'flex-start' }}>
@@ -127,7 +130,7 @@ export default function Overview() {
               </Link>
             ))
           ) : (
-            <p className="text-sm text-muted">No open alerts.</p>
+            <p className="text-sm text-muted">{k('noAlerts')}</p>
           )}
         </Card>
       </div>

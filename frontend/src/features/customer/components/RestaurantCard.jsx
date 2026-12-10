@@ -3,6 +3,9 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Icon, StarIcon, useToast } from '../../../components/ui'
 import { attempt, useData } from '../../../data/store'
 import { formatNumber } from '../../../utils/format'
+import { useT } from '../../../i18n/I18nProvider'
+import { translate } from '../../../i18n/runtime'
+import { cuisineLabel } from '../../shared/cuisines'
 
 /** Restaurant photo with a branded fallback when the image is missing or fails. */
 export function Media({ src, alt = '', icon = 'utensils' }) {
@@ -20,7 +23,7 @@ export function Media({ src, alt = '', icon = 'utensils' }) {
 export const priceLevel = (n) => '$'.repeat(n)
 
 export function Rating({ value, count }) {
-  if (!value) return <span className="text-subtle">New</span>
+  if (!value) return <span className="text-subtle">{translate('customer.card.new')}</span>
   return (
     <span className="rating">
       <StarIcon />
@@ -32,6 +35,7 @@ export function Rating({ value, count }) {
 
 export function FavoriteButton({ restaurant }) {
   const { user, session, actions } = useData()
+  const { k } = useT('customer.card')
   const toast = useToast()
   const navigate = useNavigate()
   const active = Boolean(user?.favorites?.includes(restaurant.id))
@@ -40,12 +44,12 @@ export function FavoriteButton({ restaurant }) {
       type="button"
       className="r-card__fav"
       aria-pressed={active}
-      aria-label={active ? `Remove ${restaurant.name} from favorites` : `Save ${restaurant.name} to favorites`}
+      aria-label={active ? k('unsave', { name: restaurant.name }) : k('save', { name: restaurant.name })}
       onClick={(e) => {
         e.preventDefault()
         e.stopPropagation()
         if (session?.experience !== 'customer') return navigate('/sign-in', { state: { from: '/eat/favorites' } })
-        attempt(() => actions.toggleFavorite(restaurant.id), { toast, success: active ? 'Removed from favorites' : 'Saved to favorites' })
+        attempt(() => actions.toggleFavorite(restaurant.id), { toast, success: active ? k('unsaved') : k('saved') })
       }}
     >
       <Icon name="heart" size={18} />
@@ -54,6 +58,7 @@ export function FavoriteButton({ restaurant }) {
 }
 
 export function RestaurantCard({ restaurant }) {
+  const { k } = useT('customer.card')
   return (
     <Link to={`/eat/r/${restaurant.id}`} className="r-card">
       <div className="r-card__media">
@@ -66,7 +71,7 @@ export function RestaurantCard({ restaurant }) {
           <Rating value={restaurant.rating} />
         </div>
         <p className="r-card__meta">
-          <span>{restaurant.cuisine}</span>
+          <span>{cuisineLabel(restaurant.cuisine)}</span>
           <span className="dot-sep">{priceLevel(restaurant.price_level)}</span>
           <span className="dot-sep">{restaurant.neighborhood}</span>
         </p>
@@ -74,7 +79,7 @@ export function RestaurantCard({ restaurant }) {
           <Icon name="clock" size={14} /> {restaurant.opening_hours}
           {restaurant.accepts_reservations && (
             <span className="dot-sep" style={{ color: 'var(--color-success)' }}>
-              Takes bookings
+              {k('takesBookings')}
             </span>
           )}
         </p>

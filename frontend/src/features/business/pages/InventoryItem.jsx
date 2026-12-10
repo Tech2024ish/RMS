@@ -21,13 +21,16 @@ import { BarChart } from '../../../components/charts/Charts'
 import { useWorkspace } from '../../../context/AppContexts'
 import { attempt, useData } from '../../../data/store'
 import { INVENTORY_UNITS, movementsFor, MOVEMENT_TYPES, stockLevel } from '../../../data/selectors'
-import { addDays, formatDate, formatDateTime, formatNumber, formatShortDate, fullName, humanize, toISODate, toNumber } from '../../../utils/format'
+import { addDays, formatDate, formatDateTime, formatNumber, formatShortDate, fullName, toISODate, toNumber } from '../../../utils/format'
+import { useT } from '../../../i18n/I18nProvider'
+import { codeLabel } from '../../../i18n/labels'
 import { StockMovementModal } from '../components/StockMovementModal'
 import { DAY_MS, useNow } from '../../../utils/useNow'
 
 export default function InventoryItemPage() {
   const { itemId } = useParams()
   const { db, actions } = useData()
+  const { t, k } = useT('business.inventoryItem')
   const { rid, allowed } = useWorkspace()
   const toast = useToast()
   const [moving, setMoving] = useState(null)
@@ -38,7 +41,7 @@ export default function InventoryItemPage() {
   const now = useNow()
 
   const raw = db.inventory.find((i) => i.id === Number(itemId) && i.restaurant_id === rid)
-  if (!raw) return <EmptyState icon="package" title="Item not found" action={<ButtonLink to="/app/inventory" variant="secondary">Back to inventory</ButtonLink>} />
+  if (!raw) return <EmptyState icon="package" title={k('notFound')} action={<ButtonLink to="/app/inventory" variant="secondary">{k('back')}</ButtonLink>} />
   const item = { ...raw, ...stockLevel(db, raw) }
   const movements = movementsFor(db, item.id)
   const visible = type === 'all' ? movements : movements.filter((m) => m.movement_type === type)
@@ -59,49 +62,49 @@ export default function InventoryItemPage() {
   return (
     <>
       <PageHeader
-        breadcrumbs={[{ label: 'Inventory', to: '/app/inventory' }, { label: item.name }]}
+        breadcrumbs={[{ label: t('business.nav.inventory'), to: '/app/inventory' }, { label: item.name }]}
         title={item.name}
-        description={`Measured in ${INVENTORY_UNITS.find((u) => u.value === item.unit)?.label.toLowerCase()}`}
+        description={k('measuredIn', { unit: INVENTORY_UNITS.find((u) => u.value === item.unit)?.label.toLowerCase() })}
         actions={
           item.is_active &&
           manager && (
             <>
               <Button variant="secondary" onClick={() => setMoving('waste')}>
-                Record waste
+                {k('recordWaste')}
               </Button>
               <Button icon="plus" onClick={() => setMoving('receipt')}>
-                Receive stock
+                {k('receive')}
               </Button>
             </>
           )
         }
       />
       <div className="grid grid--4" style={{ marginBottom: 24 }}>
-        <StatCard label="On hand" icon="package" value={`${formatNumber(item.balance, 2)} ${item.unit}`} hint={<StatusBadge status={item.status} />} />
-        <StatCard label="Used · 30 days" icon="utensils" value={`${formatNumber(used30, 2)} ${item.unit}`} hint={`≈ ${formatNumber(daily, 2)} ${item.unit} a day`} />
-        <StatCard label="Wasted · 30 days" icon="trash" value={`${formatNumber(wasted30, 2)} ${item.unit}`} hint={used30 ? `${formatNumber((wasted30 / (used30 + wasted30)) * 100, 1)}% of outflow` : 'No usage yet'} />
-        <StatCard label="Days of cover" icon="clock" value={daysLeft === null ? '—' : daysLeft} hint="At the current usage rate" />
+        <StatCard label={k('onHand')} icon="package" value={`${formatNumber(item.balance, 2)} ${item.unit}`} hint={<StatusBadge status={item.status} />} />
+        <StatCard label={k('used30')} icon="utensils" value={`${formatNumber(used30, 2)} ${item.unit}`} hint={k('perDay', { amount: formatNumber(daily, 2), unit: item.unit })} />
+        <StatCard label={k('wasted30')} icon="trash" value={`${formatNumber(wasted30, 2)} ${item.unit}`} hint={used30 ? k('ofOutflow', { percent: formatNumber((wasted30 / (used30 + wasted30)) * 100, 1) }) : k('noUsage')} />
+        <StatCard label={k('cover')} icon="clock" value={daysLeft === null ? '—' : daysLeft} hint={k('coverHint')} />
       </div>
 
       <div className="dash-grid">
         <div className="stack">
-          <Card title="Daily outflow" subtitle="Issues and waste, last 14 days">
+          <Card title={k('outflow')} subtitle={k('outflowSubtitle')}>
             <BarChart data={usage} formatValue={(v) => `${formatNumber(v, 1)}`} color="var(--chart-3)" />
           </Card>
-          <Card flush title="Stock movements" subtitle="Every change to this item’s balance, newest first">
+          <Card flush title={k('movements')} subtitle={k('movementsSubtitle')}>
             <div className="toolbar">
-              <SegmentedControl label="Movement type" value={type} onChange={setType} options={[{ value: 'all', label: 'All' }, ...MOVEMENT_TYPES]} />
+              <SegmentedControl label={t('business.stock.type')} value={type} onChange={setType} options={[{ value: 'all', label: t('ui.all') }, ...MOVEMENT_TYPES]} />
             </div>
             <DataTable
-              caption="Stock movements"
+              caption={k('movements')}
               rows={visible}
-              empty={<EmptyState icon="refresh" title="No movements yet" body="Receive stock to set the opening balance." />}
+              empty={<EmptyState icon="refresh" title={k('noMovements')} body={k('noMovementsBody')} />}
               columns={[
-                { key: 'created_at', header: 'When', primary: true, render: (m) => formatDateTime(m.created_at) },
-                { key: 'type', header: 'Type', render: (m) => humanize(m.movement_type) },
+                { key: 'created_at', header: k('col.when'), primary: true, render: (m) => formatDateTime(m.created_at) },
+                { key: 'type', header: k('col.type'), render: (m) => codeLabel('movement', m.movement_type) },
                 {
                   key: 'delta',
-                  header: 'Change',
+                  header: k('col.change'),
                   align: 'right',
                   render: (m) => (
                     <span className="tabular strong" style={{ color: toNumber(m.quantity_delta) >= 0 ? 'var(--color-success)' : 'var(--color-danger)' }}>
@@ -110,44 +113,44 @@ export default function InventoryItemPage() {
                     </span>
                   ),
                 },
-                { key: 'reference', header: 'Reference', render: (m) => <span className="mono">{m.reference || '—'}</span> },
-                { key: 'notes', header: 'Notes', mobile: false, render: (m) => <span className="text-muted">{m.notes || '—'}</span> },
-                { key: 'by', header: 'By', mobile: false, render: (m) => fullName(db.users.find((u) => u.id === m.recorded_by_id)) },
+                { key: 'reference', header: t('business.stock.reference'), render: (m) => <span className="mono">{m.reference || '—'}</span> },
+                { key: 'notes', header: t('business.stock.notes'), mobile: false, render: (m) => <span className="text-muted">{m.notes || '—'}</span> },
+                { key: 'by', header: t('business.orderDetail.col.by'), mobile: false, render: (m) => fullName(db.users.find((u) => u.id === m.recorded_by_id)) },
               ]}
             />
           </Card>
         </div>
         <div className="stack">
-          <Card title="Details">
+          <Card title={k('details')}>
             <DetailList
               items={[
-                ['Status', <StatusBadge key="s" status={item.status} />],
-                ['Unit', item.unit],
-                ['Reorder level', item.reorder_level !== null && item.reorder_level !== undefined ? `${formatNumber(item.reorder_level, 3)} ${item.unit}` : 'Not set'],
-                ['Movements', movements.length],
-                ['Created', formatDate(item.created_at)],
+                [t('business.inventory.col.status'), <StatusBadge key="s" status={item.status} />],
+                [k('unit'), item.unit],
+                [t('business.inventory.f.reorder'), item.reorder_level !== null && item.reorder_level !== undefined ? `${formatNumber(item.reorder_level, 3)} ${item.unit}` : k('notSet')],
+                [k('movements'), movements.length],
+                [k('created'), formatDate(item.created_at)],
               ]}
             />
           </Card>
           {manager && (
-            <Card title="Settings">
+            <Card title={t('business.nav.settings')}>
               <div className="stack">
-                <Field label="Name">
+                <Field label={t('business.inventory.f.name')}>
                   <Input value={name ?? item.name} onChange={(e) => setName(e.target.value)} />
                 </Field>
-                <Field label="Unit" hint={movements.length ? 'Locked: stock has already been recorded in this unit.' : undefined}>
-                  <Select value={item.unit} disabled={movements.length > 0} options={INVENTORY_UNITS} onChange={(e) => attempt(() => actions.saveInventoryItem(rid, { unit: e.target.value, name: item.name }, item.id), { toast, success: 'Unit updated' })} />
+                <Field label={k('unit')} hint={movements.length ? k('unitLocked') : undefined}>
+                  <Select value={item.unit} disabled={movements.length > 0} options={INVENTORY_UNITS} onChange={(e) => attempt(() => actions.saveInventoryItem(rid, { unit: e.target.value, name: item.name }, item.id), { toast, success: k('unitUpdated') })} />
                 </Field>
-                <Field label="Reorder level" hint="Low-stock alerts are sent to leaders who opted in. Leave empty to turn off.">
+                <Field label={t('business.inventory.f.reorder')} hint={k('reorderHint')}>
                   <div className="row" style={{ '--gap': '8px' }}>
                     <Input type="number" inputMode="decimal" min="0" step="0.001" value={level ?? item.reorder_level ?? ''} onChange={(e) => setLevel(e.target.value)} style={{ flex: 1 }} />
                     <Button
                       variant="secondary"
                       size="sm"
                       disabled={level === null}
-                      onClick={async () => (await attempt(() => actions.saveInventoryItem(rid, { name: item.name, reorder_level: level }, item.id), { toast, success: 'Reorder level saved' })) && setLevel(null)}
+                      onClick={async () => (await attempt(() => actions.saveInventoryItem(rid, { name: item.name, reorder_level: level }, item.id), { toast, success: k('reorderSaved') })) && setLevel(null)}
                     >
-                      Save
+                      {t('ui.save')}
                     </Button>
                   </div>
                 </Field>
@@ -156,12 +159,12 @@ export default function InventoryItemPage() {
                     variant="secondary"
                     size="sm"
                     disabled={!name || name === item.name}
-                    onClick={async () => (await attempt(() => actions.saveInventoryItem(rid, { name }, item.id), { toast, success: 'Item renamed' })) && setName(null)}
+                    onClick={async () => (await attempt(() => actions.saveInventoryItem(rid, { name }, item.id), { toast, success: k('renamed') })) && setName(null)}
                   >
-                    Save name
+                    {k('saveName')}
                   </Button>
-                  <Button variant="ghost" size="sm" onClick={() => (item.is_active ? setArchiving(true) : attempt(() => actions.saveInventoryItem(rid, { name: item.name, is_active: true }, item.id), { toast, success: 'Item restored' }))}>
-                    {item.is_active ? 'Archive item' : 'Restore item'}
+                  <Button variant="ghost" size="sm" onClick={() => (item.is_active ? setArchiving(true) : attempt(() => actions.saveInventoryItem(rid, { name: item.name, is_active: true }, item.id), { toast, success: k('restored') }))}>
+                    {item.is_active ? k('archive') : k('restore')}
                   </Button>
                 </div>
               </div>
@@ -176,12 +179,12 @@ export default function InventoryItemPage() {
         tone="warning"
         onClose={() => setArchiving(false)}
         onConfirm={() => {
-          attempt(() => actions.saveInventoryItem(rid, { name: item.name, is_active: false }, item.id), { toast, success: `${item.name} archived` })
+          attempt(() => actions.saveInventoryItem(rid, { name: item.name, is_active: false }, item.id), { toast, success: k('archived', { name: item.name }) })
           setArchiving(false)
         }}
-        title={`Archive ${item.name}?`}
-        body="Archived items are hidden from stock counts and alerts. Their movement history is kept and you can restore them later."
-        confirmLabel="Archive"
+        title={k('archiveTitle', { name: item.name })}
+        body={k('archiveBody')}
+        confirmLabel={k('archiveConfirm')}
       />
     </>
   )

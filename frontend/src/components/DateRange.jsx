@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react'
 import { Input, SegmentedControl } from './ui'
 import { addDays, formatShortDate, parseDate, toISODate } from '../utils/format'
+import { useI18n } from '../i18n/I18nProvider'
 
 const PRESETS = [
-  { value: '7d', label: '7 days', days: 7 },
-  { value: '30d', label: '30 days', days: 30 },
-  { value: '60d', label: '60 days', days: 60 },
-  { value: 'custom', label: 'Custom' },
+  { value: '7d', days: 7 },
+  { value: '30d', days: 30 },
+  { value: '60d', days: 60 },
+  { value: 'custom' },
 ]
 
 /**
@@ -29,23 +30,25 @@ export function useDateRange(initial = '30d') {
 }
 
 export function DateRangeFilter({ range }) {
+  const { t } = useI18n()
+  const options = PRESETS.map((p) => ({ value: p.value, label: p.days ? t('ui.dateRange.days', { count: p.days }) : t('ui.dateRange.custom') }))
   return (
     <div className="row row--wrap">
-      <SegmentedControl label="Date range" value={range.preset} onChange={range.setPreset} options={PRESETS} />
+      <SegmentedControl label={t('ui.dateRange.label')} value={range.preset} onChange={range.setPreset} options={options} />
       {range.preset === 'custom' && (
         <div className="row">
           <Input
             type="date"
-            aria-label="Start date"
+            aria-label={t('ui.dateRange.start')}
             value={range.custom.start}
             max={range.custom.end}
             onChange={(e) => range.setCustom((c) => ({ ...c, start: e.target.value }))}
             style={{ width: 160 }}
           />
-          <span className="text-subtle">to</span>
+          <span className="text-subtle">{t('ui.dateRange.to')}</span>
           <Input
             type="date"
-            aria-label="End date"
+            aria-label={t('ui.dateRange.end')}
             value={range.custom.end}
             min={range.custom.start}
             max={toISODate(new Date())}
