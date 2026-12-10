@@ -5,6 +5,8 @@ import { attempt, useData } from '../../../data/store'
 import { availability, publicRestaurants } from '../../../data/selectors'
 import { addDays, formatDate, formatTime, formatWeekday, parseDate, toISODate, today } from '../../../utils/format'
 import { Media } from '../components/RestaurantCard'
+import { useT } from '../../../i18n/I18nProvider'
+import { translate } from '../../../i18n/runtime'
 
 function SlotGroup({ title, items, selected, onSelect }) {
   return (
@@ -18,7 +20,7 @@ function SlotGroup({ title, items, selected, onSelect }) {
             className="slot"
             disabled={!s.available}
             aria-pressed={selected === s.time}
-            aria-label={`${formatTime(s.time)}${s.available ? '' : ', unavailable'}`}
+            aria-label={s.available ? formatTime(s.time) : translate('customer.book.slotUnavailable', { time: formatTime(s.time) })}
             onClick={() => onSelect(s.time)}
           >
             {formatTime(s.time)}
@@ -32,6 +34,7 @@ function SlotGroup({ title, items, selected, onSelect }) {
 export default function Book() {
   const { restaurantId } = useParams()
   const { db, version, user, actions } = useData()
+  const { t, k } = useT('customer.book')
   const navigate = useNavigate()
   const toast = useToast()
   const rid = Number(restaurantId)
@@ -45,12 +48,12 @@ export default function Book() {
   const slots = useMemo(() => availability(db, rid, date, party), [db, version, rid, date, party]) // eslint-disable-line react-hooks/exhaustive-deps
   const { loadAvailability } = actions
   useEffect(() => {
-    loadAvailability?.(rid, date, party).catch(() => setError('Could not load availability. Please try again.'))
+    loadAvailability?.(rid, date, party).catch(() => setError(translate('customer.book.availabilityFailed')))
   }, [loadAvailability, rid, date, party])
 
-  if (!restaurant) return <EmptyState icon="store" title="Restaurant not found" action={<ButtonLink to="/eat/discover" variant="secondary">Discover</ButtonLink>} />
+  if (!restaurant) return <EmptyState icon="store" title={t('admin.restaurants.notFound')} action={<ButtonLink to="/eat/discover" variant="secondary">{t('customer.nav.discover')}</ButtonLink>} />
   if (!restaurant.accepts_reservations) {
-    return <EmptyState icon="calendar" title={`${restaurant.name} does not take reservations`} body="Walk in any time during opening hours." action={<ButtonLink to={`/eat/r/${rid}`} variant="secondary">Back to restaurant</ButtonLink>} />
+    return <EmptyState icon="calendar" title={k('noReservations', { name: restaurant.name })} body={k('walkIn')} action={<ButtonLink to={`/eat/r/${rid}`} variant="secondary">{k('back')}</ButtonLink>} />
   }
 
   const days = Array.from({ length: 14 }, (_, i) => toISODate(addDays(parseDate(today()), i)))
@@ -59,7 +62,7 @@ export default function Book() {
   const none = slots.every((s) => !s.available)
 
   const book = async () => {
-    if (!time) return setError('Choose a time to continue.')
+    if (!time) return setError(k('chooseTime'))
     const res = await attempt(() => actions.bookTable(rid, { reservation_date: date, start_time: time, party_size: party, notes }), {
       toast,
       setErrors: (e) => setError(Object.values(e)[0]),
@@ -69,52 +72,52 @@ export default function Book() {
 
   return (
     <>
-      <PageHeader breadcrumbs={[{ label: restaurant.name, to: `/eat/r/${rid}` }, { label: 'Book a table' }]} title="Book a table" description={`${restaurant.name} · ${restaurant.address}`} />
+      <PageHeader breadcrumbs={[{ label: restaurant.name, to: `/eat/r/${rid}` }, { label: t('customer.restaurant.book') }]} title={t('customer.restaurant.book')} description={`${restaurant.name} · ${restaurant.address}`} />
       <div className="r-layout" style={{ marginTop: 0 }}>
         <div className="stack" style={{ '--gap': '28px' }}>
           <section>
-            <h2 className="c-section__title" style={{ marginBottom: 12 }}>1. Date</h2>
-            <div className="date-strip chips" role="group" aria-label="Date">
+            <h2 className="c-section__title" style={{ marginBottom: 12 }}>{k('step.date')}</h2>
+            <div className="date-strip chips" role="group" aria-label={k('date')}>
               {days.map((d) => (
                 <button key={d} type="button" className="chip" aria-pressed={d === date} onClick={() => [setDate(d), setTime('')]} style={{ height: 56, flexDirection: 'column', gap: 0, justifyContent: 'center' }}>
-                  <span className="text-xs">{d === today() ? 'Today' : formatWeekday(d).split(',')[0]}</span>
+                  <span className="text-xs">{d === today() ? k('today') : formatWeekday(d).split(',')[0]}</span>
                   <span className="strong">{formatDate(d, { month: 'short', day: 'numeric' })}</span>
                 </button>
               ))}
             </div>
           </section>
           <section>
-            <h2 className="c-section__title" style={{ marginBottom: 12 }}>2. Party size</h2>
-            <div className="party-picker" role="group" aria-label="Party size">
+            <h2 className="c-section__title" style={{ marginBottom: 12 }}>{k('step.party')}</h2>
+            <div className="party-picker" role="group" aria-label={k('party')}>
               {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-                <button key={n} type="button" aria-pressed={party === n} onClick={() => [setParty(n), setTime('')]} aria-label={`${n} ${n === 1 ? 'guest' : 'guests'}`}>
+                <button key={n} type="button" aria-pressed={party === n} onClick={() => [setParty(n), setTime('')]} aria-label={t('business.guests', { count: n })}>
                   {n}
                 </button>
               ))}
             </div>
-            <p className="field__hint" style={{ marginTop: 8 }}>For groups larger than 8, call {restaurant.phone}.</p>
+            <p className="field__hint" style={{ marginTop: 8 }}>{k('largeGroups', { phone: restaurant.phone })}</p>
           </section>
           <section className="stack">
-            <h2 className="c-section__title">3. Time</h2>
+            <h2 className="c-section__title">{k('step.time')}</h2>
             {none ? (
-              <Alert tone="warning" title="Fully booked">No tables for {party} on this day. Try another date or a smaller party.</Alert>
+              <Alert tone="warning" title={k('full')}>{k('fullBody', { count: party })}</Alert>
             ) : (
               <>
-                <SlotGroup title="Lunch" items={lunch} selected={time} onSelect={(v) => [setTime(v), setError('')]} />
-                <SlotGroup title="Dinner" items={dinner} selected={time} onSelect={(v) => [setTime(v), setError('')]} />
+                <SlotGroup title={k('lunch')} items={lunch} selected={time} onSelect={(v) => [setTime(v), setError('')]} />
+                <SlotGroup title={k('dinner')} items={dinner} selected={time} onSelect={(v) => [setTime(v), setError('')]} />
               </>
             )}
           </section>
           <section>
-            <h2 className="c-section__title" style={{ marginBottom: 12 }}>4. Details</h2>
+            <h2 className="c-section__title" style={{ marginBottom: 12 }}>{k('step.details')}</h2>
             <div className="form-grid form-grid--2">
-              <Field label="Name">
+              <Field label={t('admin.messages.name')}>
                 <Input value={`${user.first_name} ${user.last_name}`.trim()} disabled />
               </Field>
-              <Field label="Email">
+              <Field label={t('auth.fields.email')}>
                 <Input value={user.email} disabled />
               </Field>
-              <Field label="Special requests" hint="Allergies, occasions or seating preferences." className="span-2">
+              <Field label={k('requests')} hint={k('requestsHint')} className="span-2">
                 <Textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
               </Field>
             </div>
@@ -129,18 +132,18 @@ export default function Book() {
             <div style={{ margin: '16px 0' }}>
               <DetailList
                 items={[
-                  ['Date', formatDate(date, { weekday: 'short', month: 'short', day: 'numeric' })],
-                  ['Guests', party],
-                  ['Time', time ? formatTime(time) : '—'],
-                  ['Table held for', '2 hours'],
+                  [k('date'), formatDate(date, { weekday: 'short', month: 'short', day: 'numeric' })],
+                  [k('guests'), party],
+                  [k('time'), time ? formatTime(time) : '—'],
+                  [k('heldFor'), k('twoHours')],
                 ]}
               />
             </div>
             {error && <div style={{ marginBottom: 12 }}><Alert tone="danger">{error}</Alert></div>}
             <Button block size="lg" onClick={book} disabled={!time}>
-              Request reservation
+              {k('request')}
             </Button>
-            <p className="text-xs text-subtle" style={{ marginTop: 12 }}>Free cancellation until your booking time. No payment is taken.</p>
+            <p className="text-xs text-subtle" style={{ marginTop: 12 }}>{k('free')}</p>
           </Card>
         </aside>
       </div>

@@ -274,8 +274,10 @@ def disable_two_factor(*, user, password, code):
 
 
 @transaction.atomic
-def update_preferences(*, user, cuisines=None, notifications=None):
+def update_preferences(*, user, language=None, cuisines=None, notifications=None):
     current = preferences_for(user)
+    if language is not None:
+        current["language"] = language
     if cuisines is not None:
         current["cuisines"] = sorted({c.strip() for c in cuisines if c.strip()})
     if notifications is not None:

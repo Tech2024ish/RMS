@@ -4,44 +4,55 @@ import { Alert, Button, Checkbox, DetailList, Field, Icon, Input, PasswordInput,
 import { attempt, useData } from '../../../data/store'
 import { cx } from '../../../utils/cx'
 import { DEFAULT_HOURS, HoursEditor } from '../../business/pages/OperatingHours'
+import { useI18n } from '../../../i18n/I18nProvider'
+import { rich } from '../../../i18n/rich'
+import { translate } from '../../../i18n/runtime'
 import { AuthLayout } from '../AuthLayout'
 
+// The type is saved as a restaurant tag, so its value stays English; labels are translated.
 const TYPES = [
-  ['Fine dining', 'wine', 'Tasting menus, sommelier service'],
-  ['Casual dining', 'utensils', 'Table service, relaxed atmosphere'],
-  ['Café & bakery', 'coffee', 'Counter service, all-day menu'],
-  ['Quick service', 'zap', 'Fast turnaround, takeaway'],
-  ['Bar & lounge', 'wine', 'Drinks-led with small plates'],
-  ['Cloud kitchen', 'bag', 'Delivery and pickup only'],
+  ['Fine dining', 'wine', 'fine'],
+  ['Casual dining', 'utensils', 'casual'],
+  ['Café & bakery', 'coffee', 'cafe'],
+  ['Quick service', 'zap', 'quick'],
+  ['Bar & lounge', 'wine', 'bar'],
+  ['Cloud kitchen', 'bag', 'cloud'],
 ]
+const typeKey = (value) => TYPES.find(([v]) => v === value)?.[2]
 
-const STEPS = [
-  { key: 'account', title: 'Business account', intro: 'Create the account you will sign in with.' },
-  { key: 'details', title: 'Restaurant details', intro: 'Tell guests who you are.' },
-  { key: 'type', title: 'Restaurant type', intro: 'We tailor defaults to how you serve.' },
-  { key: 'contact', title: 'Contact information', intro: 'How guests and RMS reach you.' },
-  { key: 'location', title: 'Location', intro: 'Where guests will find you.' },
-  { key: 'hours', title: 'Opening hours', intro: 'When you accept bookings and orders.' },
-  { key: 'config', title: 'Initial setup', intro: 'A head start on tables and service.' },
-  { key: 'review', title: 'Review & finish', intro: 'Check everything before you go live.' },
-]
+// Titles and intros live in locales/<lang>/auth.js under auth.onboarding.steps.<key>.
+const STEPS = ['account', 'details', 'type', 'contact', 'location', 'hours', 'config', 'review'].map((key) => ({ key }))
+
+// ISO codes; names are shown (and saved in the address) in the interface language.
+const COUNTRIES = ['RW', 'KE', 'UG', 'TZ', 'BI', 'CD', 'NG', 'PT', 'ES', 'FR', 'BE', 'GB', 'DE', 'US', 'CA']
+function countryName(code, locale) {
+  try {
+    return new Intl.DisplayNames([locale, 'en'], { type: 'region' }).of(code)
+  } catch {
+    return code
+  }
+}
 
 // Limits of the restaurant record in the API (backend/domain/restaurants/models.py).
-const maxLength = (n) => (v) => (String(v ?? '').length > n ? `Use ${n} characters or fewer.` : '')
+const maxLength = (n) => (v) => (String(v ?? '').length > n ? translate('validation.maxLength', { count: n }) : '')
 const fullAddress = (v) => [v.address, v.city, v.country].filter(Boolean).join(', ')
+const f = (name) => translate(`auth.fields.${name}`)
 
+// Built when validating, so labels and messages follow the current language.
 const VALIDATORS = {
-  account: schema({ first_name: rules.required('First name'), email: rules.email, password: rules.password, terms: (v) => (!v ? 'Please accept the terms.' : '') }),
-  details: schema({ name: [rules.required('Restaurant name'), maxLength(150)], cuisine: rules.required('Cuisine') }),
-  type: schema({ type: rules.required('Restaurant type') }),
-  contact: schema({ phone: [rules.required('Phone'), (v) => (!/^[+\d][\d\s()-]{6,}$/.test(v) ? 'Enter a valid phone number.' : ''), maxLength(32)], contact_email: rules.email }),
-  location: schema({
-    address: [rules.required('Street address'), (v, all) => (fullAddress(all).length > 255 ? 'Keep the full address under 255 characters.' : '')],
-    city: rules.required('City'),
-    country: rules.required('Country'),
-  }),
-  hours: (v) => (v.hours.some((h) => h.open) ? {} : { hours: 'Open at least one day a week.' }),
-  config: schema({ table_count: (v) => (Number(v) < 0 || Number(v) > 200 ? 'Between 0 and 200 tables.' : '') }),
+  account: (v) => schema({ first_name: rules.required(f('firstName')), email: rules.email, password: rules.password, terms: (x) => (!x ? translate('auth.register.termsRequired') : '') })(v),
+  details: (v) => schema({ name: [rules.required(f('restaurantName')), maxLength(150)], cuisine: rules.required(f('cuisine')) })(v),
+  type: (v) => schema({ type: rules.required(f('restaurantType')) })(v),
+  contact: (v) =>
+    schema({ phone: [rules.required(f('phone')), (x) => (!/^[+\d][\d\s()-]{6,}$/.test(x) ? translate('validation.phoneInvalid') : ''), maxLength(32)], contact_email: rules.email })(v),
+  location: (v) =>
+    schema({
+      address: [rules.required(f('street')), (x, all) => (fullAddress(all).length > 255 ? translate('auth.onboarding.addressTooLong') : '')],
+      city: rules.required(f('city')),
+      country: rules.required(f('country')),
+    })(v),
+  hours: (v) => (v.hours.some((h) => h.open) ? {} : { hours: translate('auth.onboarding.hoursRequired') }),
+  config: schema({ table_count: (v) => (Number(v) < 0 || Number(v) > 200 ? translate('auth.onboarding.tablesRange') : '') }),
   review: () => ({}),
 }
 
@@ -50,36 +61,25 @@ const VALIDATORS = {
  * managers and staff create a personal account and are then added to the
  * restaurant by its owner, who assigns their role (see the Team page).
  */
+// Text lives under auth.onboarding.paths.<key> (title, who, body).
 const PATHS = [
-  {
-    key: 'owner',
-    icon: 'crown',
-    title: 'Open a restaurant',
-    who: 'Owner',
-    body: 'Create your account and set up your restaurant, tables and menu. You will be its owner and can invite your team.',
-  },
-  {
-    key: 'team',
-    icon: 'users',
-    title: 'Join my restaurant’s team',
-    who: 'Manager or staff',
-    body: 'Create your account, then your owner adds you to the restaurant and gives you the manager or staff role.',
-  },
-  {
-    key: 'guest',
-    to: '/register',
-    icon: 'utensils',
-    title: 'Book tables and order food',
-    who: 'Guest',
-    body: 'Discover restaurants, reserve a table and order ahead. Guests use a separate account from restaurant teams.',
-  },
+  { key: 'owner', icon: 'crown' },
+  { key: 'team', icon: 'users' },
+  { key: 'guest', to: '/register', icon: 'utensils' },
 ]
 
+const inlineLink = (to) => (text) => (
+  <Link to={to} className="strong" style={{ color: 'var(--color-primary)' }}>
+    {text}
+  </Link>
+)
+
 function PathChooser() {
+  const { t } = useI18n()
   return (
     <AuthLayout variant="business">
-      <h1 className="auth__title">Create your RMS account</h1>
-      <p className="auth__subtitle">How will you use RMS? This decides what we set up for you.</p>
+      <h1 className="auth__title">{t('auth.onboarding.chooseTitle')}</h1>
+      <p className="auth__subtitle">{t('auth.onboarding.chooseSubtitle')}</p>
       <div className="stack" style={{ '--gap': '12px', marginTop: 28 }}>
         {PATHS.map((p) => (
           <Link key={p.key} to={p.to ?? `/business/register?as=${p.key}`} className="choice choice--path">
@@ -88,19 +88,17 @@ function PathChooser() {
             </span>
             <span className="spacer">
               <span className="text-xs text-subtle" style={{ display: 'block', fontWeight: 600, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-                {p.who}
+                {t(`auth.onboarding.paths.${p.key}.who`)}
               </span>
-              <span className="strong" style={{ display: 'block' }}>{p.title}</span>
-              <span className="text-sm text-muted" style={{ display: 'block', marginTop: 2 }}>{p.body}</span>
+              <span className="strong" style={{ display: 'block' }}>{t(`auth.onboarding.paths.${p.key}.title`)}</span>
+              <span className="text-sm text-muted" style={{ display: 'block', marginTop: 2 }}>{t(`auth.onboarding.paths.${p.key}.body`)}</span>
             </span>
             <Icon name="chevronRight" />
           </Link>
         ))}
       </div>
       <p className="text-sm text-muted" style={{ marginTop: 24, textAlign: 'center' }}>
-        Already have an account? Sign in as{' '}
-        <Link to="/business/sign-in" className="strong" style={{ color: 'var(--color-primary)' }}>restaurant team</Link> or{' '}
-        <Link to="/sign-in" className="strong" style={{ color: 'var(--color-primary)' }}>guest</Link>
+        {rich(t('auth.onboarding.haveAccount'), { team: inlineLink('/business/sign-in'), guest: inlineLink('/sign-in') })}
       </p>
     </AuthLayout>
   )
@@ -118,10 +116,12 @@ export function Onboarding() {
 
 function Wizard({ path, signedIn }) {
   const { user, actions } = useData()
+  const { t, locale } = useI18n()
   const navigate = useNavigate()
   const toast = useToast()
   const joining = path === 'team'
-  const steps = joining ? [{ key: 'account', title: 'Join your restaurant team', intro: 'Create the account you will sign in with. Use the email your owner knows you by.' }] : STEPS
+  const steps = joining ? [{ key: 'account', join: true }] : STEPS
+  const stepText = (s, part) => t(s.join ? `auth.onboarding.join.${part}` : `auth.onboarding.steps.${s.key}.${part}`)
   const [step, setStep] = useState(signedIn ? 1 : 0)
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
@@ -140,7 +140,7 @@ function Wizard({ path, signedIn }) {
     website: '',
     address: '',
     city: '',
-    country: 'Portugal',
+    country: countryName('RW', locale),
     hours: DEFAULT_HOURS,
     table_count: 12,
     accepts_reservations: true,
@@ -159,7 +159,7 @@ function Wizard({ path, signedIn }) {
       const ok = await attempt(() => actions.register({ email: values.email, password: values.password, first_name: values.first_name, last_name: values.last_name, kind: 'business' }), { setErrors })
       if (!ok) return
       if (joining) {
-        toast.success('Account created', 'Share your email with your restaurant owner so they can add you to the team.')
+        toast.success(t('auth.onboarding.joinedTitle'), t('auth.onboarding.joinedBody'))
         navigate('/app', { replace: true })
         return
       }
@@ -189,7 +189,8 @@ function Wizard({ path, signedIn }) {
         { toast },
       )
       if (restaurant && values.starter_menu) {
-        for (const [position, name] of ['Starters', 'Mains', 'Desserts', 'Drinks'].entries()) {
+        // Created in the owner's language; they are ordinary categories the owner can rename.
+        for (const [position, name] of ['starters', 'mains', 'desserts', 'drinks'].map((c) => t(`auth.onboarding.starterCategories.${c}`)).entries()) {
           await attempt(() => actions.saveCategory(restaurant.id, { name, position }), { toast })
         }
       }
@@ -200,7 +201,10 @@ function Wizard({ path, signedIn }) {
         } catch {
           /* ignore */
         }
-        toast.success(`${restaurant.name} is ready`, restaurant.review_state === 'pending_review' ? 'Your listing is in review. You can start setting up straight away.' : 'Your listing is live. Start with your menu and tables.')
+        toast.success(
+          t('auth.onboarding.readyTitle', { name: restaurant.name }),
+          restaurant.review_state === 'pending_review' ? t('auth.onboarding.readyInReview') : t('auth.onboarding.readyLive'),
+        )
         navigate('/app')
       }
     }
@@ -208,28 +212,28 @@ function Wizard({ path, signedIn }) {
 
   const aside = joining ? (
     <div className="stack" style={{ '--gap': '20px' }}>
-      <p className="eyebrow" style={{ color: 'var(--ember-200)' }}>Joining a team</p>
+      <p className="eyebrow" style={{ color: 'var(--ember-200)' }}>{t('auth.onboarding.join.eyebrow')}</p>
       <ol className="step-list">
-        {['Create your account', 'Your owner adds you on the Team page', 'Sign in and start your shift'].map((t, i) => (
-          <li key={t} className={cx('step-list__item', i === 0 && 'is-current')}>
+        {['create', 'added', 'start'].map((key, i) => (
+          <li key={key} className={cx('step-list__item', i === 0 && 'is-current')}>
             <span className="step-list__dot">{i + 1}</span>
-            {t}
+            {t(`auth.onboarding.join.steps.${key}`)}
           </li>
         ))}
       </ol>
-      <p style={{ opacity: 0.8 }}>Your role (manager or staff) is set by the restaurant owner and decides what you can see and do.</p>
+      <p style={{ opacity: 0.8 }}>{t('auth.onboarding.join.roleNote')}</p>
     </div>
   ) : (
     <div className="stack" style={{ '--gap': '28px' }}>
       <div>
-        <p className="eyebrow" style={{ color: 'var(--ember-200)' }}>Set up your restaurant</p>
-        <p className="auth__quote" style={{ marginTop: 8 }}>About 5 minutes. You can change everything later.</p>
+        <p className="eyebrow" style={{ color: 'var(--ember-200)' }}>{t('auth.onboarding.asideTitle')}</p>
+        <p className="auth__quote" style={{ marginTop: 8 }}>{t('auth.onboarding.asideBody')}</p>
       </div>
       <ol className="step-list">
         {STEPS.map((s, i) => (
           <li key={s.key} className={cx('step-list__item', i < step && 'is-done', i === step && 'is-current')}>
             <span className="step-list__dot">{i < step ? <Icon name="check" size={14} /> : i + 1}</span>
-            {s.title}
+            {stepText(s, 'title')}
           </li>
         ))}
       </ol>
@@ -245,15 +249,13 @@ function Wizard({ path, signedIn }) {
               <span key={s.key} className={cx('steps__item', i < step && 'is-done', i === step && 'is-current')} />
             ))}
           </div>
-          <p className="eyebrow">
-            Step {step + 1} of {STEPS.length}
-          </p>
+          <p className="eyebrow">{t('auth.onboarding.stepOf', { step: step + 1, total: STEPS.length })}</p>
         </>
       )}
       <h1 className="auth__title" style={{ marginTop: 8 }}>
-        {current.title}
+        {stepText(current, 'title')}
       </h1>
-      <p className="auth__subtitle">{current.intro}</p>
+      <p className="auth__subtitle">{stepText(current, 'intro')}</p>
 
       <form
         className="stack"
@@ -266,27 +268,27 @@ function Wizard({ path, signedIn }) {
       >
         {errors.detail && (
           <div style={{ marginBottom: 16 }}>
-            <Alert tone="danger" title="Something went wrong">{errors.detail}</Alert>
+            <Alert tone="danger" title={t('auth.somethingWrong')}>{errors.detail}</Alert>
           </div>
         )}
         {current.key === 'account' && (
           <>
             <div className="form-grid form-grid--2">
-              <Field label="First name" required error={errors.first_name}>
+              <Field label={t('auth.fields.firstName')} required error={errors.first_name}>
                 <Input autoComplete="given-name" {...bind('first_name')} />
               </Field>
-              <Field label="Last name">
+              <Field label={t('auth.fields.lastName')}>
                 <Input autoComplete="family-name" {...bind('last_name')} />
               </Field>
             </div>
-            <Field label="Work email" required error={errors.email}>
+            <Field label={t('auth.fields.workEmail')} required error={errors.email}>
               <Input type="email" autoComplete="email" {...bind('email')} />
             </Field>
-            <Field label="Password" required error={errors.password} hint="At least 8 characters with letters and numbers. Avoid common passwords and your name or email.">
+            <Field label={t('auth.fields.password')} required error={errors.password} hint={t('auth.fields.passwordHint')}>
               <PasswordInput autoComplete="new-password" {...bind('password')} />
             </Field>
             <div>
-              <Checkbox label="I agree to the Terms of Service and Data Processing Agreement" checked={values.terms} onChange={(e) => set('terms', e.target.checked)} />
+              <Checkbox label={t('auth.onboarding.terms')} checked={values.terms} onChange={(e) => set('terms', e.target.checked)} />
               {errors.terms && <p className="field__error" style={{ marginTop: 6 }}>{errors.terms}</p>}
             </div>
           </>
@@ -294,13 +296,13 @@ function Wizard({ path, signedIn }) {
 
         {current.key === 'details' && (
           <>
-            <Field label="Restaurant name" required error={errors.name}>
-              <Input {...bind('name')} placeholder="e.g. Olea Kitchen & Bar" />
+            <Field label={t('auth.fields.restaurantName')} required error={errors.name}>
+              <Input {...bind('name')} placeholder={t('auth.onboarding.namePlaceholder')} />
             </Field>
-            <Field label="Cuisine" required error={errors.cuisine} hint="e.g. Mediterranean, Japanese, Steakhouse">
+            <Field label={t('auth.fields.cuisine')} required error={errors.cuisine} hint={t('auth.onboarding.cuisineHint')}>
               <Input {...bind('cuisine')} />
             </Field>
-            <Field label="Short description" hint="One or two sentences for your public listing.">
+            <Field label={t('auth.fields.description')} hint={t('auth.onboarding.descriptionHint')}>
               <Textarea rows={3} {...bind('description')} />
             </Field>
           </>
@@ -308,12 +310,12 @@ function Wizard({ path, signedIn }) {
 
         {current.key === 'type' && (
           <div>
-            <div className="choice-grid" role="radiogroup" aria-label="Restaurant type">
-              {TYPES.map(([label, icon, hint]) => (
-                <button key={label} type="button" role="radio" aria-checked={values.type === label} className="choice" onClick={() => set('type', label)}>
+            <div className="choice-grid" role="radiogroup" aria-label={t('auth.fields.restaurantType')}>
+              {TYPES.map(([value, icon, key]) => (
+                <button key={value} type="button" role="radio" aria-checked={values.type === value} className="choice" onClick={() => set('type', value)}>
                   <Icon name={icon} />
-                  <span className="strong text-sm">{label}</span>
-                  <span className="text-xs text-muted">{hint}</span>
+                  <span className="strong text-sm">{t(`auth.onboarding.types.${key}.label`)}</span>
+                  <span className="text-xs text-muted">{t(`auth.onboarding.types.${key}.hint`)}</span>
                 </button>
               ))}
             </div>
@@ -323,13 +325,13 @@ function Wizard({ path, signedIn }) {
 
         {current.key === 'contact' && (
           <>
-            <Field label="Phone" required error={errors.phone}>
-              <Input type="tel" autoComplete="tel" {...bind('phone')} placeholder="+351 21 555 0100" />
+            <Field label={t('auth.fields.phone')} required error={errors.phone}>
+              <Input type="tel" autoComplete="tel" {...bind('phone')} placeholder="+250 788 000 000" />
             </Field>
-            <Field label="Contact email" required error={errors.contact_email} hint="For booking confirmations and guest questions.">
+            <Field label={t('auth.fields.contactEmail')} required error={errors.contact_email} hint={t('auth.onboarding.contactEmailHint')}>
               <Input type="email" {...bind('contact_email')} />
             </Field>
-            <Field label="Website" hint="Optional.">
+            <Field label={t('auth.fields.website')} hint={t('ui.optional')}>
               <Input type="url" {...bind('website')} placeholder="https://" />
             </Field>
           </>
@@ -337,17 +339,17 @@ function Wizard({ path, signedIn }) {
 
         {current.key === 'location' && (
           <>
-            <Field label="Street address" required error={errors.address}>
+            <Field label={t('auth.fields.street')} required error={errors.address}>
               <Input autoComplete="street-address" {...bind('address')} />
             </Field>
             <div className="form-grid form-grid--2">
-              <Field label="City" required error={errors.city}>
+              <Field label={t('auth.fields.city')} required error={errors.city}>
                 <Input autoComplete="address-level2" {...bind('city')} />
               </Field>
-              <Field label="Country" required error={errors.country}>
+              <Field label={t('auth.fields.country')} required error={errors.country}>
                 <Select {...bind('country')}>
-                  {['Portugal', 'Spain', 'France', 'United Kingdom', 'Germany', 'Rwanda', 'Kenya', 'Nigeria', 'United States', 'Canada'].map((c) => (
-                    <option key={c}>{c}</option>
+                  {COUNTRIES.map((code) => countryName(code, locale)).map((name) => (
+                    <option key={name}>{name}</option>
                   ))}
                 </Select>
               </Field>
@@ -364,14 +366,10 @@ function Wizard({ path, signedIn }) {
 
         {current.key === 'config' && (
           <>
-            <Field label="Number of tables" error={errors.table_count} hint="We create numbered tables with 4 seats. Adjust them later.">
+            <Field label={t('auth.onboarding.tableCount')} error={errors.table_count} hint={t('auth.onboarding.tableCountHint')}>
               <Input type="number" min="0" max="200" {...bind('table_count')} />
             </Field>
-            {[
-              ['accepts_reservations', 'Accept online reservations', 'Guests can book tables from your listing.'],
-              ['online_orders', 'Accept online orders', 'Guests can order ahead for pickup.'],
-              ['starter_menu', 'Create starter menu categories', 'Starters, Mains, Desserts and Drinks.'],
-            ].map(([key, title, hint]) => (
+            {['accepts_reservations', 'online_orders', 'starter_menu'].map((key) => [key, t(`auth.onboarding.options.${key}.title`), t(`auth.onboarding.options.${key}.hint`)]).map(([key, title, hint]) => (
               <div key={key} className="list-row">
                 <div className="spacer">
                   <p className="list-row__title">{title}</p>
@@ -388,21 +386,20 @@ function Wizard({ path, signedIn }) {
             <div className="card" style={{ padding: 20 }}>
               <DetailList
                 items={[
-                  ['Restaurant', values.name],
-                  ['Type', `${values.type} · ${values.cuisine}`],
-                  ['Phone', values.phone],
-                  ['Email', values.contact_email],
-                  ['Address', [values.address, values.city, values.country].join(', ')],
-                  ['Open', `${values.hours.filter((h) => h.open).length} days a week`],
-                  ['Tables', values.table_count],
-                  ['Online reservations', values.accepts_reservations ? 'On' : 'Off'],
-                  ['Online orders', values.online_orders ? 'On' : 'Off'],
+                  [t('auth.onboarding.review.restaurant'), values.name],
+                  [t('auth.onboarding.review.type'), `${typeKey(values.type) ? t(`auth.onboarding.types.${typeKey(values.type)}.label`) : values.type} · ${values.cuisine}`],
+                  [t('auth.fields.phone'), values.phone],
+                  [t('auth.fields.email'), values.contact_email],
+                  [t('auth.onboarding.review.address'), [values.address, values.city, values.country].join(', ')],
+                  [t('auth.onboarding.review.open'), t('auth.onboarding.review.daysAWeek', { count: values.hours.filter((h) => h.open).length })],
+                  [t('auth.onboarding.review.tables'), values.table_count],
+                  [t('auth.onboarding.options.accepts_reservations.title'), values.accepts_reservations ? t('auth.on') : t('auth.off')],
+                  [t('auth.onboarding.options.online_orders.title'), values.online_orders ? t('auth.on') : t('auth.off')],
                 ]}
               />
             </div>
-            <Alert tone="info" title="What happens next">
-              Your public listing goes live once it is approved, if the platform reviews new restaurants. You can set up your menu, tables and team right away.
-              The contact email and website are not saved yet.
+            <Alert tone="info" title={t('auth.onboarding.nextTitle')}>
+              {t('auth.onboarding.nextBody')}
             </Alert>
           </>
         )}
@@ -410,24 +407,24 @@ function Wizard({ path, signedIn }) {
         <div className="row" style={{ marginTop: 8 }}>
           {step > (signedIn ? 1 : 0) ? (
             <Button variant="ghost" icon="arrowLeft" onClick={() => setStep((s) => s - 1)}>
-              Back
+              {t('ui.back')}
             </Button>
           ) : !signedIn ? (
             <Link to="/business/register" className="btn btn--ghost">
-              <Icon name="arrowLeft" /> Change
+              <Icon name="arrowLeft" /> {t('auth.onboarding.change')}
             </Link>
           ) : (
             <span />
           )}
           <span className="spacer" />
           <Button type="submit" size="lg" loading={saving} trailingIcon={current.key === 'review' ? 'check' : 'arrowRight'}>
-            {current.key === 'review' ? 'Create restaurant' : current.key === 'account' ? 'Create account' : 'Continue'}
+            {current.key === 'review' ? t('auth.onboarding.createRestaurant') : current.key === 'account' ? t('auth.register.submit') : t('auth.continue')}
           </Button>
         </div>
       </form>
       {!signedIn && step === 0 && (
         <p className="text-sm text-muted" style={{ marginTop: 24, textAlign: 'center' }}>
-          Already have an account? <Link to="/business/sign-in" className="strong" style={{ color: 'var(--color-primary)' }}>Sign in</Link>
+          {rich(t('auth.register.haveAccount'), { link: inlineLink('/business/sign-in') })}
         </p>
       )}
     </AuthLayout>

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { cx } from '../../utils/cx'
 import { humanize, initials } from '../../utils/format'
 import { Icon } from './Icon'
+import { translate as t } from '../../i18n/runtime'
 
 export function Badge({ tone = 'neutral', dot, children, className }) {
   return (
@@ -15,7 +16,8 @@ export function Badge({ tone = 'neutral', dot, children, className }) {
 
 /**
  * One mapping from every domain status to a tone so a status looks the same
- * on orders, reservations, payments, inventory and admin screens.
+ * on orders, reservations, payments, inventory and admin screens. Labels come
+ * from the `status` translations (locales/<lang>/common.js).
  */
 const STATUS = {
   pending: ['warning'],
@@ -30,14 +32,14 @@ const STATUS = {
   reserved: ['info'],
   inactive: ['neutral'],
   paid: ['success'],
-  partially_paid: ['warning', 'Partially paid'],
+  partially_paid: ['warning'],
   unpaid: ['danger'],
-  in_stock: ['success', 'In stock'],
-  low: ['warning', 'Low stock'],
-  out: ['danger', 'Out of stock'],
+  in_stock: ['success'],
+  low: ['warning'],
+  out: ['danger'],
   archived: ['neutral'],
   approved: ['success'],
-  pending_review: ['warning', 'In review'],
+  pending_review: ['warning'],
   suspended: ['danger'],
   active: ['success'],
   deactivated: ['neutral'],
@@ -47,7 +49,7 @@ const STATUS = {
   down: ['danger'],
   high: ['danger'],
   medium: ['warning'],
-  minor: ['info', 'Low'],
+  minor: ['info'],
   resolved: ['neutral'],
   open: ['danger'],
   owner: ['brand'],
@@ -55,11 +57,19 @@ const STATUS = {
   staff: ['neutral'],
 }
 
+/** The translated name of a status code ("partially_paid" → "Partially paid"), for badges, filters and text. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function statusLabel(status) {
+  const key = `status.${status}`
+  const label = t(key)
+  return label === key ? humanize(status) : label
+}
+
 export function StatusBadge({ status, label, className }) {
-  const [tone, defaultLabel] = STATUS[status] ?? ['neutral']
+  const [tone] = STATUS[status] ?? ['neutral']
   return (
     <Badge tone={tone} dot className={className}>
-      {label ?? defaultLabel ?? humanize(status)}
+      {label ?? statusLabel(status)}
     </Badge>
   )
 }
@@ -121,7 +131,7 @@ export function PageHeader({ title, description, actions, breadcrumbs }) {
     <div className="page-header">
       <div>
         {breadcrumbs && (
-          <nav className="breadcrumbs" aria-label="Breadcrumb">
+          <nav className="breadcrumbs" aria-label={t('ui.breadcrumb')}>
             {breadcrumbs.map((b, i) => (
               <span key={b.label} className="row" style={{ '--gap': '4px' }}>
                 {i > 0 && <Icon name="chevronRight" size={14} />}
@@ -164,9 +174,9 @@ export function Alert({ tone = 'info', title, children, icon }) {
   )
 }
 
-export function PageLoader({ label = 'Loading' }) {
+export function PageLoader({ label }) {
   return (
-    <div role="status" aria-label={label} style={{ display: 'grid', placeItems: 'center', minHeight: '40vh', color: 'var(--color-fg-subtle)' }}>
+    <div role="status" aria-label={label ?? t('ui.loading')} style={{ display: 'grid', placeItems: 'center', minHeight: '40vh', color: 'var(--color-fg-subtle)' }}>
       <span className="spinner" style={{ width: 24, height: 24 }} />
     </div>
   )

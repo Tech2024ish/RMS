@@ -4,9 +4,14 @@ import { Alert, Button, ButtonLink, ConfirmDialog, DetailList, EmptyState, Field
 import { attempt, useData } from '../../../data/store'
 import { formatDate, formatTime, today } from '../../../utils/format'
 import { Media } from '../components/RestaurantCard'
+import { useT } from '../../../i18n/I18nProvider'
+
+// Confirmation-page headings: customer.reservations.hero.<status>.{title,body}; any other state uses 'other'.
+const HERO_STATES = ['pending', 'confirmed', 'completed', 'cancelled']
 
 export function Reservations() {
   const { db, version, user, actions } = useData()
+  const { t, k } = useT('customer.reservations')
   const toast = useToast()
   const [filter, setFilter] = useState('upcoming')
   const [cancelling, setCancelling] = useState(null)
@@ -18,14 +23,14 @@ export function Reservations() {
 
   return (
     <>
-      <PageHeader title="My reservations" actions={<ButtonLink to="/eat/discover?bookable=1" icon="plus">New booking</ButtonLink>} />
+      <PageHeader title={k('title')} actions={<ButtonLink to="/eat/discover?bookable=1" icon="plus">{k('new')}</ButtonLink>} />
       <SegmentedControl
-        label="Filter reservations"
+        label={k('filter')}
         value={filter}
         onChange={setFilter}
         options={[
-          { value: 'upcoming', label: 'Upcoming', count: upcoming.length },
-          { value: 'past', label: 'Past & cancelled', count: past.length },
+          { value: 'upcoming', label: k('upcoming'), count: upcoming.length },
+          { value: 'past', label: k('past'), count: past.length },
         ]}
       />
       <div className="grid grid--2" style={{ marginTop: 20 }}>
@@ -43,19 +48,19 @@ export function Reservations() {
                   <StatusBadge status={r.status} />
                 </div>
                 <p className="text-sm text-muted">
-                  {formatDate(r.reservation_date, { weekday: 'short', month: 'short', day: 'numeric' })} · {formatTime(r.start_time)} · {r.party_size} guests
+                  {formatDate(r.reservation_date, { weekday: 'short', month: 'short', day: 'numeric' })} · {formatTime(r.start_time)} · {t('business.guests', { count: r.party_size })}
                 </p>
                 <div className="row" style={{ marginTop: 10, '--gap': '6px' }}>
                   <ButtonLink to={`/eat/reservations/${r.id}`} size="sm" variant="secondary">
-                    Details
+                    {t('customer.orders.details')}
                   </ButtonLink>
                   {cancellable && (
                     <>
                       <Button size="sm" variant="ghost" onClick={() => setMoving(r)}>
-                        Change
+                        {k('change')}
                       </Button>
                       <Button size="sm" variant="ghost" onClick={() => setCancelling(r)}>
-                        Cancel
+                        {t('ui.cancel')}
                       </Button>
                     </>
                   )}
@@ -66,19 +71,19 @@ export function Reservations() {
         })}
       </div>
       {list.length === 0 && (
-        <EmptyState icon="calendar" title={filter === 'upcoming' ? 'No upcoming reservations' : 'No past reservations'} action={<ButtonLink to="/eat/discover?bookable=1">Find a table</ButtonLink>} />
+        <EmptyState icon="calendar" title={filter === 'upcoming' ? k('noUpcoming') : k('noPast')} action={<ButtonLink to="/eat/discover?bookable=1">{t('customer.restaurant.findTable')}</ButtonLink>} />
       )}
       {moving && <RescheduleModal key={moving.id} reservation={moving} onClose={() => setMoving(null)} />}
       <ConfirmDialog
         open={Boolean(cancelling)}
         onClose={() => setCancelling(null)}
         onConfirm={() => {
-          attempt(() => actions.cancelMyReservation(cancelling.id), { toast, success: 'Reservation cancelled' })
+          attempt(() => actions.cancelMyReservation(cancelling.id), { toast, success: k('cancelled') })
           setCancelling(null)
         }}
-        title="Cancel this reservation?"
-        body={cancelling && `${formatDate(cancelling.reservation_date, { weekday: 'long', month: 'long', day: 'numeric' })} at ${formatTime(cancelling.start_time)}. The table is released for other guests.`}
-        confirmLabel="Cancel reservation"
+        title={k('cancelTitle')}
+        body={cancelling && k('cancelBody', { date: formatDate(cancelling.reservation_date, { weekday: 'long', month: 'long', day: 'numeric' }), time: formatTime(cancelling.start_time) })}
+        confirmLabel={k('cancelConfirm')}
       />
     </>
   )
@@ -87,6 +92,7 @@ export function Reservations() {
 /** Move a booking to another date, time or party size; the restaurant may need to confirm it again. */
 function RescheduleModal({ reservation, onClose }) {
   const { actions } = useData()
+  const { t, k } = useT('customer.reservations')
   const toast = useToast()
   const [date, setDate] = useState(reservation.reservation_date)
   const [party, setParty] = useState(reservation.party_size)
@@ -118,7 +124,7 @@ function RescheduleModal({ reservation, onClose }) {
     const ok = await attempt(() => actions.rescheduleReservation(reservation.id, { reservation_date: date, start_time: chosen, party_size: Number(party) }), {
       toast,
       setErrors: (e) => setError(e.detail ?? Object.values(e)[0]),
-      success: ['Booking changed', 'The restaurant may need to confirm the new time.'],
+      success: [k('changed'), k('changedBody')],
     })
     setBusy(false)
     if (ok) onClose()
@@ -127,14 +133,14 @@ function RescheduleModal({ reservation, onClose }) {
     <Modal
       open
       onClose={onClose}
-      title="Change your booking"
+      title={k('changeTitle')}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
-            Keep as is
+            {k('keep')}
           </Button>
           <Button onClick={save} loading={busy} disabled={!chosen}>
-            Save changes
+            {t('ui.saveChanges')}
           </Button>
         </>
       }
@@ -142,28 +148,28 @@ function RescheduleModal({ reservation, onClose }) {
       <div className="stack">
         {error && <Alert tone="danger">{error}</Alert>}
         <div className="form-grid form-grid--2">
-          <Field label="Date">
+          <Field label={t('customer.book.date')}>
             <Input type="date" min={today()} value={date} onChange={(e) => setDate(e.target.value)} />
           </Field>
-          <Field label="Guests">
+          <Field label={t('customer.book.guests')}>
             <Select value={party} onChange={(e) => setParty(Number(e.target.value))}>
               {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => (
                 <option key={n} value={n}>
-                  {n} {n === 1 ? 'guest' : 'guests'}
+                  {t('business.guests', { count: n })}
                 </option>
               ))}
             </Select>
           </Field>
         </div>
-        <Field label="Time">
+        <Field label={t('customer.book.time')}>
           {slots === null ? (
-            <p className="text-sm text-muted">Checking free tables…</p>
+            <p className="text-sm text-muted">{k('checking')}</p>
           ) : free.length === 0 ? (
-            <p className="text-sm text-muted">No free tables that day for {party}. Try another date.</p>
+            <p className="text-sm text-muted">{k('noTables', { count: party })}</p>
           ) : (
             <Select value={chosen} onChange={(e) => setTime(e.target.value)}>
               <option value="" disabled>
-                Choose a time
+                {k('chooseTime')}
               </option>
               {free.map((s) => (
                 <option key={s.time} value={s.time}>
@@ -181,8 +187,9 @@ function RescheduleModal({ reservation, onClose }) {
 export function ReservationConfirmation() {
   const { reservationId } = useParams()
   const { db, user } = useData()
+  const { t, k } = useT('customer.reservations')
   const r = db.reservations.find((x) => x.id === Number(reservationId) && x.customer_id === user.id)
-  if (!r) return <EmptyState icon="calendar" title="Reservation not found" action={<ButtonLink to="/eat/reservations" variant="secondary">My reservations</ButtonLink>} />
+  if (!r) return <EmptyState icon="calendar" title={k('notFound')} action={<ButtonLink to="/eat/reservations" variant="secondary">{k('title')}</ButtonLink>} />
   const restaurant = db.restaurants.find((x) => x.id === r.restaurant_id)
   return (
     <div style={{ maxWidth: 560, margin: '0 auto' }}>
@@ -190,16 +197,8 @@ export function ReservationConfirmation() {
         <span className="confirm-hero__icon">
           <Icon name={r.status === 'cancelled' ? 'x' : 'check'} size={34} />
         </span>
-        <h1 className="c-greeting">{{ pending: 'Request sent', confirmed: 'Table confirmed', completed: 'Thanks for visiting', cancelled: 'Reservation cancelled' }[r.status]}</h1>
-        <p className="text-muted">
-          {r.status === 'pending'
-            ? `${restaurant?.name} will confirm shortly. We will let you know.`
-            : r.status === 'confirmed'
-              ? 'Your table is confirmed. See you soon.'
-              : r.status === 'completed'
-                ? `We hope you enjoyed ${restaurant?.name}.`
-                : 'This booking is no longer active.'}
-        </p>
+        <h1 className="c-greeting">{k(`hero.${HERO_STATES.includes(r.status) ? r.status : 'other'}.title`)}</h1>
+        <p className="text-muted">{k(`hero.${HERO_STATES.includes(r.status) ? r.status : 'other'}.body`, { name: restaurant?.name ?? '' })}</p>
       </div>
       <div className="ticket-card">
         <div style={{ padding: 20 }}>
@@ -209,29 +208,29 @@ export function ReservationConfirmation() {
           </div>
           <DetailList
             items={[
-              ['Date', formatDate(r.reservation_date, { weekday: 'long', month: 'long', day: 'numeric' })],
-              ['Time', `${formatTime(r.start_time)} – ${formatTime(r.end_time)}`],
-              ['Guests', r.party_size],
-              ['Address', restaurant?.address],
-              ['Notes', r.notes || '—'],
+              [t('customer.book.date'), formatDate(r.reservation_date, { weekday: 'long', month: 'long', day: 'numeric' })],
+              [t('customer.book.time'), `${formatTime(r.start_time)} – ${formatTime(r.end_time)}`],
+              [t('customer.book.guests'), r.party_size],
+              [t('customer.orders.address'), restaurant?.address],
+              [k('notes'), r.notes || '—'],
             ]}
           />
         </div>
         <div className="ticket-card__stub row row--between">
-          <span className="text-sm text-muted">Booking reference</span>
+          <span className="text-sm text-muted">{k('reference')}</span>
           <span className="mono strong">RES-{r.id}</span>
         </div>
       </div>
       {r.status === 'pending' && (
         <div style={{ marginTop: 16 }}>
-          <Alert tone="info">You can cancel free of charge from My reservations until your booking time.</Alert>
+          <Alert tone="info">{k('freeCancel')}</Alert>
         </div>
       )}
       <div className="row row--wrap" style={{ marginTop: 20, justifyContent: 'center' }}>
         <ButtonLink to="/eat/reservations" variant="secondary">
-          My reservations
+          {k('title')}
         </ButtonLink>
-        <ButtonLink to={`/eat/r/${r.restaurant_id}`}>View menu</ButtonLink>
+        <ButtonLink to={`/eat/r/${r.restaurant_id}`}>{k('viewMenu')}</ButtonLink>
       </div>
     </div>
   )

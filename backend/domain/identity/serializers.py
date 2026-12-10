@@ -11,12 +11,14 @@ from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from domain.audit.models import AuditEvent
 from domain.audit.services import record_audit_event
 
+from .constants import LANGUAGES, preferences_for
 from .models import User
 
 
 class UserSerializer(serializers.ModelSerializer):
     email_verified = serializers.SerializerMethodField()
     is_platform_admin = serializers.BooleanField(source="is_staff", read_only=True)
+    language = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -29,6 +31,7 @@ class UserSerializer(serializers.ModelSerializer):
             "email_verified",
             "two_factor_enabled",
             "is_platform_admin",
+            "language",
             "last_login",
             "date_joined",
             "updated_at",
@@ -37,6 +40,9 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get_email_verified(self, user) -> bool:
         return user.email_verified_at is not None
+
+    def get_language(self, user) -> str | None:
+        return preferences_for(user)["language"]
 
 
 class ProfileUpdateSerializer(serializers.Serializer):
@@ -180,6 +186,7 @@ class NotificationPreferencesSerializer(serializers.Serializer):
 
 
 class PreferencesSerializer(serializers.Serializer):
+    language = serializers.ChoiceField(choices=LANGUAGES, required=False)
     cuisines = serializers.ListField(
         child=serializers.CharField(max_length=40), required=False, max_length=20
     )

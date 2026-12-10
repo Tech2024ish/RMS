@@ -7,51 +7,54 @@
 import { useEffect, useState } from 'react'
 import { Alert, Button, Checkbox, ConfirmDialog, Field, Input, Modal, PasswordInput, rules, schema, useForm, useToast } from '../../components/ui'
 import { attempt, useData } from '../../data/store'
+import { useT } from '../../i18n/I18nProvider'
+import { rich } from '../../i18n/rich'
 
 /** Email shown read-only with a "Change" button: a new email needs the password and is confirmed again. */
 export function EmailSetting({ hint }) {
   const { user, actions } = useData()
+  const { t, k } = useT('account')
   const toast = useToast()
   const [open, setOpen] = useState(false)
-  const form = useForm({ email: '', current_password: '' }, schema({ email: rules.email, current_password: rules.required('Current password') }))
+  const form = useForm({ email: '', current_password: '' }, schema({ email: rules.email, current_password: rules.required(k('currentPassword')) }))
   const close = () => {
     setOpen(false)
     form.reset()
   }
   const save = form.handleSubmit(async (values) => {
-    const ok = await attempt(() => actions.updateProfile(values), { toast, setErrors: form.setErrors, success: ['Email changed', `We sent a confirmation link to ${values.email}.`] })
+    const ok = await attempt(() => actions.updateProfile(values), { toast, setErrors: form.setErrors, success: [k('emailChanged'), k('emailChangedBody', { email: values.email })] })
     if (ok) close()
   })
   return (
     <>
-      <Field label="Email" hint={hint ?? (user.email_verified === false ? 'Not confirmed yet: check your inbox for the link.' : 'The address you sign in with.')} className="span-2">
+      <Field label={t('auth.fields.email')} hint={hint ?? (user.email_verified === false ? k('emailUnverified') : k('emailHint'))} className="span-2">
         <div className="row" style={{ '--gap': '8px' }}>
           <Input value={user.email} disabled style={{ flex: 1 }} />
           <Button type="button" variant="secondary" onClick={() => setOpen(true)}>
-            Change
+            {k('change')}
           </Button>
         </div>
       </Field>
       <Modal
         open={open}
         onClose={close}
-        title="Change your email"
-        description="You will sign in with the new address. We send it a confirmation link."
+        title={k('changeEmailTitle')}
+        description={k('changeEmailDescription')}
         footer={
           <>
             <Button variant="secondary" onClick={close}>
-              Cancel
+              {t('ui.cancel')}
             </Button>
-            <Button onClick={save}>Change email</Button>
+            <Button onClick={save}>{k('changeEmail')}</Button>
           </>
         }
       >
         <form className="stack" onSubmit={save} noValidate>
           {form.errors.detail && <Alert tone="danger">{form.errors.detail}</Alert>}
-          <Field label="New email" required error={form.errors.email}>
+          <Field label={k('newEmail')} required error={form.errors.email}>
             <Input type="email" autoComplete="email" {...form.bind('email')} />
           </Field>
-          <Field label="Current password" required error={form.errors.current_password}>
+          <Field label={k('currentPassword')} required error={form.errors.current_password}>
             <PasswordInput autoComplete="current-password" {...form.bind('current_password')} />
           </Field>
         </form>
@@ -66,6 +69,7 @@ export function EmailSetting({ hint }) {
  */
 export function NotificationSettings({ options }) {
   const { actions } = useData()
+  const { k } = useT('account')
   const toast = useToast()
   const [values, setValues] = useState(null)
   const [saving, setSaving] = useState(false)
@@ -79,10 +83,10 @@ export function NotificationSettings({ options }) {
       cancelled = true
     }
   }, [actions])
-  if (!values) return <p className="text-sm text-muted">Loading your choices…</p>
+  if (!values) return <p className="text-sm text-muted">{k('loadingChoices')}</p>
   const save = async () => {
     setSaving(true)
-    await attempt(() => actions.savePreferences({ notifications: Object.fromEntries(options.map((o) => [o.key, Boolean(values[o.key])])) }), { toast, success: 'Notification preferences saved' })
+    await attempt(() => actions.savePreferences({ notifications: Object.fromEntries(options.map((o) => [o.key, Boolean(values[o.key])])) }), { toast, success: k('notificationsSaved') })
     setSaving(false)
   }
   return (
@@ -90,10 +94,10 @@ export function NotificationSettings({ options }) {
       {options.map((o) => (
         <Checkbox key={o.key} label={o.label} description={o.description} checked={Boolean(values[o.key])} onChange={(e) => setValues((v) => ({ ...v, [o.key]: e.target.checked }))} />
       ))}
-      <p className="text-xs text-subtle">Alerts are sent by email.</p>
+      <p className="text-xs text-subtle">{k('byEmail')}</p>
       <div>
         <Button variant="secondary" onClick={save} loading={saving}>
-          Save preferences
+          {k('savePreferences')}
         </Button>
       </div>
     </div>
@@ -103,13 +107,14 @@ export function NotificationSettings({ options }) {
 /** "Sign out other sessions": revokes every refresh token, then keeps this browser signed in. */
 export function SignOutOthers() {
   const { actions } = useData()
+  const { k } = useT('account')
   const toast = useToast()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   return (
     <>
       <Button variant="secondary" onClick={() => setOpen(true)}>
-        Sign out other sessions
+        {k('signOutOthers')}
       </Button>
       <ConfirmDialog
         open={open}
@@ -118,13 +123,13 @@ export function SignOutOthers() {
         onClose={() => setOpen(false)}
         onConfirm={async () => {
           setBusy(true)
-          await attempt(() => actions.revokeOtherSessions(), { toast, success: ['Other sessions signed out', 'Every other browser and device must sign in again.'] })
+          await attempt(() => actions.revokeOtherSessions(), { toast, success: [k('othersSignedOut'), k('othersSignedOutBody')] })
           setBusy(false)
           setOpen(false)
         }}
-        title="Sign out everywhere else?"
-        body="Any other browser or device signed in to your account will need to sign in again. You stay signed in here."
-        confirmLabel="Sign out others"
+        title={k('signOutTitle')}
+        body={k('signOutBody')}
+        confirmLabel={k('signOutConfirm')}
       />
     </>
   )
@@ -133,13 +138,14 @@ export function SignOutOthers() {
 /** Two-step verification with an authenticator app (TOTP). */
 export function TwoFactorSettings() {
   const { user, actions } = useData()
+  const { t, k } = useT('account')
   const toast = useToast()
   const [setup, setSetup] = useState(null)
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [disabling, setDisabling] = useState(false)
-  const off = useForm({ password: '', code: '' }, schema({ password: rules.required('Password'), code: rules.required('Code') }))
+  const off = useForm({ password: '', code: '' }, schema({ password: rules.required(t('auth.fields.password')), code: rules.required(k('code')) }))
 
   const start = async () => {
     setBusy(true)
@@ -155,11 +161,11 @@ export function TwoFactorSettings() {
     if (ok) {
       setSetup(null)
       setCode('')
-      toast.success('Two-step verification is on', 'You will be asked for a code each time you sign in.')
+      toast.success(k('twoFactorOn'), k('twoFactorOnBody'))
     }
   }
   const disable = off.handleSubmit(async (values) => {
-    const ok = await attempt(() => actions.disableTwoFactor(values), { setErrors: off.setErrors, toast, success: 'Two-step verification is off' })
+    const ok = await attempt(() => actions.disableTwoFactor(values), { setErrors: off.setErrors, toast, success: k('twoFactorOff') })
     if (ok) {
       setDisabling(false)
       off.reset()
@@ -169,34 +175,34 @@ export function TwoFactorSettings() {
   if (user.two_factor_enabled) {
     return (
       <div className="stack">
-        <Alert tone="success">On. Sign-in asks for a code from your authenticator app.</Alert>
+        <Alert tone="success">{k('twoFactorStatusOn')}</Alert>
         <div>
           <Button variant="secondary" onClick={() => setDisabling(true)}>
-            Turn off
+            {k('turnOff')}
           </Button>
         </div>
         <Modal
           open={disabling}
           onClose={() => setDisabling(false)}
-          title="Turn off two-step verification?"
-          description="Confirm with your password and a current code."
+          title={k('turnOffTitle')}
+          description={k('turnOffDescription')}
           footer={
             <>
               <Button variant="secondary" onClick={() => setDisabling(false)}>
-                Cancel
+                {t('ui.cancel')}
               </Button>
               <Button variant="destructive" onClick={disable}>
-                Turn off
+                {k('turnOff')}
               </Button>
             </>
           }
         >
           <form className="stack" onSubmit={disable} noValidate>
             {off.errors.detail && <Alert tone="danger">{off.errors.detail}</Alert>}
-            <Field label="Password" required error={off.errors.password}>
+            <Field label={t('auth.fields.password')} required error={off.errors.password}>
               <PasswordInput autoComplete="current-password" {...off.bind('password')} />
             </Field>
-            <Field label="Authenticator code" required error={off.errors.code}>
+            <Field label={k('authenticatorCode')} required error={off.errors.code}>
               <Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} {...off.bind('code')} />
             </Field>
           </form>
@@ -207,10 +213,10 @@ export function TwoFactorSettings() {
   if (!setup) {
     return (
       <div className="stack">
-        <p className="text-sm text-muted">Add a code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…) when you sign in.</p>
+        <p className="text-sm text-muted">{k('twoFactorIntro')}</p>
         <div>
           <Button variant="secondary" onClick={start} loading={busy}>
-            Set up
+            {k('setUp')}
           </Button>
         </div>
       </div>
@@ -218,24 +224,20 @@ export function TwoFactorSettings() {
   }
   return (
     <div className="stack">
-      <p className="text-sm">
-        1. In your authenticator app, add an account and enter this setup key (time-based):
-      </p>
+      <p className="text-sm">{k('step1')}</p>
       <p className="mono strong" style={{ wordBreak: 'break-all', userSelect: 'all' }}>
         {setup.secret.match(/.{1,4}/g).join(' ')}
       </p>
-      <p className="text-xs text-subtle">
-        On a phone you can <a href={setup.otpauth_url}>open the key in your authenticator app</a> instead.
-      </p>
-      <Field label="2. Enter the 6-digit code it shows" error={error}>
+      <p className="text-xs text-subtle">{rich(k('onPhone'), { link: (text) => <a href={setup.otpauth_url}>{text}</a> })}</p>
+      <Field label={k('step2')} error={error}>
         <Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} />
       </Field>
       <div className="row" style={{ '--gap': '8px' }}>
         <Button onClick={enable} loading={busy} disabled={code.trim().length !== 6}>
-          Turn on
+          {k('turnOn')}
         </Button>
         <Button variant="ghost" onClick={() => setSetup(null)}>
-          Cancel
+          {t('ui.cancel')}
         </Button>
       </div>
     </div>

@@ -1,86 +1,86 @@
 import { Alert, Card, Icon, PageHeader, StatusBadge } from '../../../components/ui'
 import { useWorkspace } from '../../../context/AppContexts'
+import { useT } from '../../../i18n/I18nProvider'
+import { statusLabel } from '../../../components/ui'
 
 /**
  * The three restaurant roles are fixed by the platform. This matrix documents
  * what each one can do so owners can choose the right role when adding people.
  */
 // Mirrors backend/domain/restaurants/permissions.py; keep in step with config/permissions.js.
+// Labels live under business.roles.areas.<area> and business.roles.perm.<key>.
 export const PERMISSIONS = [
   {
-    area: 'Restaurant',
+    area: 'restaurant',
     rows: [
-      ['View and edit restaurant profile and settings', true, false, false],
-      ['Edit operating hours', true, false, false],
+      ['editProfile', true, false, false],
+      ['editHours', true, false, false],
     ],
   },
   {
-    area: 'Service',
+    area: 'service',
     rows: [
-      ['Create and view orders', true, true, true],
-      ['Move orders through their statuses', true, true, true],
-      ['Cancel orders and edit order notes', true, true, false],
-      ['Create and view reservations', true, true, true],
-      ['Confirm, move or cancel reservations', true, true, false],
-      ['Record payments', true, true, true],
-      ['View tables', true, true, true],
-      ['Change table status', true, true, false],
+      ['viewOrders', true, true, true],
+      ['moveOrders', true, true, true],
+      ['cancelOrders', true, true, false],
+      ['viewReservations', true, true, true],
+      ['manageReservations', true, true, false],
+      ['recordPayments', true, true, true],
+      ['viewTables', true, true, true],
+      ['tableStatus', true, true, false],
     ],
   },
   {
-    area: 'Setup',
+    area: 'setup',
     rows: [
-      ['Add, edit and remove tables', true, true, false],
-      ['Manage menu categories and dishes', true, false, false],
-      ['Create and archive inventory items', true, true, false],
-      ['Record stock movements', true, true, false],
+      ['manageTables', true, true, false],
+      ['manageMenu', true, false, false],
+      ['manageInventory', true, true, false],
+      ['recordMovements', true, true, false],
     ],
   },
   {
-    area: 'People & insights',
+    area: 'people',
     rows: [
-      ['View team members', true, true, false],
-      ['Add and remove team members', true, false, false],
-      ['Change member roles', true, false, false],
-      ['View reports and analytics', true, true, false],
-      ['Export CSV reports', true, true, false],
-      ['View audit history', true, true, false],
+      ['viewTeam', true, true, false],
+      ['manageTeam', true, false, false],
+      ['changeRoles', true, false, false],
+      ['viewReports', true, true, false],
+      ['exportReports', true, true, false],
+      ['viewAudit', true, true, false],
     ],
   },
 ]
 
-const ROLES = [
-  { key: 'owner', title: 'Owner', body: 'Created the restaurant. Full control, including the menu, team and settings. One per restaurant.' },
-  { key: 'manager', title: 'Manager', body: 'Runs day-to-day operations: tables, reservations, orders and inventory, and reads every report.' },
-  { key: 'staff', title: 'Staff', body: 'Front of house and kitchen: takes orders, creates bookings and records payments. Views tables, menu and stock.' },
-]
+const ROLES = ['owner', 'manager', 'staff']
 
 export function PermissionMatrix() {
+  const { k } = useT('business.roles')
   return (
     <div className="table-wrap">
       <table className="table matrix">
-        <caption className="sr-only">Permissions by role</caption>
+        <caption className="sr-only">{k('byRole')}</caption>
         <thead>
           <tr>
-            <th scope="col">Permission</th>
-            <th scope="col">Owner</th>
-            <th scope="col">Manager</th>
-            <th scope="col">Staff</th>
+            <th scope="col">{k('permission')}</th>
+            {ROLES.map((r) => (
+              <th key={r} scope="col">{statusLabel(r)}</th>
+            ))}
           </tr>
         </thead>
         {PERMISSIONS.map((group) => (
           <tbody key={group.area}>
             <tr>
               <th scope="rowgroup" colSpan={4} style={{ background: 'var(--color-surface)', color: 'var(--color-fg)', paddingTop: 20 }}>
-                {group.area}
+                {k(`areas.${group.area}`)}
               </th>
             </tr>
-            {group.rows.map(([label, ...allowed]) => (
-              <tr key={label}>
-                <td>{label}</td>
+            {group.rows.map(([key, ...allowed]) => (
+              <tr key={key}>
+                <td>{k(`perm.${key}`)}</td>
                 {allowed.map((yes, i) => (
                   <td key={i}>
-                    {yes ? <Icon name="check" className="check-yes" label="Allowed" style={{ margin: '0 auto' }} /> : <Icon name="minus" className="check-no" label="Not allowed" style={{ margin: '0 auto' }} />}
+                    {yes ? <Icon name="check" className="check-yes" label={k('allowed')} style={{ margin: '0 auto' }} /> : <Icon name="minus" className="check-no" label={k('notAllowed')} style={{ margin: '0 auto' }} />}
                   </td>
                 ))}
               </tr>
@@ -94,27 +94,28 @@ export function PermissionMatrix() {
 
 export default function Roles() {
   const { role } = useWorkspace()
+  const { k } = useT('business.roles')
   return (
     <>
-      <PageHeader title="Roles & permissions" description="What each role can do in a restaurant. Assign roles from Staff & members." />
+      <PageHeader title={k('title')} description={k('description')} />
       <div className="grid grid--3" style={{ marginBottom: 24 }}>
         {ROLES.map((r) => (
-          <Card key={r.key}>
+          <Card key={r}>
             <div className="row row--between" style={{ marginBottom: 8 }}>
-              <h2 className="card__title">{r.title}</h2>
-              {role === r.key && <StatusBadge status="active" label="Your role" />}
+              <h2 className="card__title">{statusLabel(r)}</h2>
+              {role === r && <StatusBadge status="active" label={k('yourRole')} />}
             </div>
-            <p className="text-sm text-muted">{r.body}</p>
+            <p className="text-sm text-muted">{k(`about.${r}`)}</p>
           </Card>
         ))}
       </div>
-      <Card flush title="Permission matrix" subtitle="Enforced by the platform on every request, not only hidden in the interface.">
+      <Card flush title={k('matrix')} subtitle={k('matrixSubtitle')}>
         <div style={{ padding: 16 }}>
           <PermissionMatrix />
         </div>
       </Card>
       <div style={{ marginTop: 16 }}>
-        <Alert tone="info">Roles are fixed so permissions stay consistent across every restaurant on RMS. Custom roles may be added in a future release.</Alert>
+        <Alert tone="info">{k('fixed')}</Alert>
       </div>
     </>
   )

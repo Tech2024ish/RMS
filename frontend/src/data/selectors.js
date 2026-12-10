@@ -4,6 +4,11 @@
  * with the same shapes.
  */
 import { addDays, parseDate, toISODate, toNumber } from '../utils/format'
+import { translate } from '../i18n/runtime'
+
+// Labels are getters so they are read in the current language each time they are shown.
+const label = (key) => ({ get label() { return translate(key) } })
+const labelled = (group, value, extra = {}) => ({ value, ...label(`labels.${group}.${value}`), ...extra })
 
 export const ORDER_STATUSES = ['pending', 'confirmed', 'preparing', 'ready', 'served', 'completed', 'cancelled']
 export const ACTIVE_ORDER_STATUSES = ['pending', 'confirmed', 'preparing', 'ready', 'served']
@@ -20,33 +25,25 @@ export const ORDER_TRANSITIONS = {
 }
 
 export const NEXT_STEP = {
-  pending: { next: 'confirmed', label: 'Confirm order' },
-  confirmed: { next: 'preparing', label: 'Start preparing' },
-  preparing: { next: 'ready', label: 'Mark ready' },
-  ready: { next: 'served', label: 'Mark served' },
-  served: { next: 'completed', label: 'Complete order' },
+  pending: { next: 'confirmed', ...label('labels.nextStep.pending') },
+  confirmed: { next: 'preparing', ...label('labels.nextStep.confirmed') },
+  preparing: { next: 'ready', ...label('labels.nextStep.preparing') },
+  ready: { next: 'served', ...label('labels.nextStep.ready') },
+  served: { next: 'completed', ...label('labels.nextStep.served') },
 }
 
-export const PAYMENT_METHODS = [
-  { value: 'card', label: 'Card' },
-  { value: 'cash', label: 'Cash' },
-  { value: 'mobile_money', label: 'Mobile money' },
-  { value: 'bank_transfer', label: 'Bank transfer' },
-]
+export const PAYMENT_METHODS = ['card', 'cash', 'mobile_money', 'bank_transfer'].map((v) => labelled('paymentMethod', v))
 
-export const INVENTORY_UNITS = [
-  { value: 'each', label: 'Each' },
-  { value: 'g', label: 'Gram (g)' },
-  { value: 'kg', label: 'Kilogram (kg)' },
-  { value: 'ml', label: 'Millilitre (ml)' },
-  { value: 'l', label: 'Litre (l)' },
-]
+/** "mobile_money" → "Mobile money" in the current language. */
+export const paymentMethodLabel = (value) => PAYMENT_METHODS.find((m) => m.value === value)?.label ?? value
+
+export const INVENTORY_UNITS = ['each', 'g', 'kg', 'ml', 'l'].map((v) => labelled('unit', v))
 
 export const MOVEMENT_TYPES = [
-  { value: 'receipt', label: 'Receipt', hint: 'Stock delivered from a supplier', sign: 1 },
-  { value: 'issue', label: 'Issue', hint: 'Stock used in the kitchen or bar', sign: -1 },
-  { value: 'waste', label: 'Waste', hint: 'Spoiled, damaged or discarded stock', sign: -1 },
-  { value: 'adjustment', label: 'Adjustment', hint: 'Correction after a stock count', sign: 0 },
+  labelled('movement', 'receipt', { sign: 1, get hint() { return translate('labels.movementHint.receipt') } }),
+  labelled('movement', 'issue', { sign: -1, get hint() { return translate('labels.movementHint.issue') } }),
+  labelled('movement', 'waste', { sign: -1, get hint() { return translate('labels.movementHint.waste') } }),
+  labelled('movement', 'adjustment', { sign: 0, get hint() { return translate('labels.movementHint.adjustment') } }),
 ]
 
 // -- lookups ---------------------------------------------------------------

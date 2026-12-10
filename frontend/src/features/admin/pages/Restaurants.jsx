@@ -22,7 +22,11 @@ import {
 import { attempt, useData } from '../../../data/store'
 import { ordersInRange, performance } from '../../../data/selectors'
 import { downloadCsv } from '../../../utils/csv'
-import { addDays, formatDate, formatMoney, formatRelative, fullName, humanize, toISODate, today } from '../../../utils/format'
+import { addDays, formatDate, formatMoney, formatRelative, fullName, toISODate, today } from '../../../utils/format'
+import { useT } from '../../../i18n/I18nProvider'
+import { codeLabel } from '../../../i18n/labels'
+import { statusLabel } from '../../../components/ui'
+import { cuisineLabel } from '../../shared/cuisines'
 
 function stats(db, r) {
   const orders = ordersInRange(db, r.id, toISODate(addDays(new Date(), -29)), today())
@@ -31,6 +35,7 @@ function stats(db, r) {
 
 export function Restaurants() {
   const { db, version } = useData()
+  const { t, k } = useT('admin.restaurants')
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const [query, setQuery] = useState('')
@@ -52,44 +57,44 @@ export function Restaurants() {
   return (
     <>
       <PageHeader
-        title="Restaurants"
-        description="Every restaurant registered on the platform."
+        title={t('admin.nav.restaurants')}
+        description={k('description')}
         actions={
           <Button variant="secondary" icon="download" onClick={() => downloadCsv(visible.map((r) => ({ id: r.id, name: r.name, owner: r.owner?.email, status: r.review_state, active: r.is_active, orders_30d: r.total_orders, gross_30d: r.gross_sales.toFixed(2), created: r.created_at })), 'restaurants')}>
-            Export CSV
+            {t('business.payments.exportCsv')}
           </Button>
         }
       />
       <div className="grid grid--4" style={{ marginBottom: 24 }}>
-        <StatCard label="Total" icon="store" value={rows.length} />
-        <StatCard label="Approved" icon="checkCircle" value={count('approved')} />
-        <StatCard label="Awaiting review" icon="clock" value={count('pending_review')} />
-        <StatCard label="Suspended" icon="ban" value={count('suspended')} />
+        <StatCard label={k('total')} icon="store" value={rows.length} />
+        <StatCard label={statusLabel('approved')} icon="checkCircle" value={count('approved')} />
+        <StatCard label={k('awaiting')} icon="clock" value={count('pending_review')} />
+        <StatCard label={statusLabel('suspended')} icon="ban" value={count('suspended')} />
       </div>
       <Card flush>
         <div className="toolbar">
-          <SearchInput label="Search restaurants" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <SearchInput label={k('search')} value={query} onChange={(e) => setQuery(e.target.value)} />
           <SegmentedControl
-            label="Review status"
+            label={k('reviewStatus')}
             value={state}
             onChange={(v) => setParams(v === 'all' ? {} : { state: v })}
             options={[
-              { value: 'all', label: 'All' },
-              { value: 'pending_review', label: 'In review', count: count('pending_review') },
-              { value: 'approved', label: 'Approved' },
-              { value: 'suspended', label: 'Suspended' },
+              { value: 'all', label: t('ui.all') },
+              { value: 'pending_review', label: k('inReview'), count: count('pending_review') },
+              { value: 'approved', label: statusLabel('approved') },
+              { value: 'suspended', label: statusLabel('suspended') },
             ]}
           />
         </div>
         <DataTable
-          caption="Restaurants"
+          caption={t('admin.nav.restaurants')}
           rows={pager.slice}
           onRowClick={(r) => navigate(`/admin/restaurants/${r.id}`)}
-          empty={<EmptyState icon="store" title="No restaurants match" />}
+          empty={<EmptyState icon="store" title={k('noMatch')} />}
           columns={[
             {
               key: 'name',
-              header: 'Restaurant',
+              header: k('col.restaurant'),
               primary: true,
               render: (r) => (
                 <span>
@@ -98,12 +103,12 @@ export function Restaurants() {
                 </span>
               ),
             },
-            { key: 'owner', header: 'Owner', render: (r) => r.owner?.email },
-            { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.review_state} /> },
-            { key: 'active', header: 'Operating', mobile: false, render: (r) => <StatusBadge status={r.is_active ? 'active' : 'inactive'} /> },
-            { key: 'orders', header: 'Orders · 30d', align: 'right', render: (r) => r.total_orders },
-            { key: 'gross', header: 'Gross · 30d', align: 'right', render: (r) => formatMoney(r.gross_sales) },
-            { key: 'created', header: 'Registered', mobile: false, render: (r) => formatDate(r.created_at) },
+            { key: 'owner', header: statusLabel('owner'), render: (r) => r.owner?.email },
+            { key: 'status', header: k('col.status'), render: (r) => <StatusBadge status={r.review_state} /> },
+            { key: 'active', header: k('col.operating'), mobile: false, render: (r) => <StatusBadge status={r.is_active ? 'active' : 'inactive'} /> },
+            { key: 'orders', header: k('col.orders30'), align: 'right', render: (r) => r.total_orders },
+            { key: 'gross', header: k('col.gross30'), align: 'right', render: (r) => formatMoney(r.gross_sales) },
+            { key: 'created', header: k('col.registered'), mobile: false, render: (r) => formatDate(r.created_at) },
           ]}
         />
         <Pagination {...pager} />
@@ -115,26 +120,27 @@ export function Restaurants() {
 export function RestaurantDetail() {
   const { restaurantId } = useParams()
   const { db, actions } = useData()
+  const { t, k } = useT('admin.restaurants')
   const toast = useToast()
   const [confirm, setConfirm] = useState(null)
   const r = db.restaurants.find((x) => x.id === Number(restaurantId))
-  if (!r) return <EmptyState icon="store" title="Restaurant not found" action={<ButtonLink to="/admin/restaurants" variant="secondary">All restaurants</ButtonLink>} />
+  if (!r) return <EmptyState icon="store" title={k('notFound')} action={<ButtonLink to="/admin/restaurants" variant="secondary">{k('all')}</ButtonLink>} />
   const owner = db.users.find((u) => u.id === r.owner_id)
   const s = stats(db, r)
   const members = db.memberships.filter((m) => m.restaurant_id === r.id)
   const activity = db.audit.filter((e) => e.restaurant_id === r.id).slice(0, 8)
 
   const ACTIONS = {
-    approve: { title: `Approve ${r.name}?`, body: 'The restaurant becomes visible to guests and can accept online bookings and orders. The owner is notified by email.', label: 'Approve restaurant', tone: 'primary', run: () => actions.setRestaurantReview(r.id, 'approved'), done: 'Restaurant approved' },
-    suspend: { title: `Suspend ${r.name}?`, body: 'Guests can no longer find, book or order. The team can still sign in and see their data. The owner is told by email, and the change is recorded in the audit log.', label: 'Suspend restaurant', tone: 'danger', run: () => actions.setRestaurantReview(r.id, 'suspended'), done: 'Restaurant suspended' },
-    reinstate: { title: `Reinstate ${r.name}?`, body: 'The restaurant returns to approved status and becomes visible to guests again.', label: 'Reinstate', tone: 'primary', run: () => actions.setRestaurantReview(r.id, 'approved'), done: 'Restaurant reinstated' },
+    approve: { title: k('approveTitle', { name: r.name }), body: k('approveBody'), label: k('approveConfirm'), tone: 'primary', run: () => actions.setRestaurantReview(r.id, 'approved'), done: k('approved') },
+    suspend: { title: k('suspendTitle', { name: r.name }), body: k('suspendBody'), label: k('suspendConfirm'), tone: 'danger', run: () => actions.setRestaurantReview(r.id, 'suspended'), done: k('suspended') },
+    reinstate: { title: k('reinstateTitle', { name: r.name }), body: k('reinstateBody'), label: k('reinstate'), tone: 'primary', run: () => actions.setRestaurantReview(r.id, 'approved'), done: k('reinstated') },
   }
   const act = ACTIONS[confirm]
 
   return (
     <>
       <PageHeader
-        breadcrumbs={[{ label: 'Restaurants', to: '/admin/restaurants' }, { label: r.name }]}
+        breadcrumbs={[{ label: t('admin.nav.restaurants'), to: '/admin/restaurants' }, { label: r.name }]}
         title={r.name}
         description={r.address}
         actions={
@@ -142,68 +148,68 @@ export function RestaurantDetail() {
             {r.review_state === 'pending_review' && (
               <>
                 <Button variant="secondary" onClick={() => setConfirm('suspend')}>
-                  Reject
+                  {k('reject')}
                 </Button>
                 <Button icon="check" onClick={() => setConfirm('approve')}>
-                  Approve
+                  {k('approve')}
                 </Button>
               </>
             )}
             {r.review_state === 'approved' && (
               <Button variant="destructive" icon="ban" onClick={() => setConfirm('suspend')}>
-                Suspend
+                {k('suspend')}
               </Button>
             )}
-            {r.review_state === 'suspended' && <Button onClick={() => setConfirm('reinstate')}>Reinstate</Button>}
+            {r.review_state === 'suspended' && <Button onClick={() => setConfirm('reinstate')}>{k('reinstate')}</Button>}
           </>
         }
       />
       {r.review_state === 'pending_review' && (
         <div style={{ marginBottom: 20 }}>
-          <Alert tone="warning" title="Registration review">
-            Check the business details below match a real, operating restaurant before approving. Submitted {formatRelative(r.created_at)}.
+          <Alert tone="warning" title={k('reviewTitle')}>
+            {k('reviewBody', { when: formatRelative(r.created_at) })}
           </Alert>
         </div>
       )}
       <div className="grid grid--4" style={{ marginBottom: 24 }}>
-        <StatCard label="Orders · 30 days" icon="receipt" value={s.total_orders} />
-        <StatCard label="Gross order value" icon="wallet" value={formatMoney(s.gross_sales)} />
-        <StatCard label="Payments recorded" icon="card" value={formatMoney(s.amount_collected)} />
-        <StatCard label="Team members" icon="users" value={s.members} />
+        <StatCard label={t('business.overview.orders30')} icon="receipt" value={s.total_orders} />
+        <StatCard label={t('admin.overview.gov')} icon="wallet" value={formatMoney(s.gross_sales)} />
+        <StatCard label={t('admin.overview.paymentsRecorded')} icon="card" value={formatMoney(s.amount_collected)} />
+        <StatCard label={t('business.team.members')} icon="users" value={s.members} />
       </div>
       <div className="dash-grid">
         <div className="stack">
-          <Card title="Business information">
+          <Card title={t('business.profile.business')}>
             <DetailList
               items={[
-                ['Legal name', r.name],
-                ['Cuisine', r.listing?.cuisine ?? '—'],
-                ['Phone', r.phone || '—'],
-                ['Address', r.address || '—'],
-                ['Registered', formatDate(r.created_at)],
-                ['Review status', <StatusBadge key="r" status={r.review_state} />],
-                ['Operating', <StatusBadge key="o" status={r.is_active ? 'active' : 'inactive'} />],
+                [k('legalName'), r.name],
+                [t('business.profile.f.cuisine'), r.listing?.cuisine ? cuisineLabel(r.listing.cuisine) : '—'],
+                [t('auth.fields.phone'), r.phone || '—'],
+                [t('business.profile.f.address'), r.address || '—'],
+                [k('col.registered'), formatDate(r.created_at)],
+                [k('reviewStatus'), <StatusBadge key="r" status={r.review_state} />],
+                [k('col.operating'), <StatusBadge key="o" status={r.is_active ? 'active' : 'inactive'} />],
               ]}
             />
             <p className="text-sm text-muted" style={{ marginTop: 16 }}>{r.description}</p>
           </Card>
-          <Card title="Restaurant activity">
+          <Card title={k('activity')}>
             {activity.length ? (
               activity.map((e) => (
                 <div key={e.id} className="list-row">
                   <span className="spacer text-sm">
-                    <span className="strong">{fullName({ first_name: e.actor_first_name, last_name: e.actor_last_name, email: e.actor_email })}</span> {humanize(e.action).toLowerCase()}
+                    <span className="strong">{fullName({ first_name: e.actor_first_name, last_name: e.actor_last_name, email: e.actor_email })}</span> · {codeLabel('audit', e.action)}
                   </span>
                   <span className="list-row__meta">{formatRelative(e.created_at)}</span>
                 </div>
               ))
             ) : (
-              <p className="text-sm text-muted">No recorded activity yet.</p>
+              <p className="text-sm text-muted">{t('business.team.noActivity')}</p>
             )}
           </Card>
         </div>
         <div className="stack">
-          <Card title="Owner">
+          <Card title={statusLabel('owner')}>
             <div className="row">
               <Avatar name={fullName(owner)} />
               <div>
@@ -212,10 +218,10 @@ export function RestaurantDetail() {
               </div>
             </div>
             <div style={{ marginTop: 16 }}>
-              <DetailList items={[['Account', <StatusBadge key="a" status={owner?.is_active ? 'active' : 'deactivated'} />], ['Last sign-in', owner?.last_login ? formatRelative(owner.last_login) : 'Never']]} />
+              <DetailList items={[[t('business.team.account'), <StatusBadge key="a" status={owner?.is_active ? 'active' : 'deactivated'} />], [t('business.team.lastSignIn'), owner?.last_login ? formatRelative(owner.last_login) : t('business.inventory.never')]]} />
             </div>
           </Card>
-          <Card title="Team">
+          <Card title={k('team')}>
             {members.map((m) => (
               <div key={m.id} className="list-row">
                 <span className="spacer text-sm">{m.email}</span>

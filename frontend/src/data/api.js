@@ -14,6 +14,8 @@
  * use and blacklisted on logout.
  */
 
+import { currentLanguage, translate } from '../i18n/runtime.js'
+
 export const API_BASE_URL = (import.meta.env?.VITE_API_BASE_URL || globalThis.RMS_API_BASE_URL || '/api/v1').replace(/\/$/, '')
 
 const REFRESH_KEY = 'rms.refresh'
@@ -29,7 +31,7 @@ export class ApiError extends Error {
    * @param {Record<string, string>} fields first message per field, plus `detail`
    */
   constructor(status, fields, body) {
-    super(fields.detail ?? Object.values(fields)[0] ?? 'The request failed.')
+    super(fields.detail ?? Object.values(fields)[0] ?? translate('ui.errors.failed'))
     this.status = status
     this.fields = fields
     this.body = body
@@ -48,15 +50,9 @@ export function normalizeErrors(status, body) {
     }
     if (Object.keys(fields).length) return fields
   }
-  const fallback = {
-    0: 'Cannot reach the RMS server. Check that the backend is running.',
-    401: 'Your session has expired. Please sign in again.',
-    403: 'Your role does not allow this action.',
-    404: 'This record does not exist or you do not have access to it.',
-    405: 'This action is not supported by the server.',
-    409: 'This conflicts with existing data.',
-  }
-  return { detail: fallback[status] ?? (status >= 500 ? 'The server had a problem. Please try again.' : 'The request failed.') }
+  const known = [0, 401, 403, 404, 405, 409]
+  const key = known.includes(status) ? `http${status}` : status >= 500 ? 'server' : 'failed'
+  return { detail: translate(`ui.errors.${key}`) }
 }
 
 // -- token storage --------------------------------------------------------------
@@ -137,7 +133,8 @@ function buildUrl(path, query) {
 }
 
 async function send(method, path, { body, query, auth = true } = {}) {
-  const headers = { Accept: 'application/json' }
+  // The interface language, so server messages can follow it where the backend translates them.
+  const headers = { Accept: 'application/json', 'Accept-Language': currentLanguage() }
   // FormData (file uploads) sets its own multipart Content-Type with the boundary.
   const isForm = typeof FormData !== 'undefined' && body instanceof FormData
   if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json'

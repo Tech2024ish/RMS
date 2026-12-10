@@ -57,7 +57,7 @@ function CustomerLayout() {
           <Link to="/eat" aria-label="RMS">
             <Logo size={28} />
           </Link>
-          <nav className="customer-nav" aria-label="Main">
+          <nav className="customer-nav" aria-label={t('customer.mainNav')}>
             {NAV.map((n) => (
               <NavLink key={n.to} to={n.to} end={n.end}>
                 {t(`customer.nav.${n.key}`)}
@@ -114,7 +114,7 @@ function CustomerLayout() {
       <main id="main" className="container customer-main">
         <Outlet />
       </main>
-      <nav className="tabbar" aria-label="Main">
+      <nav className="tabbar" aria-label={t('customer.mainNav')}>
         {TABS.map((tab) => (
           <NavLink key={tab.to} to={tab.to} end={tab.end}>
             <Icon name={tab.icon} size={22} />

@@ -19,11 +19,14 @@ import {
 } from '../../../components/ui'
 import { attempt, useData } from '../../../data/store'
 import { downloadCsv } from '../../../utils/csv'
-import { formatDateTime, formatRelative, fullName, humanize } from '../../../utils/format'
+import { formatDateTime, formatRelative, fullName } from '../../../utils/format'
+import { useT } from '../../../i18n/I18nProvider'
+import { codeLabel } from '../../../i18n/labels'
 import { AUDIT_ACTIONS, describe } from '../../business/pages/Audit'
 
 export function AuditLogs() {
   const { db } = useData()
+  const { t, k } = useT('admin.monitoring')
   const [action, setAction] = useState('')
   const [scope, setScope] = useState('all')
   const [selected, setSelected] = useState(null)
@@ -34,47 +37,47 @@ export function AuditLogs() {
   return (
     <>
       <PageHeader
-        title="Audit logs"
-        description="Every sensitive action on the platform. Read-only and retained permanently."
-        actions={<Button variant="secondary" icon="download" onClick={() => downloadCsv(events.map((e) => ({ id: e.id, timestamp: e.created_at, actor: e.actor_email, restaurant: db.restaurants.find((r) => r.id === e.restaurant_id)?.name ?? '', action: e.action, record: `${e.resource_type}:${e.resource_id}` })), 'platform-audit-log')}>Export CSV</Button>}
+        title={k('auditTitle')}
+        description={k('auditDescription')}
+        actions={<Button variant="secondary" icon="download" onClick={() => downloadCsv(events.map((e) => ({ id: e.id, timestamp: e.created_at, actor: e.actor_email, restaurant: db.restaurants.find((r) => r.id === e.restaurant_id)?.name ?? '', action: e.action, record: `${e.resource_type}:${e.resource_id}` })), 'platform-audit-log')}>{t('business.payments.exportCsv')}</Button>}
       />
       <Card flush>
         <div className="toolbar">
           <SegmentedControl
-            label="Scope"
+            label={k('scope')}
             value={scope}
             onChange={setScope}
             options={[
-              { value: 'all', label: 'All events' },
-              { value: 'auth', label: 'Account & sign-in' },
-              { value: 'restaurant', label: 'Restaurant activity' },
+              { value: 'all', label: k('scopes.all') },
+              { value: 'auth', label: k('scopes.auth') },
+              { value: 'restaurant', label: k('scopes.restaurant') },
             ]}
           />
-          <Select value={action} onChange={(e) => setAction(e.target.value)} aria-label="Action" style={{ width: 230 }}>
-            <option value="">All actions</option>
+          <Select value={action} onChange={(e) => setAction(e.target.value)} aria-label={t('business.audit.col.action')} style={{ width: 230 }}>
+            <option value="">{t('business.audit.allActions')}</option>
             {AUDIT_ACTIONS.map((a) => (
-              <option key={a} value={a}>{humanize(a)}</option>
+              <option key={a} value={a}>{codeLabel('audit', a)}</option>
             ))}
           </Select>
         </div>
         <DataTable
-          caption="Audit log"
+          caption={k('auditTitle')}
           rows={pager.slice}
           onRowClick={(e) => setSelected(e.id)}
           columns={[
-            { key: 'at', header: 'Timestamp', render: (e) => formatDateTime(e.created_at) },
-            { key: 'actor', header: 'User', primary: true, render: (e) => <span className="strong">{name(e)}</span> },
-            { key: 'restaurant', header: 'Restaurant', render: (e) => db.restaurants.find((r) => r.id === e.restaurant_id)?.name ?? <span className="text-subtle">Platform</span> },
-            { key: 'action', header: 'Action', render: (e) => humanize(e.action) },
-            { key: 'record', header: 'Record', mobile: false, render: (e) => <span className="mono">{e.resource_type}:{e.resource_id}</span> },
+            { key: 'at', header: t('business.audit.col.timestamp'), render: (e) => formatDateTime(e.created_at) },
+            { key: 'actor', header: t('business.audit.col.user'), primary: true, render: (e) => <span className="strong">{name(e)}</span> },
+            { key: 'restaurant', header: t('admin.restaurants.col.restaurant'), render: (e) => db.restaurants.find((r) => r.id === e.restaurant_id)?.name ?? <span className="text-subtle">{k('platform')}</span> },
+            { key: 'action', header: t('business.audit.col.action'), render: (e) => codeLabel('audit', e.action) },
+            { key: 'record', header: k('record'), mobile: false, render: (e) => <span className="mono">{e.resource_type}:{e.resource_id}</span> },
           ]}
         />
         <Pagination {...pager} />
       </Card>
-      <Drawer open={Boolean(event)} onClose={() => setSelected(null)} title={event ? humanize(event.action) : ''} description={event ? formatDateTime(event.created_at) : ''}>
+      <Drawer open={Boolean(event)} onClose={() => setSelected(null)} title={event ? codeLabel('audit', event.action) : ''} description={event ? formatDateTime(event.created_at) : ''}>
         {event && (
           <div className="stack" style={{ '--gap': '20px' }}>
-            <DetailList items={[['User', name(event)], ['Email', event.actor_email ?? '—'], ['Restaurant', db.restaurants.find((r) => r.id === event.restaurant_id)?.name ?? 'Platform'], ['Record', `${event.resource_type}:${event.resource_id}`]]} />
+            <DetailList items={[[t('business.audit.col.user'), name(event)], [t('auth.fields.email'), event.actor_email ?? '—'], [t('admin.restaurants.col.restaurant'), db.restaurants.find((r) => r.id === event.restaurant_id)?.name ?? k('platform')], [k('record'), `${event.resource_type}:${event.resource_id}`]]} />
             <p className="text-sm">{describe(event)}</p>
             <pre className="audit-meta">{JSON.stringify(event.metadata, null, 2)}</pre>
           </div>
@@ -84,16 +87,10 @@ export function AuditLogs() {
   )
 }
 
-const KIND_LABELS = {
-  failed_login_burst: 'Failed sign-in burst',
-  new_admin_device: 'New administrator device',
-  role_escalation: 'Role escalation',
-  token_reuse: 'Revoked token reuse',
-  export_volume: 'Unusual export volume',
-}
 
 export function SecurityEvents() {
   const { db, actions } = useData()
+  const { t, k } = useT('admin.monitoring')
   const toast = useToast()
   const [filter, setFilter] = useState('open')
   const [resolving, setResolving] = useState(null)
@@ -101,42 +98,42 @@ export function SecurityEvents() {
   const open = db.security.filter((e) => !e.resolved)
   return (
     <>
-      <PageHeader title="Security events" description="Suspicious activity detected across the platform." />
+      <PageHeader title={k('securityTitle')} description={k('securityDescription')} />
       <div className="grid grid--4" style={{ marginBottom: 24 }}>
-        <StatCard label="Open events" icon="alert" value={open.length} />
-        <StatCard label="High severity" icon="shield" value={open.filter((e) => e.severity === 'high').length} />
-        <StatCard label="Failed sign-in bursts" icon="lock" value={db.security.filter((e) => e.kind === 'failed_login_burst').length} hint="Last 30 days" />
-        <StatCard label="Resolved" icon="checkCircle" value={db.security.length - open.length} />
+        <StatCard label={k('openEvents')} icon="alert" value={open.length} />
+        <StatCard label={k('highSeverity')} icon="shield" value={open.filter((e) => e.severity === 'high').length} />
+        <StatCard label={k('failedBursts')} icon="lock" value={db.security.filter((e) => e.kind === 'failed_login_burst').length} hint={k('last30')} />
+        <StatCard label={t('status.resolved')} icon="checkCircle" value={db.security.length - open.length} />
       </div>
       <Card flush>
         <div className="toolbar">
           <SegmentedControl
-            label="Status"
+            label={t('business.team.col.status')}
             value={filter}
             onChange={setFilter}
             options={[
-              { value: 'open', label: 'Open', count: open.length },
-              { value: 'resolved', label: 'Resolved' },
-              { value: 'all', label: 'All' },
+              { value: 'open', label: t('status.open'), count: open.length },
+              { value: 'resolved', label: t('status.resolved') },
+              { value: 'all', label: t('ui.all') },
             ]}
           />
         </div>
         <DataTable
-          caption="Security events"
+          caption={k('securityTitle')}
           rows={events}
           columns={[
-            { key: 'severity', header: 'Severity', render: (e) => <StatusBadge status={e.severity === 'low' ? 'minor' : e.severity} /> },
-            { key: 'summary', header: 'Event', primary: true, render: (e) => <span><span className="strong" style={{ display: 'block' }}>{KIND_LABELS[e.kind]}</span><span className="text-sm text-muted">{e.summary}</span></span> },
-            { key: 'ip', header: 'Source', render: (e) => <span className="mono">{e.ip_address}</span> },
-            { key: 'when', header: 'Detected', render: (e) => formatRelative(e.created_at) },
-            { key: 'status', header: 'Status', render: (e) => <StatusBadge status={e.resolved ? 'resolved' : 'open'} /> },
+            { key: 'severity', header: k('severity'), render: (e) => <StatusBadge status={e.severity === 'low' ? 'minor' : e.severity} /> },
+            { key: 'summary', header: k('event'), primary: true, render: (e) => <span><span className="strong" style={{ display: 'block' }}>{codeLabel('securityKind', e.kind)}</span><span className="text-sm text-muted">{e.summary}</span></span> },
+            { key: 'ip', header: k('source'), render: (e) => <span className="mono">{e.ip_address}</span> },
+            { key: 'when', header: k('detected'), render: (e) => formatRelative(e.created_at) },
+            { key: 'status', header: t('business.team.col.status'), render: (e) => <StatusBadge status={e.resolved ? 'resolved' : 'open'} /> },
             {
               key: 'action',
-              header: <span className="sr-only">Action</span>,
+              header: <span className="sr-only">{t('business.audit.col.action')}</span>,
               align: 'right',
               render: (e) => (
-                <Button size="sm" variant={e.resolved ? 'ghost' : 'secondary'} onClick={() => (e.resolved ? attempt(() => actions.resolveSecurityEvent(e.id, false), { toast, success: 'Event reopened' }) : setResolving(e))}>
-                  {e.resolved ? 'Reopen' : 'Resolve'}
+                <Button size="sm" variant={e.resolved ? 'ghost' : 'secondary'} onClick={() => (e.resolved ? attempt(() => actions.resolveSecurityEvent(e.id, false), { toast, success: k('reopened') }) : setResolving(e))}>
+                  {e.resolved ? k('reopen') : k('resolve')}
                 </Button>
               ),
             },
@@ -148,29 +145,31 @@ export function SecurityEvents() {
         tone="warning"
         onClose={() => setResolving(null)}
         onConfirm={() => {
-          attempt(() => actions.resolveSecurityEvent(resolving.id, true), { toast, success: 'Security event resolved' })
+          attempt(() => actions.resolveSecurityEvent(resolving.id, true), { toast, success: k('resolved') })
           setResolving(null)
         }}
-        title="Mark this event as resolved?"
-        body="Confirm you have investigated it and taken any action needed, such as resetting credentials or blocking the source address. Your name is recorded against the resolution."
-        confirmLabel="Mark resolved"
+        title={k('resolveTitle')}
+        body={k('resolveBody')}
+        confirmLabel={k('markResolved')}
       />
     </>
   )
 }
 
+// Names live under admin.monitoring.components.<key>.
 const HEALTH_COMPONENTS = [
-  ['api', 'API (Django REST)', 'server'],
-  ['database', 'Database', 'layers'],
-  ['authentication', 'Authentication (JWT)', 'key'],
-  ['reports', 'Reports', 'download'],
-  ['email', 'Email notifications', 'mail'],
+  ['api', 'server'],
+  ['database', 'layers'],
+  ['authentication', 'key'],
+  ['reports', 'download'],
+  ['email', 'mail'],
 ]
 const HEALTH_POLL_MS = 30000
 
 /** Measured checks from GET /admin/health/, refreshed every 30 seconds. */
 export function SystemHealth() {
   const { db, actions } = useData()
+  const { k } = useT('admin.monitoring')
   const { loadHealth } = actions
   const [error, setError] = useState('')
   const [checkedAt, setCheckedAt] = useState(null)
@@ -192,26 +191,26 @@ export function SystemHealth() {
     }
   }, [loadHealth])
   const health = db.health
-  const components = health ? HEALTH_COMPONENTS.map(([key, name, icon]) => ({ key, name, icon, ...health.components[key] })) : []
+  const components = health ? HEALTH_COMPONENTS.map(([key, icon]) => ({ key, name: k(`components.${key}`), icon, ...health.components[key] })) : []
   const down = components.filter((c) => c.status === 'down')
   return (
     <>
       <PageHeader
-        title="System health"
-        description="Measured checks of platform services."
+        title={k('healthTitle')}
+        description={k('healthDescription')}
         actions={
           <span className="text-sm text-muted row" style={{ '--gap': '6px' }}>
-            <span className="live-dot" /> {checkedAt ? `Checked ${formatRelative(checkedAt.toISOString())} · every 30 seconds` : 'Checking…'}
+            <span className="live-dot" /> {checkedAt ? k('checked', { when: formatRelative(checkedAt.toISOString()) }) : k('checking')}
           </span>
         }
       />
       <div style={{ marginBottom: 20 }}>
         {error ? (
-          <Alert tone="danger" title="The health check could not run">{error}</Alert>
+          <Alert tone="danger" title={k('checkFailed')}>{error}</Alert>
         ) : !health ? null : down.length > 0 ? (
-          <Alert tone="danger" title={`${down.length} service${down.length > 1 ? 's' : ''} failing`}>{down.map((c) => `${c.name}: ${c.detail}`).join(' · ')}</Alert>
+          <Alert tone="danger" title={k('failing', { count: down.length })}>{down.map((c) => `${c.name}: ${c.detail}`).join(' · ')}</Alert>
         ) : (
-          <Alert tone="success" title="All systems operational" />
+          <Alert tone="success" title={k('allOperational')} />
         )}
       </div>
       <div className="grid grid--3">
@@ -228,8 +227,8 @@ export function SystemHealth() {
             </div>
             <DetailList
               items={[
-                ['Response time', c.key === 'api' ? 'This request' : `${c.latency_ms} ms`],
-                ['Detail', c.status === 'development' ? 'Development: emails are printed to the server log, not sent.' : c.detail],
+                [k('responseTime'), c.key === 'api' ? k('thisRequest') : `${c.latency_ms} ms`],
+                [k('detail'), c.status === 'development' ? k('devEmail') : c.detail],
               ]}
             />
           </Card>
@@ -237,7 +236,7 @@ export function SystemHealth() {
       </div>
       {health && (
         <p className="text-xs text-subtle" style={{ marginTop: 16 }}>
-          {health.counts.users} accounts · {health.counts.restaurants} restaurants · {health.counts.open_security_events} open security events. Uptime history needs an external monitor; these are live checks only.
+          {k('counts', { users: health.counts.users, restaurants: health.counts.restaurants, events: health.counts.open_security_events })}
         </p>
       )}
     </>

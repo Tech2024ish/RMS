@@ -4,6 +4,7 @@
  * Colours come from the --chart-* tokens so they follow the theme.
  */
 import { useEffect, useId, useRef, useState } from 'react'
+import { translate } from '../../i18n/runtime'
 
 const PAD = { top: 16, right: 12, bottom: 28, left: 48 }
 
@@ -151,7 +152,7 @@ export function BarChart({ data, height = 220, color = 'var(--chart-2)', formatV
   const labelEvery = Math.ceil(data.length / Math.max(3, Math.floor(W / 70)))
   return (
     <div style={{ position: 'relative' }} ref={ref}>
-      <svg className="chart" viewBox={`0 0 ${W} ${height}`} height={height} role="img" aria-label="Bar chart" onMouseLeave={() => setActive(null)}>
+      <svg className="chart" viewBox={`0 0 ${W} ${height}`} height={height} role="img" aria-label={translate('ui.barChart')} onMouseLeave={() => setActive(null)}>
         {ticks(max).map((t) => (
           <g key={t}>
             <line className="chart__grid" x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} strokeDasharray={t ? '3 4' : undefined} />

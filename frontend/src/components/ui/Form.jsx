@@ -1,6 +1,7 @@
 import { Children, cloneElement, isValidElement, useId, useState } from 'react'
 import { cx } from '../../utils/cx'
 import { Icon } from './Icon'
+import { translate as t } from '../../i18n/runtime'
 
 /**
  * Wraps one control with its label, hint and error and wires the
@@ -67,7 +68,7 @@ export function PasswordInput(props) {
           type="button"
           className="btn btn--ghost btn--icon btn--sm"
           onClick={() => setVisible((v) => !v)}
-          aria-label={visible ? 'Hide password' : 'Show password'}
+          aria-label={visible ? t('ui.hidePassword') : t('ui.showPassword')}
         >
           <Icon name={visible ? 'eyeOff' : 'eye'} />
         </button>
@@ -76,7 +77,7 @@ export function PasswordInput(props) {
   )
 }
 
-export function SearchInput({ label = 'Search', ...props }) {
+export function SearchInput({ label = t('ui.search'), ...props }) {
   return <Input type="search" icon="search" aria-label={label} placeholder={`${label}…`} {...props} />
 }
 
@@ -179,11 +180,12 @@ export function useForm(initial, validate) {
   return { values, set, setValues, errors, setErrors, bind, handleSubmit, reset: () => setValues(initial) }
 }
 
+// Messages are looked up when a rule runs, so they follow the current language.
 export const rules = {
-  email: (v) => (!v ? 'Email is required.' : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? '' : 'Enter a valid email address.'),
-  required: (label) => (v) => (v === undefined || v === null || String(v).trim() === '' ? `${label} is required.` : ''),
+  email: (v) => (!v ? t('validation.emailRequired') : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? '' : t('validation.emailInvalid')),
+  required: (label) => (v) => (v === undefined || v === null || String(v).trim() === '' ? t('validation.required', { label }) : ''),
   password: (v) =>
-    !v ? 'Password is required.' : v.length < 8 ? 'Use at least 8 characters.' : /\d/.test(v) && /[a-zA-Z]/.test(v) ? '' : 'Use letters and numbers.',
+    !v ? t('validation.passwordRequired') : v.length < 8 ? t('validation.passwordLength') : /\d/.test(v) && /[a-zA-Z]/.test(v) ? '' : t('validation.passwordMix'),
 }
 
 /** Build a validate() from a { field: rule | rule[] } map. */

@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { cx } from '../../utils/cx'
 import { Button } from './Button'
 import { Icon } from './Icon'
+import { translate as t } from '../../i18n/runtime'
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
@@ -68,7 +69,7 @@ export function Modal({ open, onClose, title, description, footer, width, childr
             </h2>
             {description && <p className="modal__description">{description}</p>}
           </div>
-          <Button variant="ghost" size="sm" iconOnly icon="x" label="Close" onClick={onClose} />
+          <Button variant="ghost" size="sm" iconOnly icon="x" label={t('ui.close')} onClick={onClose} />
         </div>
         <div className="modal__body">{children}</div>
         {footer && <div className="modal__footer">{footer}</div>}
@@ -83,7 +84,7 @@ export function Drawer(props) {
 }
 
 /** Every destructive or high-impact action goes through this dialog. */
-export function ConfirmDialog({ open, onClose, onConfirm, title, body, confirmLabel = 'Confirm', tone = 'danger', loading }) {
+export function ConfirmDialog({ open, onClose, onConfirm, title, body, confirmLabel, tone = 'danger', loading }) {
   return (
     <Modal
       open={open}
@@ -93,10 +94,10 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, body, confirmLa
       footer={
         <>
           <Button variant="secondary" onClick={onClose} data-autofocus>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button variant={tone === 'danger' ? 'destructive' : 'primary'} onClick={onConfirm} loading={loading}>
-            {confirmLabel}
+            {confirmLabel ?? t('ui.confirm')}
           </Button>
         </>
       }
@@ -112,7 +113,7 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, body, confirmLa
 /**
  * items: [{ label, icon, onClick, danger }] | { divider: true } | { heading }
  */
-export function DropdownMenu({ trigger, items, align = 'right', label = 'Open menu' }) {
+export function DropdownMenu({ trigger, items, align = 'right', label = t('common.openMenu') }) {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   const menuId = useId()

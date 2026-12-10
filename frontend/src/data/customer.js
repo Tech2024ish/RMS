@@ -11,6 +11,7 @@
  */
 import { api, ApiError, mediaUrl } from './api.js'
 import { mapRestaurant as mapApiRestaurant } from './remote.js'
+import { translate } from '../i18n/runtime.js'
 
 export const createCustomerDb = () => ({
   users: [],
@@ -43,7 +44,7 @@ export function createCustomerActions(getDb, getUser, commit) {
   const db = getDb
   const me = () => {
     const user = getUser()
-    if (!user) throw new ApiError(401, { detail: 'Please sign in to continue.' })
+    if (!user) throw new ApiError(401, { detail: translate('ui.errors.signInFirst') })
     return user
   }
 

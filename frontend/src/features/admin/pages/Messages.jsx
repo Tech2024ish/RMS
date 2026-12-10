@@ -22,13 +22,15 @@ import {
   useToast,
 } from '../../../components/ui'
 import { attempt, useData } from '../../../data/store'
-import { useI18n } from '../../../i18n/I18nProvider'
+import { useT } from '../../../i18n/I18nProvider'
+import { LANGUAGES } from '../../../i18n/languages'
 import { downloadCsv } from '../../../utils/csv'
 import { formatDateTime, formatRelative } from '../../../utils/format'
 import { CONTACT_TOPICS } from '../../marketing/contact'
 
-const STATUS_BADGE = { new: ['brand', 'Unread'], read: ['neutral', 'Read'], archived: ['neutral', 'Archived'] }
-const LANGUAGES = { en: 'English', fr: 'Français', rw: 'Kinyarwanda' }
+// Labels: admin.messages.state.<status>. Language names are shown in their own language.
+const STATUS_TONE = { new: 'brand', read: 'neutral', archived: 'neutral' }
+const languageName = (code) => LANGUAGES.find((l) => l.code === code)?.label ?? code
 const WEEK = 7 * 24 * 60 * 60 * 1000
 
 function snippet(text, max = 90) {
@@ -38,7 +40,7 @@ function snippet(text, max = 90) {
 
 export default function Messages() {
   const { db, actions } = useData()
-  const { t } = useI18n()
+  const { t, k } = useT('admin.messages')
   const toast = useToast()
   const [view, setView] = useState('inbox')
   const [topic, setTopic] = useState('')
@@ -65,14 +67,14 @@ export default function Messages() {
     if (m.status === 'new') attempt(() => actions.setMessageStatus(m.id, 'read'), { toast })
   }
   const setStatus = (m, status, success) => attempt(() => actions.setMessageStatus(m.id, status), { toast, success })
-  const replyHref = (m) => `mailto:${m.email}?subject=${encodeURIComponent(`Re: ${m.subject || topicLabel(m.topic)}`)}&body=${encodeURIComponent(`\n\n---\n${m.name} wrote on ${formatDateTime(m.created_at)}:\n> ${m.message.replace(/\n/g, '\n> ')}`)}`
+  const replyHref = (m) => `mailto:${m.email}?subject=${encodeURIComponent(`Re: ${m.subject || topicLabel(m.topic)}`)}&body=${encodeURIComponent(`\n\n---\n${k('wrote', { name: m.name, when: formatDateTime(m.created_at) })}\n> ${m.message.replace(/\n/g, '\n> ')}`)}`
   const recent = all.filter((m) => openedAt - new Date(m.created_at).getTime() < WEEK)
 
   return (
     <>
       <PageHeader
-        title="Messages"
-        description="Questions, suggestions and website issues sent from the “Contact us” form on the public site."
+        title={t('admin.nav.messages')}
+        description={k('description')}
         actions={
           <Button
             variant="secondary"
@@ -80,50 +82,50 @@ export default function Messages() {
             disabled={!visible.length}
             onClick={() => downloadCsv(visible.map((m) => ({ id: m.id, received: m.created_at, status: m.status, name: m.name, email: m.email, phone: m.phone, topic: m.topic, subject: m.subject, language: m.language, message: m.message })), 'contact-messages')}
           >
-            Export CSV
+            {t('business.payments.exportCsv')}
           </Button>
         }
       />
       <div className="grid grid--4" style={{ marginBottom: 24 }}>
-        <StatCard label="Unread" icon="mail" value={unread.length} />
-        <StatCard label="Received this week" icon="calendar" value={recent.length} hint="Last 7 days" />
-        <StatCard label="Suggestions" icon="star" value={all.filter((m) => m.topic === 'suggestion').length} />
-        <StatCard label="Website issues" icon="alert" value={all.filter((m) => m.topic === 'website_issue' && m.status !== 'archived').length} hint="Not archived" />
+        <StatCard label={k('state.new')} icon="mail" value={unread.length} />
+        <StatCard label={k('thisWeek')} icon="calendar" value={recent.length} hint={k('last7')} />
+        <StatCard label={k('suggestions')} icon="star" value={all.filter((m) => m.topic === 'suggestion').length} />
+        <StatCard label={k('issues')} icon="alert" value={all.filter((m) => m.topic === 'website_issue' && m.status !== 'archived').length} hint={k('notArchived')} />
       </div>
 
       <Card flush>
         <div className="toolbar">
           <SegmentedControl
-            label="Folder"
+            label={k('folder')}
             value={view}
             onChange={setView}
             options={[
-              { value: 'inbox', label: 'Inbox' },
-              { value: 'unread', label: 'Unread', count: unread.length },
-              { value: 'archived', label: 'Archived' },
-              { value: 'all', label: 'All' },
+              { value: 'inbox', label: k('inbox') },
+              { value: 'unread', label: k('state.new'), count: unread.length },
+              { value: 'archived', label: k('state.archived') },
+              { value: 'all', label: t('ui.all') },
             ]}
           />
-          <Select value={topic} onChange={(e) => setTopic(e.target.value)} aria-label="Topic" style={{ width: 220 }}>
-            <option value="">All topics</option>
+          <Select value={topic} onChange={(e) => setTopic(e.target.value)} aria-label={k('col.topic')} style={{ width: 220 }}>
+            <option value="">{k('allTopics')}</option>
             {CONTACT_TOPICS.map((value) => (
               <option key={value} value={value}>
                 {topicLabel(value)}
               </option>
             ))}
           </Select>
-          <SearchInput label="Search name, email or text" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <SearchInput label={k('search')} value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
         {visible.length ? (
           <>
             <DataTable
-              caption="Contact messages"
+              caption={k('caption')}
               rows={pager.slice}
               onRowClick={open}
               columns={[
                 {
                   key: 'from',
-                  header: 'From',
+                  header: k('col.from'),
                   primary: true,
                   render: (m) => (
                     <span>
@@ -135,10 +137,10 @@ export default function Messages() {
                     </span>
                   ),
                 },
-                { key: 'topic', header: 'Topic', render: (m) => <Badge tone={m.topic === 'website_issue' ? 'warning' : m.topic === 'suggestion' ? 'info' : 'neutral'}>{topicLabel(m.topic)}</Badge> },
+                { key: 'topic', header: k('col.topic'), render: (m) => <Badge tone={m.topic === 'website_issue' ? 'warning' : m.topic === 'suggestion' ? 'info' : 'neutral'}>{topicLabel(m.topic)}</Badge> },
                 {
                   key: 'message',
-                  header: 'Message',
+                  header: k('col.message'),
                   mobile: false,
                   render: (m) => (
                     <span>
@@ -147,8 +149,8 @@ export default function Messages() {
                     </span>
                   ),
                 },
-                { key: 'when', header: 'Received', render: (m) => <span title={formatDateTime(m.created_at)}>{formatRelative(m.created_at)}</span> },
-                { key: 'status', header: 'Status', render: (m) => <Badge tone={STATUS_BADGE[m.status][0]} dot>{STATUS_BADGE[m.status][1]}</Badge> },
+                { key: 'when', header: k('col.received'), render: (m) => <span title={formatDateTime(m.created_at)}>{formatRelative(m.created_at)}</span> },
+                { key: 'status', header: t('business.team.col.status'), render: (m) => <Badge tone={STATUS_TONE[m.status]} dot>{k(`state.${m.status}`)}</Badge> },
               ]}
             />
             <Pagination {...pager} />
@@ -156,8 +158,8 @@ export default function Messages() {
         ) : (
           <EmptyState
             icon="mail"
-            title={all.length ? 'No messages match these filters' : 'No messages yet'}
-            body={all.length ? 'Try another folder or topic, or clear the search.' : 'Messages sent from the “Contact us” form on the landing page appear here.'}
+            title={all.length ? k('noMatch') : k('none')}
+            body={all.length ? k('noMatchBody') : k('noneBody')}
           />
         )}
       </Card>
@@ -171,25 +173,25 @@ export default function Messages() {
           selected && (
             <div className="row" style={{ '--gap': '8px', flexWrap: 'wrap', width: '100%' }}>
               <Button variant="ghost" icon="trash" onClick={() => setDeleting(selected)}>
-                Delete
+                {t('ui.delete')}
               </Button>
               <span className="spacer" />
               {selected.status === 'archived' ? (
-                <Button variant="secondary" onClick={() => setStatus(selected, 'read', 'Moved back to the inbox')}>
-                  Move to inbox
+                <Button variant="secondary" onClick={() => setStatus(selected, 'read', k('movedToInbox'))}>
+                  {k('moveToInbox')}
                 </Button>
               ) : (
                 <>
-                  <Button variant="secondary" onClick={() => setStatus(selected, 'new', 'Marked as unread') && setSelectedId(null)}>
-                    Mark unread
+                  <Button variant="secondary" onClick={() => setStatus(selected, 'new', k('markedUnread')) && setSelectedId(null)}>
+                    {k('markUnread')}
                   </Button>
-                  <Button variant="secondary" onClick={() => setStatus(selected, 'archived', 'Message archived') && setSelectedId(null)}>
-                    Archive
+                  <Button variant="secondary" onClick={() => setStatus(selected, 'archived', k('archived')) && setSelectedId(null)}>
+                    {k('archive')}
                   </Button>
                 </>
               )}
               <a className="btn btn--primary" href={replyHref(selected)}>
-                Reply by email
+                {k('reply')}
               </a>
             </div>
           )
@@ -199,12 +201,12 @@ export default function Messages() {
           <div className="stack" style={{ '--gap': '20px' }}>
             <DetailList
               items={[
-                ['Name', selected.name],
-                ['Email', <a key="email" href={`mailto:${selected.email}`}>{selected.email}</a>],
-                ['Phone', selected.phone ? <a key="phone" href={`tel:${selected.phone.replace(/[^\d+]/g, '')}`}>{selected.phone}</a> : '—'],
-                ['Topic', topicLabel(selected.topic)],
-                ['Language', LANGUAGES[selected.language] ?? selected.language ?? '—'],
-                ['Status', STATUS_BADGE[selected.status][1]],
+                [k('name'), selected.name],
+                [t('auth.fields.email'), <a key="email" href={`mailto:${selected.email}`}>{selected.email}</a>],
+                [t('auth.fields.phone'), selected.phone ? <a key="phone" href={`tel:${selected.phone.replace(/[^\d+]/g, '')}`}>{selected.phone}</a> : '—'],
+                [k('col.topic'), topicLabel(selected.topic)],
+                [t('prefs.language'), selected.language ? languageName(selected.language) : '—'],
+                [t('business.team.col.status'), k(`state.${selected.status}`)],
               ]}
             />
             <div className="card" style={{ padding: 16, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
@@ -218,13 +220,13 @@ export default function Messages() {
         open={Boolean(deleting)}
         onClose={() => setDeleting(null)}
         onConfirm={() => {
-          attempt(() => actions.deleteMessage(deleting.id), { toast, success: 'Message deleted' })
+          attempt(() => actions.deleteMessage(deleting.id), { toast, success: k('deleted') })
           setDeleting(null)
           setSelectedId(null)
         }}
-        title="Delete this message?"
-        body={deleting ? `The message from ${deleting.name} is removed permanently. Archive it instead if you may need it later.` : ''}
-        confirmLabel="Delete message"
+        title={k('deleteTitle')}
+        body={deleting ? k('deleteBody', { name: deleting.name }) : ''}
+        confirmLabel={k('deleteConfirm')}
       />
     </>
   )

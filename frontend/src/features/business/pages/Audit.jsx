@@ -3,7 +3,12 @@ import { Avatar, Button, Card, DataTable, DetailList, Drawer, Input, PageHeader,
 import { useWorkspace } from '../../../context/AppContexts'
 import { useData } from '../../../data/store'
 import { downloadCsv } from '../../../utils/csv'
-import { formatDateTime, formatRelative, fullName, humanize, today } from '../../../utils/format'
+import { formatDateTime, formatRelative, fullName, today } from '../../../utils/format'
+import { useT } from '../../../i18n/I18nProvider'
+import { translate } from '../../../i18n/runtime'
+import { codeLabel } from '../../../i18n/labels'
+import { statusLabel } from '../../../components/ui'
+import { paymentMethodLabel } from '../../../data/selectors'
 
 export const AUDIT_ACTIONS = [
   'login',
@@ -25,30 +30,33 @@ export const AUDIT_ACTIONS = [
   'inventory_movement_recorded',
 ]
 
+/** One-line, translated summary of an audit event. */
 export function describe(e) {
   const m = e.metadata ?? {}
+  const d = (key, vars) => translate(`business.audit.describe.${key}`, vars)
   switch (e.action) {
     case 'order_status_changed':
-      return `Order #${m.order_id ?? e.resource_id}: ${m.from} → ${m.to}`
+      return d('statusChanged', { id: m.order_id ?? e.resource_id, from: statusLabel(m.from), to: statusLabel(m.to) })
     case 'order_cancelled':
-      return `Cancelled order #${e.resource_id}`
+      return d('orderCancelled', { id: e.resource_id })
     case 'payment_recorded':
-      return `Recorded ${m.amount} by ${humanize(m.payment_method ?? '')} for order #${m.order_id}`
+      return d('paymentRecorded', { amount: m.amount, method: paymentMethodLabel(m.payment_method ?? ''), id: m.order_id })
     case 'membership_created':
-      return `Added ${m.email} as ${m.role}`
+      return d('memberAdded', { email: m.email, role: statusLabel(m.role) })
     case 'membership_role_changed':
-      return `Changed role ${m.from} → ${m.to}`
+      return d('roleChanged', { from: statusLabel(m.from), to: statusLabel(m.to) })
     case 'inventory_movement_recorded':
       return `${m.item}: ${m.delta}`
     case 'login':
-      return m.ip_address ? `Signed in from ${m.ip_address}` : 'Signed in'
+      return m.ip_address ? d('signedInFrom', { ip: m.ip_address }) : codeLabel('audit', 'login')
     default:
-      return `${humanize(e.resource_type)} #${e.resource_id}`
+      return `${codeLabel('resource', e.resource_type)} #${e.resource_id}`
   }
 }
 
 export default function Audit() {
   const { db, version } = useData()
+  const { t, k } = useT('business.audit')
   const { rid, restaurant } = useWorkspace()
   const [action, setAction] = useState('')
   const [actor, setActor] = useState('')
@@ -73,53 +81,53 @@ export default function Audit() {
   return (
     <>
       <PageHeader
-        title="Audit history"
-        description="A permanent, read-only record of sensitive actions in this restaurant."
+        title={k('title')}
+        description={k('description')}
         actions={
           <Button
             variant="secondary"
             icon="download"
             onClick={() => downloadCsv(events.map((e) => ({ id: e.id, timestamp: e.created_at, actor: e.actor_email, action: e.action, resource_type: e.resource_type, resource_id: e.resource_id, details: describe(e) })), `${restaurant.name}-audit`)}
           >
-            Export CSV
+            {t('business.payments.exportCsv')}
           </Button>
         }
       />
       <Card flush>
         <div className="toolbar">
-          <Select value={action} onChange={(e) => setAction(e.target.value)} aria-label="Action" style={{ width: 220 }}>
-            <option value="">All actions</option>
+          <Select value={action} onChange={(e) => setAction(e.target.value)} aria-label={k('col.action')} style={{ width: 220 }}>
+            <option value="">{k('allActions')}</option>
             {AUDIT_ACTIONS.map((a) => (
               <option key={a} value={a}>
-                {humanize(a)}
+                {codeLabel('audit', a)}
               </option>
             ))}
           </Select>
-          <Select value={actor} onChange={(e) => setActor(e.target.value)} aria-label="User" style={{ width: 200 }}>
-            <option value="">Everyone</option>
+          <Select value={actor} onChange={(e) => setActor(e.target.value)} aria-label={k('col.user')} style={{ width: 200 }}>
+            <option value="">{k('everyone')}</option>
             {actors.map((u) => (
               <option key={u.id} value={u.id}>
                 {fullName(u)}
               </option>
             ))}
           </Select>
-          <Input type="date" aria-label="From date" value={from} max={to || today()} onChange={(e) => setFrom(e.target.value)} style={{ width: 160 }} />
-          <Input type="date" aria-label="To date" value={to} min={from} max={today()} onChange={(e) => setTo(e.target.value)} style={{ width: 160 }} />
+          <Input type="date" aria-label={k('fromDate')} value={from} max={to || today()} onChange={(e) => setFrom(e.target.value)} style={{ width: 160 }} />
+          <Input type="date" aria-label={k('toDate')} value={to} min={from} max={today()} onChange={(e) => setTo(e.target.value)} style={{ width: 160 }} />
           {(action || actor || from || to) && (
             <Button variant="ghost" size="sm" onClick={() => [setAction(''), setActor(''), setFrom(''), setTo('')]}>
-              Clear filters
+              {k('clearFilters')}
             </Button>
           )}
         </div>
         <DataTable
-          caption="Audit events"
+          caption={k('events')}
           rows={pager.slice}
           onRowClick={(e) => setSelected(e.id)}
           columns={[
-            { key: 'created_at', header: 'Timestamp', render: (e) => <span title={formatDateTime(e.created_at)}>{formatDateTime(e.created_at)}</span> },
+            { key: 'created_at', header: k('col.timestamp'), render: (e) => <span title={formatDateTime(e.created_at)}>{formatDateTime(e.created_at)}</span> },
             {
               key: 'actor',
-              header: 'User',
+              header: k('col.user'),
               primary: true,
               render: (e) => (
                 <span className="row">
@@ -128,32 +136,32 @@ export default function Audit() {
                 </span>
               ),
             },
-            { key: 'action', header: 'Action', render: (e) => humanize(e.action) },
-            { key: 'record', header: 'Related record', render: (e) => <span className="mono">{e.resource_type}:{e.resource_id}</span> },
-            { key: 'details', header: 'Details', mobile: false, render: (e) => <span className="text-muted">{describe(e)}</span> },
+            { key: 'action', header: k('col.action'), render: (e) => codeLabel('audit', e.action) },
+            { key: 'record', header: k('col.record'), render: (e) => <span className="mono">{e.resource_type}:{e.resource_id}</span> },
+            { key: 'details', header: k('col.details'), mobile: false, render: (e) => <span className="text-muted">{describe(e)}</span> },
           ]}
         />
         <Pagination {...pager} />
       </Card>
-      <Drawer open={Boolean(event)} onClose={() => setSelected(null)} title={event ? humanize(event.action) : ''} description={event ? formatRelative(event.created_at) : ''}>
+      <Drawer open={Boolean(event)} onClose={() => setSelected(null)} title={event ? codeLabel('audit', event.action) : ''} description={event ? formatRelative(event.created_at) : ''}>
         {event && (
           <div className="stack" style={{ '--gap': '20px' }}>
             <DetailList
               items={[
-                ['Event ID', <span key="i" className="mono">{event.id}</span>],
-                ['User', name(event)],
-                ['Email', event.actor_email ?? '—'],
-                ['Timestamp', formatDateTime(event.created_at)],
-                ['Record type', humanize(event.resource_type)],
-                ['Record ID', <span key="r" className="mono">{event.resource_id}</span>],
+                [k('eventId'), <span key="i" className="mono">{event.id}</span>],
+                [k('col.user'), name(event)],
+                [t('auth.fields.email'), event.actor_email ?? '—'],
+                [k('col.timestamp'), formatDateTime(event.created_at)],
+                [k('recordType'), codeLabel('resource', event.resource_type)],
+                [k('recordId'), <span key="r" className="mono">{event.resource_id}</span>],
               ]}
             />
             <div>
-              <p className="field__label" style={{ marginBottom: 6 }}>Summary</p>
+              <p className="field__label" style={{ marginBottom: 6 }}>{k('summary')}</p>
               <p className="text-sm">{describe(event)}</p>
             </div>
             <div>
-              <p className="field__label" style={{ marginBottom: 6 }}>Metadata</p>
+              <p className="field__label" style={{ marginBottom: 6 }}>{k('metadata')}</p>
               <pre className="audit-meta">{JSON.stringify(event.metadata, null, 2)}</pre>
             </div>
           </div>

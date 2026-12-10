@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react'
 import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { AppShell } from '../../components/layout/AppShell'
-import { Alert, Button, DropdownMenu, EmptyState, ButtonLink, Icon, PageLoader, PreferenceControls } from '../../components/ui'
+import { Alert, Button, DropdownMenu, EmptyState, ButtonLink, Icon, PageLoader, PreferenceControls, statusLabel } from '../../components/ui'
 import { Logo } from '../../components/brand/Logo'
 import { useWorkspace } from '../../context/AppContexts'
 import { useI18n } from '../../i18n/I18nProvider'
 import { useData } from '../../data/store'
 import { inventoryFor, ordersFor } from '../../data/selectors'
-import { humanize, initials, today } from '../../utils/format'
+import { initials, today } from '../../utils/format'
+import { rich } from '../../i18n/rich'
 import './business.css'
 import Overview from './pages/Overview'
 import RestaurantProfile from './pages/RestaurantProfile'
@@ -34,13 +35,14 @@ import { AccountSettings, RestaurantSettings, SecuritySettings } from './pages/S
  */
 function RequirePermission({ permission, children }) {
   const { allowed, role } = useWorkspace()
+  const { t } = useI18n()
   if (allowed(permission)) return children
   return (
     <EmptyState
       icon="lock"
-      title="This page is not available for your role"
-      body={`You are signed in as ${humanize(role)}. Ask your restaurant owner if you need access.`}
-      action={<ButtonLink to="/app" icon="dashboard">Go to dashboard</ButtonLink>}
+      title={t('business.denied.title')}
+      body={t('business.denied.body', { role: statusLabel(role) })}
+      action={<ButtonLink to="/app" icon="dashboard">{t('business.denied.cta')}</ButtonLink>}
     />
   )
 }
@@ -62,7 +64,7 @@ function NoRestaurantYet() {
   return (
     <div className="waiting">
       <header className="waiting__bar container">
-        <Link to="/" aria-label="RMS website">
+        <Link to="/" aria-label={t('common.website')}>
           <Logo size={28} />
         </Link>
         <div className="row" style={{ '--gap': '4px' }}>
@@ -81,13 +83,13 @@ function NoRestaurantYet() {
         </div>
       </header>
       <main id="main" className="waiting__main container">
-        <p className="eyebrow">Welcome{user?.first_name ? `, ${user.first_name}` : ''}</p>
-        <h1 className="auth__title" style={{ marginTop: 8 }}>You are not part of a restaurant yet</h1>
+        <p className="eyebrow">{user?.first_name ? t('business.waiting.welcomeName', { name: user.first_name }) : t('business.waiting.welcome')}</p>
+        <h1 className="auth__title" style={{ marginTop: 8 }}>{t('business.waiting.title')}</h1>
         <div className="waiting__grid">
           <section className="card waiting__card">
             <span className="choice--path__icon"><Icon name="users" size={22} style={{ color: 'var(--color-primary)' }} /></span>
-            <h2 className="card__title">Joining as a manager or staff?</h2>
-            <p className="text-sm text-muted">Send this email to your restaurant owner. They add you from <strong>Staff &amp; members</strong> and choose your role. Then sign in again.</p>
+            <h2 className="card__title">{t('business.waiting.joinTitle')}</h2>
+            <p className="text-sm text-muted">{rich(t('business.waiting.joinBody', { team: t('business.nav.team') }), { b: (text) => <strong>{text}</strong> })}</p>
             <div className="waiting__email">
               <span className="truncate strong">{user?.email}</span>
               <Button variant="secondary" size="sm" icon={copied ? 'check' : 'copy'} onClick={copy}>
@@ -95,15 +97,15 @@ function NoRestaurantYet() {
               </Button>
             </div>
             <Button variant="ghost" size="sm" icon="refresh" onClick={() => window.location.reload()}>
-              I have been added, check again
+              {t('business.waiting.checkAgain')}
             </Button>
           </section>
           <section className="card waiting__card">
             <span className="choice--path__icon"><Icon name="crown" size={22} style={{ color: 'var(--color-primary)' }} /></span>
-            <h2 className="card__title">Opening a restaurant?</h2>
-            <p className="text-sm text-muted">Set up your restaurant and you become its owner, with full control over the menu, tables, team and settings.</p>
+            <h2 className="card__title">{t('business.waiting.openTitle')}</h2>
+            <p className="text-sm text-muted">{t('business.waiting.openBody')}</p>
             <ButtonLink to="/business/onboarding" icon="plus" style={{ marginTop: 'auto' }}>
-              Create a restaurant
+              {t('business.waiting.openCta')}
             </ButtonLink>
           </section>
         </div>
@@ -127,7 +129,7 @@ function WorkspaceSwitcher() {
             <span className="workspace-switcher__name truncate" style={{ display: 'block' }}>
               {restaurant.name}
             </span>
-            <span className="workspace-switcher__role">{humanize(role)}</span>
+            <span className="workspace-switcher__role">{statusLabel(role)}</span>
           </span>
           <Icon name="chevronDown" size={16} />
         </button>
@@ -145,14 +147,17 @@ function WorkspaceSwitcher() {
 /** Shows API load problems for the selected restaurant above every page. */
 function LoadProblems() {
   const { status, reload } = useWorkspace()
+  const { t } = useI18n()
   const problems = Object.entries(status.errors ?? {})
   if (!problems.length) return null
+  // Keys are the data sets in remote.js loadRestaurant (tables, menu, orders, members…).
+  const area = (key) => t(`business.nav.${key === 'members' ? 'team' : key}`)
   return (
     <div style={{ marginBottom: 16 }}>
-      <Alert tone="danger" title="Some data could not be loaded from the server">
-        {problems.map(([key, message]) => `${humanize(key)}: ${message}`).join(' · ')}{' '}
+      <Alert tone="danger" title={t('business.loadProblems')}>
+        {problems.map(([key, message]) => `${area(key)}: ${message}`).join(' · ')}{' '}
         <Button variant="ghost" size="sm" icon="refresh" onClick={() => reload()}>
-          Retry
+          {t('ui.retry')}
         </Button>
       </Alert>
     </div>
@@ -161,7 +166,8 @@ function LoadProblems() {
 
 function Page({ children }) {
   const { status } = useWorkspace()
-  if (!status.loaded) return <PageLoader label="Loading restaurant data" />
+  const { t } = useI18n()
+  if (!status.loaded) return <PageLoader label={t('business.loading')} />
   return (
     <>
       <LoadProblems />

@@ -4,7 +4,7 @@
  * two feel related but are never confused.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Logo } from '../brand/Logo'
 import { Avatar, Button, DropdownMenu, Icon, LanguageSwitcher, Modal, SearchInput, ThemeToggle } from '../ui'
 import { useI18n } from '../../i18n/I18nProvider'
@@ -12,23 +12,68 @@ import { useData } from '../../data/store'
 import { cx } from '../../utils/cx'
 import { formatRelative, fullName } from '../../utils/format'
 
-function NavGroups({ groups, onNavigate }) {
-  return groups.map((group) => (
-    <div key={group.label} className="nav-group">
-      <p className="nav-group__label">{group.label}</p>
-      <ul className="stack" style={{ '--gap': '2px' }}>
-        {group.items.map((item) => (
-          <li key={item.to}>
-            <NavLink to={item.to} end={item.end} className="nav-link" onClick={onNavigate} title={item.label}>
-              <Icon name={item.icon} />
-              <span>{item.label}</span>
-              {item.count ? <span className="nav-link__count">{item.count}</span> : null}
-            </NavLink>
-          </li>
-        ))}
-      </ul>
-    </div>
-  ))
+const isActiveItem = (item, pathname) =>
+  item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`)
+
+/**
+ * Groups with several pages fold open one at a time (an accordion), and the group
+ * holding the current page opens on its own, so the sidebar stays short.
+ * One-page groups stay flat, and the collapsed icon rail always shows every page.
+ */
+function NavGroups({ groups, onNavigate, collapsed }) {
+  const { pathname } = useLocation()
+  const activeLabel = groups.find((g) => g.items.some((i) => isActiveItem(i, pathname)))?.label ?? null
+  const [openLabel, setOpenLabel] = useState(activeLabel)
+  // Moving to a page in another group opens that group (state adjusted during render).
+  const [seenActive, setSeenActive] = useState(activeLabel)
+  if (activeLabel !== seenActive) {
+    setSeenActive(activeLabel)
+    if (activeLabel) setOpenLabel(activeLabel)
+  }
+
+  const links = (group, id) => (
+    <ul id={id} className="stack" style={{ '--gap': '2px' }}>
+      {group.items.map((item) => (
+        <li key={item.to}>
+          <NavLink to={item.to} end={item.end} className="nav-link" onClick={onNavigate} title={item.label}>
+            <Icon name={item.icon} />
+            <span>{item.label}</span>
+            {item.count ? <span className="nav-link__count">{item.count}</span> : null}
+          </NavLink>
+        </li>
+      ))}
+    </ul>
+  )
+
+  return groups.map((group, index) => {
+    const id = `nav-group-${index}`
+    if (collapsed || group.items.length < 2) {
+      return (
+        <div key={group.label} className="nav-group">
+          <p className="nav-group__label">{group.label}</p>
+          {links(group, id)}
+        </div>
+      )
+    }
+    const open = openLabel === group.label
+    const pending = group.items.reduce((sum, item) => sum + (item.count || 0), 0)
+    return (
+      <div key={group.label} className={cx('nav-group', 'nav-group--folding', open && 'is-open', group.label === activeLabel && 'has-active')}>
+        <button
+          type="button"
+          className="nav-group__toggle"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpenLabel(open ? null : group.label)}
+        >
+          <span>{group.label}</span>
+          {!open && pending ? <span className="nav-link__count">{pending}</span> : null}
+          <Icon name="chevronDown" size={14} className="nav-group__chevron" />
+        </button>
+        {open && links(group, id)}
+      </div>
+    )
+  })
 }
 
 /** Ctrl/⌘+K jumps to any page in the current experience. */
@@ -131,7 +176,7 @@ export function AppShell({ groups, sidebarTop, sidebarFooter, variant = 'busines
         </div>
         {sidebarTop && <div className="sidebar__workspace">{sidebarTop}</div>}
         <nav className="sidebar__nav">
-          <NavGroups groups={groups} onNavigate={() => setMobileOpen(false)} />
+          <NavGroups groups={groups} collapsed={collapsed} onNavigate={() => setMobileOpen(false)} />
         </nav>
         <div className="sidebar__footer">
           {sidebarFooter}

@@ -4,6 +4,7 @@ import { useData } from './data/store'
 import { CartProvider, WorkspaceProvider } from './context/AppContexts'
 import { AdminDataScope, CustomerDataScope } from './data/store'
 import { PageLoader } from './components/ui'
+import { useI18n } from './i18n/I18nProvider'
 import { AUTH_PATHS, HOME, SIGN_IN } from './config/routes'
 
 // Each experience is its own bundle so customers never download the admin console.
@@ -18,8 +19,9 @@ const NotFound = lazy(() => import('./features/shared/NotFound'))
 /** Lets only a session of the right experience through; anyone else goes to the right door. */
 function RequireExperience({ experience, children }) {
   const { session, booting } = useData()
+  const { t } = useI18n()
   const location = useLocation()
-  if (booting) return <PageLoader label="Restoring your session" />
+  if (booting) return <PageLoader label={t('common.restoring')} />
   if (!session) return <Navigate to={SIGN_IN[experience]} replace state={{ from: location.pathname }} />
   if (session.experience !== experience) return <Navigate to={HOME[session.experience]} replace />
   return children
@@ -58,10 +60,11 @@ function ScrollManager() {
 /** Shown on every page while the platform is in maintenance mode. */
 function MaintenanceBanner() {
   const { platform } = useData()
+  const { t } = useI18n()
   if (!platform?.maintenance) return null
   return (
     <div role="status" style={{ background: 'var(--color-warning-soft)', color: 'var(--color-text)', padding: '10px 16px', textAlign: 'center', fontSize: 'var(--text-sm)' }}>
-      <strong>Maintenance:</strong> {platform.message || 'RMS is being upgraded. Ordering and booking are paused for a short while.'}
+      <strong>{t('common.maintenance')}</strong> {platform.message || t('common.maintenanceDefault')}
     </div>
   )
 }
@@ -70,6 +73,7 @@ function MaintenanceBanner() {
 function VerifyEmailBanner() {
   const { user, live, actions } = useData()
   const { pathname } = useLocation()
+  const { t } = useI18n()
   const [state, setState] = useState('idle')
   if (!live || !user || user.email_verified !== false || pathname.startsWith('/verify-email')) return null
   const resend = async () => {
@@ -83,12 +87,12 @@ function VerifyEmailBanner() {
   }
   return (
     <div role="status" style={{ background: 'var(--color-info-soft)', padding: '8px 16px', textAlign: 'center', fontSize: 'var(--text-sm)' }}>
-      Please confirm your email address ({user.email}) with the link we sent you.{' '}
+      {t('common.verifyEmail', { email: user.email })}{' '}
       {state === 'sent' ? (
-        <strong>New link sent.</strong>
+        <strong>{t('common.linkSent')}</strong>
       ) : (
         <button type="button" className="link" onClick={resend} disabled={state === 'sending'} style={{ textDecoration: 'underline' }}>
-          {state === 'failed' ? 'Try again' : 'Send a new link'}
+          {state === 'failed' ? t('ui.retry') : t('common.sendLink')}
         </button>
       )}
     </div>
@@ -96,10 +100,11 @@ function VerifyEmailBanner() {
 }
 
 export default function App() {
+  const { t } = useI18n()
   return (
     <>
       <a className="skip-link" href="#main">
-        Skip to content
+        {t('common.skip')}
       </a>
       <ScrollManager />
       <MaintenanceBanner />

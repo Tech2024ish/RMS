@@ -20,15 +20,17 @@ import { DonutChart } from '../../../components/charts/Charts'
 import { DateRangeFilter, useDateRange } from '../../../components/DateRange'
 import { useWorkspace } from '../../../context/AppContexts'
 import { useData } from '../../../data/store'
-import { change, methodBreakdown, ordersInRange, PAYMENT_METHODS, paymentSummary, performance } from '../../../data/selectors'
+import { change, methodBreakdown, ordersInRange, PAYMENT_METHODS, paymentMethodLabel, paymentSummary, performance } from '../../../data/selectors'
+import { useT } from '../../../i18n/I18nProvider'
 import { downloadCsv } from '../../../utils/csv'
 import { formatDateTime, formatMoney, formatPercent, fullName } from '../../../utils/format'
 
 const METHOD_COLORS = { card: 'var(--chart-2)', cash: 'var(--chart-3)', mobile_money: 'var(--chart-1)', bank_transfer: 'var(--chart-4)' }
-const methodLabel = (v) => PAYMENT_METHODS.find((m) => m.value === v)?.label ?? v
+const methodLabel = paymentMethodLabel
 
 export default function Payments() {
   const { db, version } = useData()
+  const { t, k } = useT('business.payments')
   const { rid, restaurant } = useWorkspace()
   const range = useDateRange('30d')
   const [tab, setTab] = useState('transactions')
@@ -71,11 +73,11 @@ export default function Payments() {
   return (
     <>
       <PageHeader
-        title="Payments"
-        description="Internal records of payments taken for orders. RMS records payments; it does not process them."
+        title={t('business.nav.payments')}
+        description={k('description')}
         actions={
           <Button variant="secondary" icon="download" onClick={exportRows}>
-            Export CSV
+            {k('exportCsv')}
           </Button>
         }
       />
@@ -85,31 +87,31 @@ export default function Payments() {
       </div>
 
       <div className="grid grid--4" style={{ marginBottom: 24 }}>
-        <StatCard label="Collected" icon="wallet" value={formatMoney(data.perf.amount_collected)} delta={change(data.perf.amount_collected, data.prev.amount_collected)} />
-        <StatCard label="Outstanding" icon="alert" value={formatMoney(data.perf.outstanding_amount)} hint={`${data.outstanding.length} orders not fully paid`} />
-        <StatCard label="Collection rate" icon="checkCircle" value={formatPercent(collectionRate, 1)} hint="Collected ÷ gross sales" />
-        <StatCard label="Transactions" icon="receipt" value={data.transactions.length} hint={`Average ${formatMoney(data.transactions.length ? data.perf.amount_collected / data.transactions.length : 0)}`} />
+        <StatCard label={t('business.overview.collected')} icon="wallet" value={formatMoney(data.perf.amount_collected)} delta={change(data.perf.amount_collected, data.prev.amount_collected)} />
+        <StatCard label={t('business.orderDetail.outstanding')} icon="alert" value={formatMoney(data.perf.outstanding_amount)} hint={k('notFullyPaid', { count: data.outstanding.length })} />
+        <StatCard label={k('collectionRate')} icon="checkCircle" value={formatPercent(collectionRate, 1)} hint={k('collectionHint')} />
+        <StatCard label={k('transactions')} icon="receipt" value={data.transactions.length} hint={k('average', { amount: formatMoney(data.transactions.length ? data.perf.amount_collected / data.transactions.length : 0) })} />
       </div>
 
       <div className="dash-grid">
         <Card flush>
           <div style={{ padding: '0 16px' }}>
             <Tabs
-              label="Payment records"
+              label={k('records')}
               value={tab}
               onChange={setTab}
               tabs={[
-                { value: 'transactions', label: 'Transaction history', count: data.transactions.length },
-                { value: 'outstanding', label: 'Outstanding balances', count: data.outstanding.length },
+                { value: 'transactions', label: k('history'), count: data.transactions.length },
+                { value: 'outstanding', label: k('balances'), count: data.outstanding.length },
               ]}
             />
           </div>
           {tab === 'transactions' ? (
             <>
               <div className="toolbar">
-                <SearchInput label="Order or reference" value={query} onChange={(e) => setQuery(e.target.value)} />
-                <Select value={method} onChange={(e) => setMethod(e.target.value)} aria-label="Payment method" style={{ width: 180 }}>
-                  <option value="">All methods</option>
+                <SearchInput label={k('search')} value={query} onChange={(e) => setQuery(e.target.value)} />
+                <Select value={method} onChange={(e) => setMethod(e.target.value)} aria-label={k('method')} style={{ width: 180 }}>
+                  <option value="">{k('allMethods')}</option>
                   {PAYMENT_METHODS.map((m) => (
                     <option key={m.value} value={m.value}>
                       {m.label}
@@ -118,16 +120,16 @@ export default function Payments() {
                 </Select>
               </div>
               <DataTable
-                caption="Transactions"
+                caption={k('transactions')}
                 rows={txPager.slice}
                 onRowClick={(p) => setSelected(p.id)}
                 columns={[
-                  { key: 'id', header: 'Payment', primary: true, render: (p) => <span className="mono">PAY-{p.id}</span> },
-                  { key: 'created_at', header: 'Recorded', render: (p) => formatDateTime(p.created_at) },
-                  { key: 'order', header: 'Order', render: (p) => `#${p.order_id}` },
-                  { key: 'method', header: 'Method', render: (p) => methodLabel(p.payment_method) },
-                  { key: 'status', header: 'Status', mobile: false, render: (p) => <StatusBadge status={p.status} /> },
-                  { key: 'amount', header: 'Amount', align: 'right', render: (p) => <span className="price">{formatMoney(p.amount)}</span> },
+                  { key: 'id', header: k('col.payment'), primary: true, render: (p) => <span className="mono">PAY-{p.id}</span> },
+                  { key: 'created_at', header: k('col.recorded'), render: (p) => formatDateTime(p.created_at) },
+                  { key: 'order', header: k('col.order'), render: (p) => `#${p.order_id}` },
+                  { key: 'method', header: k('col.method'), render: (p) => methodLabel(p.payment_method) },
+                  { key: 'status', header: k('col.status'), mobile: false, render: (p) => <StatusBadge status={p.status} /> },
+                  { key: 'amount', header: k('col.amount'), align: 'right', render: (p) => <span className="price">{formatMoney(p.amount)}</span> },
                 ]}
               />
               <Pagination {...txPager} />
@@ -135,26 +137,26 @@ export default function Payments() {
           ) : (
             <>
               <DataTable
-                caption="Outstanding balances"
+                caption={k('balances')}
                 rows={outPager.slice}
                 columns={[
-                  { key: 'id', header: 'Order', primary: true, render: (o) => <Link to={`/app/orders/${o.id}`} className="strong">#{o.id}</Link> },
-                  { key: 'created_at', header: 'Placed', render: (o) => formatDateTime(o.created_at) },
-                  { key: 'status', header: 'Order status', render: (o) => <StatusBadge status={o.status} /> },
-                  { key: 'payment_status', header: 'Payment', render: (o) => <StatusBadge status={o.payment_status} /> },
-                  { key: 'paid', header: 'Paid', align: 'right', render: (o) => formatMoney(o.paid_total) },
-                  { key: 'due', header: 'Due', align: 'right', render: (o) => <span className="price" style={{ color: 'var(--color-danger)' }}>{formatMoney(o.outstanding_total)}</span> },
+                  { key: 'id', header: k('col.order'), primary: true, render: (o) => <Link to={`/app/orders/${o.id}`} className="strong">#{o.id}</Link> },
+                  { key: 'created_at', header: k('col.placed'), render: (o) => formatDateTime(o.created_at) },
+                  { key: 'status', header: k('col.orderStatus'), render: (o) => <StatusBadge status={o.status} /> },
+                  { key: 'payment_status', header: k('col.payment'), render: (o) => <StatusBadge status={o.payment_status} /> },
+                  { key: 'paid', header: k('col.paid'), align: 'right', render: (o) => formatMoney(o.paid_total) },
+                  { key: 'due', header: k('col.due'), align: 'right', render: (o) => <span className="price" style={{ color: 'var(--color-danger)' }}>{formatMoney(o.outstanding_total)}</span> },
                 ]}
               />
               <Pagination {...outPager} />
             </>
           )}
         </Card>
-        <Card title="Payment methods" subtitle="Share of collected amount">
+        <Card title={k('methods')} subtitle={k('methodsSubtitle')}>
           <DonutChart
-            data={data.methods.map((m) => ({ label: m.label, value: m.total_amount_paid, color: METHOD_COLORS[m.payment_method] }))}
+            data={data.methods.map((m) => ({ label: methodLabel(m.payment_method), value: m.total_amount_paid, color: METHOD_COLORS[m.payment_method] }))}
             centerValue={formatMoney(data.perf.amount_collected, { compact: true })}
-            centerLabel="collected"
+            centerLabel={k('collectedShort')}
             formatValue={(v) => formatMoney(v, { compact: true })}
           />
         </Card>
@@ -163,23 +165,23 @@ export default function Payments() {
       <Drawer
         open={Boolean(tx)}
         onClose={() => setSelected(null)}
-        title={tx ? `Payment PAY-${tx.id}` : ''}
+        title={tx ? k('paymentTitle', { id: tx.id }) : ''}
         description={tx ? formatDateTime(tx.created_at) : ''}
-        footer={tx && <Link className="btn btn--secondary" to={`/app/orders/${tx.order_id}`}>Open order #{tx.order_id}</Link>}
+        footer={tx && <Link className="btn btn--secondary" to={`/app/orders/${tx.order_id}`}>{k('openOrder', { id: tx.order_id })}</Link>}
       >
         {tx && (
           <div className="stack" style={{ '--gap': '20px' }}>
             <p className="stat__value">{formatMoney(tx.amount)}</p>
             <DetailList
               items={[
-                ['Status', <StatusBadge key="s" status={tx.status} />],
-                ['Method', methodLabel(tx.payment_method)],
-                ['Reference', <span key="r" className="mono">{tx.reference || '—'}</span>],
-                ['Order total', formatMoney(txOrder?.total)],
-                ['Recorded by', fullName(db.users.find((u) => u.id === tx.recorded_by_id))],
+                [k('col.status'), <StatusBadge key="s" status={tx.status} />],
+                [k('col.method'), methodLabel(tx.payment_method)],
+                [k('reference'), <span key="r" className="mono">{tx.reference || '—'}</span>],
+                [t('business.orderDetail.orderTotal'), formatMoney(txOrder?.total)],
+                [k('recordedBy'), fullName(db.users.find((u) => u.id === tx.recorded_by_id))],
               ]}
             />
-            <Alert tone="info">Payment records are permanent. To correct a mistake, record an adjustment with your accountant; records are never edited or deleted.</Alert>
+            <Alert tone="info">{k('permanent')}</Alert>
           </div>
         )}
       </Drawer>

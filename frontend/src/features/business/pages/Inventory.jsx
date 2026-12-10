@@ -27,46 +27,49 @@ import { downloadCsv } from '../../../utils/csv'
 import { formatNumber, formatRelative } from '../../../utils/format'
 import { DAY_MS, useNow } from '../../../utils/useNow'
 import { StockMovementModal } from '../components/StockMovementModal'
+import { useT } from '../../../i18n/I18nProvider'
+import { statusLabel } from '../../../components/ui'
 
 function ItemForm({ open, onClose, rid }) {
   const { actions } = useData()
+  const { t, k } = useT('business.inventory')
   const toast = useToast()
   const navigate = useNavigate()
   const form = useForm(
     { name: '', unit: 'kg', reorder_level: '' },
     schema({
-      name: [rules.required('Item name'), (v) => (v.length > 150 ? 'Use 150 characters or fewer.' : '')],
-      reorder_level: (v) => (v !== '' && !(Number(v) >= 0) ? 'Enter zero or more.' : ''),
+      name: [rules.required(k('f.itemName')), (v) => (v.length > 150 ? t('validation.maxLength', { count: 150 }) : '')],
+      reorder_level: (v) => (v !== '' && !(Number(v) >= 0) ? k('zeroOrMore') : ''),
     }),
   )
   const submit = form.handleSubmit(async (values) => {
-    const item = await attempt(() => actions.saveInventoryItem(rid, values), { toast, setErrors: form.setErrors, success: ['Inventory item created', 'Record a receipt to add opening stock.'] })
+    const item = await attempt(() => actions.saveInventoryItem(rid, values), { toast, setErrors: form.setErrors, success: [k('created'), k('createdBody')] })
     if (item) navigate(`/app/inventory/${item.id}`)
   })
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title="New inventory item"
+      title={k('newTitle')}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button type="submit" form="inventory-form">
-            Create item
+            {k('create')}
           </Button>
         </>
       }
     >
       <form id="inventory-form" className="form-grid" onSubmit={submit} noValidate>
-        <Field label="Name" required error={form.errors.name}>
-          <Input {...form.bind('name')} placeholder="e.g. Extra virgin olive oil" data-autofocus />
+        <Field label={k('f.name')} required error={form.errors.name}>
+          <Input {...form.bind('name')} placeholder={k('namePlaceholder')} data-autofocus />
         </Field>
-        <Field label="Unit of measure" hint="Cannot be changed once stock has been recorded." error={form.errors.unit}>
+        <Field label={k('f.unit')} hint={k('unitHint')} error={form.errors.unit}>
           <Select {...form.bind('unit')} options={INVENTORY_UNITS} />
         </Field>
-        <Field label="Reorder level" hint="Alert me when stock falls to this amount. Optional." error={form.errors.reorder_level}>
+        <Field label={k('f.reorder')} hint={k('reorderHint')} error={form.errors.reorder_level}>
           <Input type="number" inputMode="decimal" min="0" step="0.001" {...form.bind('reorder_level')} />
         </Field>
       </form>
@@ -76,6 +79,7 @@ function ItemForm({ open, onClose, rid }) {
 
 export default function Inventory() {
   const { db, version } = useData()
+  const { t, k } = useT('business.inventory')
   const { rid, restaurant, allowed } = useWorkspace()
   const navigate = useNavigate()
   const [filter, setFilter] = useState('active')
@@ -99,57 +103,57 @@ export default function Inventory() {
   return (
     <>
       <PageHeader
-        title="Inventory"
-        description="Stock on hand, worked out from every receipt, issue, waste and adjustment."
+        title={t('business.nav.inventory')}
+        description={k('description')}
         actions={
           <>
             <Button variant="secondary" icon="download" onClick={() => downloadCsv(items.map((i) => ({ item: i.name, unit: i.unit, balance: i.balance.toFixed(3), status: i.status })), `${restaurant.name}-stock`)}>
-              Export
+              {k('export')}
             </Button>
-            {allowed('manageInventory') && <Button icon="plus" onClick={() => setCreating(true)}>New item</Button>}
+            {allowed('manageInventory') && <Button icon="plus" onClick={() => setCreating(true)}>{k('newItem')}</Button>}
           </>
         }
       />
 
       {(low.length > 0 || out.length > 0) && (
         <div style={{ marginBottom: 20 }}>
-          <Alert tone="warning" title={`${low.length + out.length} items need attention`}>
-            {[...out, ...low].map((i) => i.name).join(', ')}. Record a delivery or correct the count.
+          <Alert tone="warning" title={k('attention', { count: low.length + out.length })}>
+            {k('attentionBody', { items: [...out, ...low].map((i) => i.name).join(', ') })}
           </Alert>
         </div>
       )}
 
       <div className="grid grid--4" style={{ marginBottom: 24 }}>
-        <StatCard label="Active items" icon="package" value={active.length} hint={`${items.length - active.length} archived`} />
-        <StatCard label="Low stock" icon="alert" value={low.length} hint="Below 25% of a full delivery" />
-        <StatCard label="Out of stock" icon="ban" value={out.length} hint="Zero on hand" />
-        <StatCard label="Movements · 7 days" icon="refresh" value={movementsThisWeek} hint="Receipts, issues, waste, adjustments" />
+        <StatCard label={k('activeItems')} icon="package" value={active.length} hint={k('archivedCount', { count: items.length - active.length })} />
+        <StatCard label={statusLabel('low')} icon="alert" value={low.length} hint={k('lowHint')} />
+        <StatCard label={statusLabel('out')} icon="ban" value={out.length} hint={k('outHint')} />
+        <StatCard label={k('movements7')} icon="refresh" value={movementsThisWeek} hint={k('movementsHint')} />
       </div>
 
       <Card flush>
         <div className="toolbar">
-          <SearchInput label="Search stock" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <SearchInput label={k('search')} value={query} onChange={(e) => setQuery(e.target.value)} />
           <SegmentedControl
-            label="Filter"
+            label={k('filter')}
             value={filter}
             onChange={setFilter}
             options={[
-              { value: 'active', label: 'Active', count: active.length },
-              { value: 'alerts', label: 'Alerts', count: low.length + out.length },
-              { value: 'archived', label: 'Archived' },
-              { value: 'all', label: 'All' },
+              { value: 'active', label: k('tabs.active'), count: active.length },
+              { value: 'alerts', label: k('tabs.alerts'), count: low.length + out.length },
+              { value: 'archived', label: k('tabs.archived') },
+              { value: 'all', label: t('ui.all') },
             ]}
           />
         </div>
         <DataTable
-          caption="Stock levels"
+          caption={k('stockLevels')}
           rows={visible}
           onRowClick={(i) => navigate(`/app/inventory/${i.id}`)}
           columns={[
-            { key: 'name', header: 'Item', primary: true, render: (i) => <span className="strong">{i.name}</span> },
+            { key: 'name', header: k('col.item'), primary: true, render: (i) => <span className="strong">{i.name}</span> },
             {
               key: 'balance',
-              header: 'On hand',
+              header: k('col.onHand'),
               align: 'right',
               render: (i) => (
                 <span className="tabular">
@@ -159,19 +163,19 @@ export default function Inventory() {
             },
             {
               key: 'level',
-              header: 'Level',
+              header: k('col.level'),
               mobile: false,
               render: (i) => (
                 <div style={{ width: 120 }}>
-                  <ProgressBar value={Math.min(1, i.ratio) * 100} label={`${i.name} stock level`} tone={i.status === 'out' ? 'danger' : i.status === 'low' ? 'warning' : 'success'} />
+                  <ProgressBar value={Math.min(1, i.ratio) * 100} label={k('levelOf', { name: i.name })} tone={i.status === 'out' ? 'danger' : i.status === 'low' ? 'warning' : 'success'} />
                 </div>
               ),
             },
-            { key: 'status', header: 'Status', render: (i) => <StatusBadge status={i.status} /> },
-            { key: 'last', header: 'Last movement', render: (i) => (lastMovement(i.id) ? formatRelative(lastMovement(i.id).created_at) : 'Never') },
+            { key: 'status', header: k('col.status'), render: (i) => <StatusBadge status={i.status} /> },
+            { key: 'last', header: k('col.lastMovement'), render: (i) => (lastMovement(i.id) ? formatRelative(lastMovement(i.id).created_at) : k('never')) },
             {
               key: 'actions',
-              header: <span className="sr-only">Actions</span>,
+              header: <span className="sr-only">{k('col.actions')}</span>,
               align: 'right',
               mobile: false,
               render: (i) =>
@@ -185,7 +189,7 @@ export default function Inventory() {
                       setAdjusting(i)
                     }}
                   >
-                    Adjust
+                    {k('adjust')}
                   </Button>
                 ),
             },

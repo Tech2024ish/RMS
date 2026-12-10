@@ -5,13 +5,15 @@ import { DateRangeFilter, useDateRange } from '../../../components/DateRange'
 import { useWorkspace } from '../../../context/AppContexts'
 import { useData } from '../../../data/store'
 import { change, itemSales, ordersInRange, performance, salesTrend } from '../../../data/selectors'
-import { formatMoney, formatNumber, formatPercent, formatShortDate, formatTime, toNumber } from '../../../utils/format'
+import { formatMoney, formatPercent, formatShortDate, formatTime, toNumber, weekdayName } from '../../../utils/format'
+import { useT } from '../../../i18n/I18nProvider'
 
-const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+const DAYS = [0, 1, 2, 3, 4, 5, 6] // Monday first
 const HOURS = [12, 13, 14, 18, 19, 20, 21, 22]
 
 export default function Analytics() {
   const { db, version } = useData()
+  const { t, k } = useT('business.analytics')
   const { rid } = useWorkspace()
   const range = useDateRange('30d')
 
@@ -21,8 +23,8 @@ export default function Analytics() {
     const trend = salesTrend(db, orders, range.start, range.end)
     const heat = DAYS.map((_, d) =>
       HOURS.map((h) => orders.filter((o) => {
-        const t = new Date(o.created_at)
-        return (t.getDay() + 6) % 7 === d && t.getHours() === h
+        const at = new Date(o.created_at)
+        return (at.getDay() + 6) % 7 === d && at.getHours() === h
       }).length),
     )
     const hourly = HOURS.map((h) => ({ label: formatTime(`${h}:00`), value: orders.filter((o) => new Date(o.created_at).getHours() === h).reduce((s, o) => s + toNumber(o.total), 0) }))
@@ -36,38 +38,38 @@ export default function Analytics() {
   }, [db, version, rid, range.start, range.end, range.previous.start, range.previous.end]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const heatMax = Math.max(1, ...a.heat.flat())
-  const bestDay = a.trend.reduce((best, t) => (t.gross_sales > (best?.gross_sales ?? -1) ? t : best), null)
+  const bestDay = a.trend.reduce((best, p) => (p.gross_sales > (best?.gross_sales ?? -1) ? p : best), null)
 
   return (
     <>
-      <PageHeader title="Analytics" description="Patterns behind the numbers: when guests come, what they order, and how that is changing." actions={<DateRangeFilter range={range} />} />
+      <PageHeader title={t('business.nav.analytics')} description={k('description')} actions={<DateRangeFilter range={range} />} />
       <div className="grid grid--4" style={{ marginBottom: 24 }}>
-        <StatCard label="Revenue" icon="wallet" value={formatMoney(a.perf.gross_sales)} delta={change(a.perf.gross_sales, a.prev.gross_sales)} />
-        <StatCard label="Average order value" icon="receipt" value={formatMoney(a.perf.average_order_value)} delta={change(a.perf.average_order_value, a.prev.average_order_value)} />
-        <StatCard label="Best day" icon="star" value={bestDay ? formatShortDate(bestDay.period) : '—'} hint={bestDay ? `${formatMoney(bestDay.gross_sales)} in ${bestDay.order_count} orders` : ''} />
-        <StatCard label="Returning guests" icon="users" value={formatPercent(a.repeat)} hint="Known customers with 2+ orders" />
+        <StatCard label={t('business.overview.revenue')} icon="wallet" value={formatMoney(a.perf.gross_sales)} delta={change(a.perf.gross_sales, a.prev.gross_sales)} />
+        <StatCard label={k('aov')} icon="receipt" value={formatMoney(a.perf.average_order_value)} delta={change(a.perf.average_order_value, a.prev.average_order_value)} />
+        <StatCard label={k('bestDay')} icon="star" value={bestDay ? formatShortDate(bestDay.period) : '—'} hint={bestDay ? k('bestDayHint', { amount: formatMoney(bestDay.gross_sales), count: bestDay.order_count }) : ''} />
+        <StatCard label={k('returning')} icon="users" value={formatPercent(a.repeat)} hint={k('returningHint')} />
       </div>
 
       <div className="stack" style={{ '--gap': '16px' }}>
-        <Card title="Daily revenue" subtitle="Gross sales against amounts collected">
+        <Card title={k('daily')} subtitle={k('dailySubtitle')}>
           <TrendChart
-            data={a.trend.map((t) => ({ label: formatShortDate(t.period), gross_sales: t.gross_sales, paid_amount: t.paid_amount }))}
+            data={a.trend.map((p) => ({ label: formatShortDate(p.period), gross_sales: p.gross_sales, paid_amount: p.paid_amount }))}
             series={[
-              { key: 'gross_sales', label: 'Gross sales', color: 'var(--chart-1)' },
-              { key: 'paid_amount', label: 'Collected', color: 'var(--chart-2)' },
+              { key: 'gross_sales', label: t('business.overview.grossSales'), color: 'var(--chart-1)' },
+              { key: 'paid_amount', label: t('business.overview.collected'), color: 'var(--chart-2)' },
             ]}
             formatValue={(v) => formatMoney(v)}
             formatAxis={(v) => formatMoney(v, { compact: true })}
           />
         </Card>
         <div className="dash-grid">
-          <Card title="When orders come in" subtitle="Orders by weekday and hour">
+          <Card title={k('when')} subtitle={k('whenSubtitle')}>
             <div className="table-wrap">
               <table className="table" style={{ minWidth: 460 }}>
                 <thead>
                   <tr>
                     <th scope="col">
-                      <span className="sr-only">Day</span>
+                      <span className="sr-only">{k('day')}</span>
                     </th>
                     {HOURS.map((h) => (
                       <th key={h} scope="col" style={{ textAlign: 'center' }}>
@@ -80,12 +82,12 @@ export default function Analytics() {
                   {DAYS.map((d, i) => (
                     <tr key={d}>
                       <th scope="row" style={{ background: 'transparent' }}>
-                        {d}
+                        {weekdayName(d, 'short')}
                       </th>
                       {a.heat[i].map((v, j) => (
                         <td key={j} style={{ padding: 3 }}>
                           <div
-                            title={`${d} ${formatTime(`${HOURS[j]}:00`)}: ${v} orders`}
+                            title={k('cellTitle', { day: weekdayName(d, 'long'), time: formatTime(`${HOURS[j]}:00`), count: v })}
                             style={{
                               height: 30,
                               borderRadius: 6,
@@ -107,14 +109,14 @@ export default function Analytics() {
               </table>
             </div>
           </Card>
-          <Card title="Top dishes" subtitle="By revenue">
+          <Card title={k('topDishes')} subtitle={k('byRevenue')}>
             <RankedBars
-              data={[...a.items].sort((x, y) => y.gross_sales - x.gross_sales).slice(0, 6).map((i) => ({ label: i.item_name, value: i.gross_sales, hint: `${formatNumber(i.quantity_sold)} sold` }))}
+              data={[...a.items].sort((x, y) => y.gross_sales - x.gross_sales).slice(0, 6).map((i) => ({ label: i.item_name, value: i.gross_sales, hint: t('business.overview.sold', { count: i.quantity_sold }) }))}
               formatValue={(v) => formatMoney(v)}
             />
           </Card>
         </div>
-        <Card title="Revenue by hour of day">
+        <Card title={k('byHour')}>
           <BarChart data={a.hourly} color="var(--chart-2)" formatValue={(v) => formatMoney(v, { compact: true })} />
         </Card>
       </div>
