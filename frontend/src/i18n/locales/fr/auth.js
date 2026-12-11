@@ -26,6 +26,12 @@ export default {
     backToSignIn: 'Retour à la connexion',
     linkUnusable: 'Ce lien ne peut pas être utilisé',
     somethingWrong: 'Un problème est survenu',
+    google: {
+      or: 'ou utilisez votre e-mail',
+      failed: 'La connexion avec Google n’a pas abouti',
+      codeHint: 'Votre compte utilise la vérification en deux étapes. Saisissez le code de votre application d’authentification.',
+      verify: 'Vérifier et continuer',
+    },
     fields: {
       email: 'E-mail',
       password: 'Mot de passe',
@@ -106,7 +112,6 @@ export default {
     reset: {
       title: 'Choisissez un nouveau mot de passe',
       subtitle: 'Vous l’utiliserez désormais pour vous connecter.',
-      mismatch: 'Les mots de passe ne correspondent pas.',
       strength: 'Robustesse : {level}',
       levels: { '0': 'Trop court', '1': 'Faible', '2': 'Moyen', '3': 'Bon', '4': 'Excellent' },
       submit: 'Mettre à jour le mot de passe',
@@ -224,6 +229,7 @@ export default {
     },
   },
   account: {
+    googleOnly: 'Vous vous connectez avec Google : vous n’avez donc pas de mot de passe actuel. Pour en ajouter un, déconnectez-vous et utilisez « Mot de passe oublié ? » sur la page de connexion.',
     teamDescription: 'Vos informations personnelles et préférences, pour tous vos restaurants.',
     securityDescription: 'Protégez votre compte et chaque restaurant auquel il donne accès.',
     profile: 'Profil',
@@ -255,7 +261,6 @@ export default {
     currentPassword: 'Mot de passe actuel',
     confirmNewPassword: 'Confirmer le nouveau mot de passe',
     passwordReused: 'Choisissez un mot de passe que vous n’avez pas encore utilisé ici.',
-    passwordMismatch: 'Les mots de passe ne correspondent pas.',
     passwordChanged: 'Mot de passe modifié',
     passwordChangedBody: 'Utilisez-le à votre prochaine connexion.',
     updatePassword: 'Mettre à jour le mot de passe',

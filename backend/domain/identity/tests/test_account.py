@@ -189,17 +189,23 @@ class LanguagePreferenceTests(TestCase):
         self.user = User.objects.create_user("lang@example.com", PASSWORD)
 
     def patch(self, body):
-        return self.client.patch(self.URL, body, content_type="application/json", **bearer(self.user))
+        return self.client.patch(
+            self.URL, body, content_type="application/json", **bearer(self.user)
+        )
 
     def test_unset_until_chosen(self):
         self.assertIsNone(self.client.get(self.URL, **bearer(self.user)).json()["language"])
-        self.assertIsNone(self.client.get("/api/v1/auth/me/", **bearer(self.user)).json()["language"])
+        self.assertIsNone(
+            self.client.get("/api/v1/auth/me/", **bearer(self.user)).json()["language"]
+        )
 
     def test_choice_is_saved_and_returned_on_me(self):
         response = self.patch({"language": "rw"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["language"], "rw")
-        self.assertEqual(self.client.get("/api/v1/auth/me/", **bearer(self.user)).json()["language"], "rw")
+        self.assertEqual(
+            self.client.get("/api/v1/auth/me/", **bearer(self.user)).json()["language"], "rw"
+        )
 
     def test_other_preferences_keep_the_language(self):
         self.patch({"language": "fr"})

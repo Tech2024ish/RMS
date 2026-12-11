@@ -8,6 +8,7 @@ import { useI18n } from '../../../i18n/I18nProvider'
 import { rich } from '../../../i18n/rich'
 import { translate } from '../../../i18n/runtime'
 import { AuthLayout } from '../AuthLayout'
+import { GoogleSignIn } from '../components/GoogleSignIn'
 
 // The type is saved as a restaurant tag, so its value stays English; labels are translated.
 const TYPES = [
@@ -40,7 +41,7 @@ const f = (name) => translate(`auth.fields.${name}`)
 
 // Built when validating, so labels and messages follow the current language.
 const VALIDATORS = {
-  account: (v) => schema({ first_name: rules.required(f('firstName')), email: rules.email, password: rules.password, terms: (x) => (!x ? translate('auth.register.termsRequired') : '') })(v),
+  account: (v) => schema({ first_name: rules.required(f('firstName')), email: rules.email, password: rules.password, password_confirm: rules.matches('password'), terms: (x) => (!x ? translate('auth.register.termsRequired') : '') })(v),
   details: (v) => schema({ name: [rules.required(f('restaurantName')), maxLength(150)], cuisine: rules.required(f('cuisine')) })(v),
   type: (v) => schema({ type: rules.required(f('restaurantType')) })(v),
   contact: (v) =>
@@ -130,6 +131,7 @@ function Wizard({ path, signedIn }) {
     last_name: '',
     email: '',
     password: '',
+    password_confirm: '',
     terms: false,
     name: '',
     cuisine: '',
@@ -156,17 +158,23 @@ function Wizard({ path, signedIn }) {
     setErrors(found)
     if (Object.keys(found).length) return
     if (current.key === 'account') {
-      const ok = await attempt(() => actions.register({ email: values.email, password: values.password, first_name: values.first_name, last_name: values.last_name, kind: 'business' }), { setErrors })
+      const ok = await attempt(() => actions.register({ email: values.email, password: values.password, password_confirm: values.password_confirm, first_name: values.first_name, last_name: values.last_name, kind: 'business' }), { setErrors })
       if (!ok) return
-      if (joining) {
-        toast.success(t('auth.onboarding.joinedTitle'), t('auth.onboarding.joinedBody'))
-        navigate('/app', { replace: true })
-        return
-      }
-      setValues((v) => ({ ...v, contact_email: v.contact_email || v.email }))
+      if (accountReady(values.email)) return
     }
     if (current.key === 'review') return finish()
     setStep((s) => s + 1)
+  }
+
+  /** After the account exists (by email or Google): team members are done; owners go on to the restaurant. */
+  function accountReady(email) {
+    if (joining) {
+      toast.success(t('auth.onboarding.joinedTitle'), t('auth.onboarding.joinedBody'))
+      navigate('/app', { replace: true })
+      return true
+    }
+    setValues((v) => ({ ...v, contact_email: v.contact_email || email }))
+    return false
   }
 
   const finish = async () => {
@@ -273,6 +281,15 @@ function Wizard({ path, signedIn }) {
         )}
         {current.key === 'account' && (
           <>
+            <GoogleSignIn
+              experience="business"
+              mode="signup"
+              onSignedIn={({ user: account }) => {
+                setErrors({})
+                setValues((v) => ({ ...v, email: account.email, first_name: account.first_name, last_name: account.last_name }))
+                if (!accountReady(account.email)) setStep((s) => s + 1)
+              }}
+            />
             <div className="form-grid form-grid--2">
               <Field label={t('auth.fields.firstName')} required error={errors.first_name}>
                 <Input autoComplete="given-name" {...bind('first_name')} />
@@ -286,6 +303,9 @@ function Wizard({ path, signedIn }) {
             </Field>
             <Field label={t('auth.fields.password')} required error={errors.password} hint={t('auth.fields.passwordHint')}>
               <PasswordInput autoComplete="new-password" {...bind('password')} />
+            </Field>
+            <Field label={t('auth.fields.confirmPassword')} required error={errors.password_confirm}>
+              <PasswordInput autoComplete="new-password" {...bind('password_confirm')} />
             </Field>
             <div>
               <Checkbox label={t('auth.onboarding.terms')} checked={values.terms} onChange={(e) => set('terms', e.target.checked)} />

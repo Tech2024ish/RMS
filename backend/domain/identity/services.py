@@ -1,8 +1,9 @@
 from urllib.parse import urlencode
 
 from django.conf import settings
+from django.contrib.auth.models import update_last_login
 from django.contrib.auth.tokens import PasswordResetTokenGenerator, default_token_generator
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
@@ -17,10 +18,12 @@ from domain.audit.services import record_audit_event
 from .constants import preferences_for
 from .exceptions import (
     AlreadyVerifiedError,
+    GoogleSignInRefused,
     InvalidCredentialsError,
     InvalidOneTimeCodeError,
     InvalidResetTokenError,
     InvalidVerificationTokenError,
+    OneTimeCodeRequired,
     TwoFactorStateError,
 )
 from .models import User
@@ -211,6 +214,73 @@ def confirm_email_verification(*, user, token):
         resource_id=user.pk,
     )
     return user
+
+
+# -- continue with Google ---------------------------------------------------------------
+
+
+def _google_account(identity):
+    """The RMS account for a verified Google identity: linked, matched by email, or new.
+
+    Returns (user, created). Matching by email is safe only because Google has verified
+    that the person controls that address.
+    """
+    user = User.objects.filter(google_subject=identity.subject).first()
+    if user is not None:
+        return user, False
+    if not identity.email_verified:
+        raise GoogleSignInRefused("Verify your email address with Google first, then try again.")
+    user = User.objects.filter(email=identity.email).first()
+    if user is not None:
+        if user.google_subject:
+            # The address belongs to an account already linked to another Google account.
+            raise GoogleSignInRefused("This email is linked to a different Google account.")
+        user.google_subject = identity.subject
+        fields = ["google_subject", "updated_at"]
+        if user.email_verified_at is None:
+            user.email_verified_at = timezone.now()
+            fields.append("email_verified_at")
+        user.save(update_fields=fields)
+        return user, False
+    try:
+        with transaction.atomic():
+            # No password: the person signs in with Google, or sets one via "Forgot password".
+            user = User.objects.create_user(
+                email=identity.email,
+                password=None,
+                first_name=identity.first_name,
+                last_name=identity.last_name,
+                google_subject=identity.subject,
+                email_verified_at=timezone.now(),
+            )
+    except IntegrityError:
+        # The same person signed in twice at once and the other request created the account.
+        return User.objects.get(google_subject=identity.subject), False
+    return user, True
+
+
+@transaction.atomic
+def sign_in_with_google(*, identity, otp=""):
+    """Signs a person in from a verified Google identity; returns (user, created, tokens)."""
+    user, created = _google_account(identity)
+    if not user.is_active:
+        raise GoogleSignInRefused("This account has been deactivated.")
+    if user.is_staff:
+        # Platform administrators sign in with their password (and authenticator code).
+        raise GoogleSignInRefused("Administrator accounts cannot use Google sign-in.")
+    if user.two_factor_enabled:
+        if not otp:
+            raise OneTimeCodeRequired("Enter the 6-digit code from your authenticator app.")
+        verify_one_time_code(user=user, code=otp)
+    update_last_login(None, user)
+    record_audit_event(
+        actor=user,
+        action=AuditEvent.Action.LOGIN,
+        resource_type=AuditEvent.ResourceType.USER,
+        resource_id=user.pk,
+        metadata={"method": "google", "new_account": created},
+    )
+    return user, created, token_pair_for_user(user)
 
 
 # -- two-step verification ------------------------------------------------------------

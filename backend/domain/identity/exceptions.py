@@ -27,3 +27,11 @@ class InvalidOneTimeCodeError(IdentityError):
 
 class TwoFactorStateError(IdentityError):
     pass
+
+
+class GoogleSignInRefused(IdentityError):
+    """The Google account cannot be used to sign in to RMS."""
+
+
+class OneTimeCodeRequired(IdentityError):
+    """The account has two-step verification and no code was given."""

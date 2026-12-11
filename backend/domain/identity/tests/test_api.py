@@ -196,3 +196,72 @@ class IdentityAPITests(TestCase):
             },
         )
         self.assertEqual(response.status_code, 400)
+
+
+class PasswordConfirmationTests(TestCase):
+    """The repeated password is optional, but when sent it must match."""
+
+    password = "Complex-password-123"
+
+    def test_registration_with_matching_confirmation(self):
+        response = self.client.post(
+            reverse("register"),
+            {
+                "email": "match@example.com",
+                "password": self.password,
+                "password_confirm": self.password,
+            },
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertNotIn("password_confirm", response.json())
+
+    def test_registration_with_different_confirmation_is_refused(self):
+        response = self.client.post(
+            reverse("register"),
+            {
+                "email": "typo@example.com",
+                "password": self.password,
+                "password_confirm": "Complex-password-124",
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("password_confirm", response.json())
+        self.assertFalse(User.objects.filter(email="typo@example.com").exists())
+
+    def test_password_reset_with_different_confirmation_is_refused(self):
+        user = User.objects.create_user("reset@example.com", self.password)
+        payload = {
+            "uid": urlsafe_base64_encode(force_bytes(user.pk)),
+            "token": default_token_generator.make_token(user),
+            "new_password": "Reset-password-456",
+        }
+        refused = self.client.post(
+            reverse("password-reset-confirm"),
+            {**payload, "new_password_confirm": "Reset-password-457"},
+        )
+        self.assertEqual(refused.status_code, 400)
+        self.assertIn("new_password_confirm", refused.json())
+        user.refresh_from_db()
+        self.assertTrue(user.check_password(self.password))
+        accepted = self.client.post(
+            reverse("password-reset-confirm"),
+            {**payload, "new_password_confirm": "Reset-password-456"},
+        )
+        self.assertEqual(accepted.status_code, 204)
+
+    def test_change_password_with_different_confirmation_is_refused(self):
+        User.objects.create_user("change@example.com", self.password)
+        access = self.client.post(
+            reverse("token-obtain-pair"), {"email": "change@example.com", "password": self.password}
+        ).json()["access"]
+        response = self.client.post(
+            reverse("change-password"),
+            {
+                "current_password": self.password,
+                "new_password": "Changed-password-789",
+                "new_password_confirm": "nope",
+            },
+            HTTP_AUTHORIZATION=f"Bearer {access}",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("new_password_confirm", response.json())

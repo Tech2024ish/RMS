@@ -1,7 +1,9 @@
+from infrastructure.authentication import google
 from rest_framework import status
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
@@ -16,12 +18,14 @@ from domain.platform.services import (
 )
 
 from .constants import preferences_for
+from .exceptions import GoogleSignInRefused, InvalidOneTimeCodeError, OneTimeCodeRequired
 from .models import User
 from .serializers import (
     ChangePasswordSerializer,
     DisableTwoFactorSerializer,
     EmailTokenObtainPairSerializer,
     EmailVerificationConfirmSerializer,
+    GoogleSignInSerializer,
     LogoutSerializer,
     OneTimeCodeSerializer,
     PasswordResetConfirmSerializer,
@@ -42,6 +46,7 @@ from .services import (
     request_email_verification,
     request_password_reset,
     revoke_other_sessions,
+    sign_in_with_google,
     start_two_factor_setup,
     update_preferences,
     update_profile,
@@ -66,6 +71,41 @@ class EmailTokenObtainPairView(TokenObtainPairView):
                 user_agent=request.META.get("HTTP_USER_AGENT", ""),
             )
         return response
+
+
+class GoogleSignInView(APIView):
+    """POST /auth/google/: "Continue with Google" for sign-in and sign-up alike.
+
+    Body: {credential, otp?}. Returns the same token pair as /auth/token/, plus the user
+    and `created` (true when this call opened the account).
+    """
+
+    permission_classes = [AllowAny]
+    authentication_classes: list = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "google_sign_in"
+
+    def post(self, request):
+        serializer = GoogleSignInSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            identity = google.verify_id_token(serializer.validated_data["credential"])
+        except google.GoogleSignInUnavailable as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        except google.GoogleSignInError as exc:
+            return Response({"credential": [str(exc)]}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            user, created, tokens = sign_in_with_google(
+                identity=identity, otp=serializer.validated_data.get("otp", "").strip()
+            )
+        except (OneTimeCodeRequired, InvalidOneTimeCodeError) as exc:
+            return Response({"otp": [str(exc)]}, status=status.HTTP_400_BAD_REQUEST)
+        except GoogleSignInRefused as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
+        return Response(
+            {**tokens, "created": created, "user": UserSerializer(user).data},
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
 
 
 class SecureTokenRefreshView(TokenRefreshView):

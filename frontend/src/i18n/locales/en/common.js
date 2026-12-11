@@ -271,5 +271,7 @@ export default {
     passwordRequired: 'Password is required.',
     passwordLength: 'Use at least 8 characters.',
     passwordMix: 'Use letters and numbers.',
+    confirmRequired: 'Type the password again to confirm it.',
+    passwordMismatch: 'Passwords do not match.',
   },
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
+  Alert,
   Avatar,
   Button,
   Card,
@@ -40,8 +41,8 @@ export default function Profile() {
     schema({ first_name: rules.required(t('auth.fields.firstName')) }),
   )
   const pw = useForm(
-    { current_password: '', new_password: '' },
-    schema({ current_password: rules.required(t('account.currentPassword')), new_password: rules.password }),
+    { current_password: '', new_password: '', confirm: '' },
+    schema({ current_password: rules.required(t('account.currentPassword')), new_password: rules.password, confirm: rules.matches('new_password') }),
   )
 
   const orderIds = new Set(db.orders.filter((o) => o.customer_id === user.id).map((o) => o.id))
@@ -152,14 +153,18 @@ export default function Profile() {
                 className="stack"
                 style={{ maxWidth: 420 }}
                 noValidate
-                onSubmit={pw.handleSubmit(async (v) => (await attempt(() => actions.changePassword(v), { toast, setErrors: pw.setErrors, success: t('account.passwordChanged') })) && pw.reset())}
+                onSubmit={pw.handleSubmit(async ({ confirm, ...v }) => (await attempt(() => actions.changePassword({ ...v, new_password_confirm: confirm }), { toast, setErrors: (e) => pw.setErrors({ ...e, confirm: e.new_password_confirm }), success: t('account.passwordChanged') })) && pw.reset())}
               >
                 <h3 className="card__title">{t('account.changePassword')}</h3>
+                {user.has_password === false && <Alert tone="info">{t('account.googleOnly')}</Alert>}
                 <Field label={t('account.currentPassword')} required error={pw.errors.current_password}>
                   <PasswordInput {...pw.bind('current_password')} />
                 </Field>
                 <Field label={t('auth.fields.newPassword')} required error={pw.errors.new_password}>
                   <PasswordInput autoComplete="new-password" {...pw.bind('new_password')} />
+                </Field>
+                <Field label={t('account.confirmNewPassword')} required error={pw.errors.confirm}>
+                  <PasswordInput autoComplete="new-password" {...pw.bind('confirm')} />
                 </Field>
                 <div>
                   <Button type="submit">{t('account.updatePassword')}</Button>

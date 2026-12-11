@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { Alert, Button, Checkbox, Field, Icon, Input, PasswordInput, rules, schema, useForm, useToast } from '../../../components/ui'
 import { attempt, useData } from '../../../data/store'
 import { AuthLayout } from '../AuthLayout'
+import { GoogleSignIn } from '../components/GoogleSignIn'
 import { CUISINES, cuisineLabel } from '../../shared/cuisines'
 import { useI18n } from '../../../i18n/I18nProvider'
 import { rich } from '../../../i18n/rich'
@@ -12,16 +13,17 @@ export function CustomerRegister() {
   const { t } = useI18n()
   const navigate = useNavigate()
   const form = useForm(
-    { first_name: '', last_name: '', email: '', password: '', terms: false },
+    { first_name: '', last_name: '', email: '', password: '', password_confirm: '', terms: false },
     schema({
       first_name: rules.required(t('auth.fields.firstName')),
       email: rules.email,
       password: rules.password,
+      password_confirm: rules.matches('password'),
       terms: (v) => (!v ? t('auth.register.termsRequired') : ''),
     }),
   )
-  const submit = form.handleSubmit(async ({ first_name, last_name, email, password }) => {
-    const values = { first_name, last_name, email, password }
+  const submit = form.handleSubmit(async ({ first_name, last_name, email, password, password_confirm }) => {
+    const values = { first_name, last_name, email, password, password_confirm }
     const ok = await attempt(() => actions.register({ ...values, kind: 'customer' }), { setErrors: form.setErrors })
     // The API has no email verification step: the account is active immediately.
     if (ok) navigate('/welcome', { replace: true })
@@ -30,7 +32,11 @@ export function CustomerRegister() {
     <AuthLayout variant="customer">
       <h1 className="auth__title">{t('auth.register.title')}</h1>
       <p className="auth__subtitle">{t('auth.register.subtitle')}</p>
-      <form className="form-grid form-grid--2" style={{ marginTop: 32 }} onSubmit={submit} noValidate>
+      <div style={{ marginTop: 32 }}>
+        {/* New Google accounts go through the welcome step; returning ones straight in. */}
+        <GoogleSignIn experience="customer" mode="signup" onSignedIn={({ created }) => navigate(created ? '/welcome' : '/eat', { replace: true })} />
+      </div>
+      <form className="form-grid form-grid--2" style={{ marginTop: 18 }} onSubmit={submit} noValidate>
         {form.errors.detail && (
           <div className="span-2">
             <Alert tone="danger" title={t('auth.register.failed')}>{form.errors.detail}</Alert>
@@ -47,6 +53,9 @@ export function CustomerRegister() {
         </Field>
         <Field label={t('auth.fields.password')} required error={form.errors.password} hint={t('auth.fields.passwordHint')} className="span-2">
           <PasswordInput autoComplete="new-password" {...form.bind('password')} />
+        </Field>
+        <Field label={t('auth.fields.confirmPassword')} required error={form.errors.password_confirm} className="span-2">
+          <PasswordInput autoComplete="new-password" {...form.bind('password_confirm')} />
         </Field>
         <div className="span-2">
           <Checkbox label={t('auth.register.terms')} checked={form.values.terms} onChange={(e) => form.set('terms', e.target.checked)} />

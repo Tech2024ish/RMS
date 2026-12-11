@@ -339,8 +339,16 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
       setApiSession(user, experience)
       return user
     },
-    register: async ({ email, password, first_name = '', last_name = '', kind = 'business' }) => {
-      await request('POST', '/auth/register/', { body: { email, password, first_name, last_name }, auth: false })
+    /** "Continue with Google": exchanges a Google ID token for an RMS session (signs up if new). */
+    signInWithGoogle: async (credential, experience, otp = '') => {
+      const { access, refresh, created } = await request('POST', '/auth/google/', { body: { credential, ...(otp ? { otp } : {}) }, auth: false })
+      setTokens({ access, refresh }, true)
+      const user = await api.get('/auth/me/')
+      setApiSession(user, experience)
+      return { user, created }
+    },
+    register: async ({ email, password, password_confirm, first_name = '', last_name = '', kind = 'business' }) => {
+      await request('POST', '/auth/register/', { body: { email, password, password_confirm, first_name, last_name }, auth: false })
       const tokens = await request('POST', '/auth/token/', { body: { email, password }, auth: false })
       setTokens(tokens, false)
       const user = await api.get('/auth/me/')
@@ -371,8 +379,8 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
     disableTwoFactor: async ({ password, code }) => {
       setApiSession(await api.post('/auth/2fa/disable/', { password, code }))
     },
-    changePassword: async ({ current_password, new_password }) => {
-      await api.post('/auth/change-password/', { current_password, new_password })
+    changePassword: async ({ current_password, new_password, new_password_confirm }) => {
+      await api.post('/auth/change-password/', { current_password, new_password, new_password_confirm })
       // The backend revokes outstanding refresh tokens; sign in again with the new password.
       clearTokens()
       setApiSession(null)

@@ -6,6 +6,7 @@ import { attempt, useData } from '../../../data/store'
 import { useI18n } from '../../../i18n/I18nProvider'
 import { rich } from '../../../i18n/rich'
 import { AuthLayout } from '../AuthLayout'
+import { GoogleSignIn } from '../components/GoogleSignIn'
 
 const link = (to) => (text) => (
   <Link to={to} className="strong" style={{ color: 'var(--color-primary)' }}>
@@ -33,6 +34,8 @@ export function SignIn({ experience }) {
   const [needsCode, setNeedsCode] = useState(false)
   const form = useForm({ email: '', password: '', remember: true, otp: '' }, schema({ email: rules.email, password: rules.required(t('auth.fields.password')) }))
 
+  const signedIn = () => navigate(location.state?.from ?? HOME[experience], { replace: true })
+
   const submit = form.handleSubmit(async (values) => {
     setError('')
     setLoading(true)
@@ -47,14 +50,20 @@ export function SignIn({ experience }) {
       },
     })
     setLoading(false)
-    if (user) navigate(location.state?.from ?? HOME[experience], { replace: true })
+    if (user) signedIn()
   })
 
   return (
     <AuthLayout variant={experience}>
       <h1 className="auth__title">{k('title')}</h1>
       <p className="auth__subtitle">{k('subtitle')}</p>
-      <form className="stack" style={{ '--gap': '18px', marginTop: 32 }} onSubmit={submit} noValidate>
+      {/* Administrators sign in with their password and authenticator code only. */}
+      {experience !== 'admin' && (
+        <div style={{ marginTop: 32 }}>
+          <GoogleSignIn experience={experience} onSignedIn={signedIn} />
+        </div>
+      )}
+      <form className="stack" style={{ '--gap': '18px', marginTop: experience === 'admin' ? 32 : 18 }} onSubmit={submit} noValidate>
         {!error && sessionNotice && experience !== 'admin' && <Alert tone="warning" title={t('auth.signIn.signedOut')}>{sessionNotice}</Alert>}
         {error && <Alert tone="danger" title={t('auth.signIn.failed')}>{error}</Alert>}
         <Field label={t('auth.fields.email')} required error={form.errors.email}>

@@ -106,8 +106,15 @@ REST_FRAMEWORK = {
     "PAGE_SIZE": 25,
     "EXCEPTION_HANDLER": "common.exceptions.api_exception_handler",
     # Per-client limits for views that opt in with ScopedRateThrottle.
-    "DEFAULT_THROTTLE_RATES": {"contact": "5/hour"},
+    "DEFAULT_THROTTLE_RATES": {"contact": "5/hour", "google_sign_in": "30/minute"},
 }
+
+# "Continue with Google": OAuth client IDs (Google Cloud console → Credentials) whose ID
+# tokens are accepted, comma-separated. The first one is given to the web frontend through
+# /platform/status/. Leave empty to turn Google sign-in off.
+GOOGLE_OAUTH_CLIENT_IDS = [
+    cid.strip() for cid in os.environ.get("GOOGLE_OAUTH_CLIENT_IDS", "").split(",") if cid.strip()
+]
 # Browser clients on other origins (the Vite frontend) may call only the API. Origins are an
 # explicit allow-list from the environment; JWTs travel in the Authorization header, so no
 # credentialed (cookie) CORS is enabled.

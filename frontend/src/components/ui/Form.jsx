@@ -186,6 +186,8 @@ export const rules = {
   required: (label) => (v) => (v === undefined || v === null || String(v).trim() === '' ? t('validation.required', { label }) : ''),
   password: (v) =>
     !v ? t('validation.passwordRequired') : v.length < 8 ? t('validation.passwordLength') : /\d/.test(v) && /[a-zA-Z]/.test(v) ? '' : t('validation.passwordMix'),
+  /** Confirmation field: must repeat the value of `field` (e.g. rules.matches('password')). */
+  matches: (field) => (v, all) => (!v ? t('validation.confirmRequired') : v !== all?.[field] ? t('validation.passwordMismatch') : ''),
 }
 
 /** Build a validate() from a { field: rule | rule[] } map. */

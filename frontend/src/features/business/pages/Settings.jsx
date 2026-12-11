@@ -210,11 +210,11 @@ export function SecuritySettings() {
     schema({
       current_password: rules.required(t('account.currentPassword')),
       new_password: [rules.password, (v, all) => (v === all.current_password ? t('account.passwordReused') : '')],
-      confirm: (v, all) => (v !== all.new_password ? t('account.passwordMismatch') : ''),
+      confirm: rules.matches('new_password'),
     }),
   )
-  const submit = form.handleSubmit(async ({ current_password, new_password }) => {
-    const ok = await attempt(() => actions.changePassword({ current_password, new_password }), { toast, setErrors: form.setErrors, success: [t('account.passwordChanged'), t('account.passwordChangedBody')] })
+  const submit = form.handleSubmit(async ({ current_password, new_password, confirm }) => {
+    const ok = await attempt(() => actions.changePassword({ current_password, new_password, new_password_confirm: confirm }), { toast, setErrors: (e) => form.setErrors({ ...e, confirm: e.new_password_confirm }), success: [t('account.passwordChanged'), t('account.passwordChangedBody')] })
     if (ok) form.reset()
   })
   return (
@@ -223,6 +223,7 @@ export function SecuritySettings() {
       <div className="dash-grid">
         <Card title={t('account.changePassword')}>
           <form className="form-grid" onSubmit={submit} noValidate style={{ maxWidth: 440 }}>
+            {user?.has_password === false && <Alert tone="info">{t('account.googleOnly')}</Alert>}
             <Field label={t('account.currentPassword')} required error={form.errors.current_password}>
               <PasswordInput {...form.bind('current_password')} />
             </Field>

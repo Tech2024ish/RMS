@@ -276,5 +276,7 @@ export default {
     passwordRequired: 'Ijambobanga ni ngombwa.',
     passwordLength: 'Koresha nibura inyuguti 8.',
     passwordMix: 'Koresha inyuguti n’imibare.',
+    confirmRequired: 'Ongera wandike ijambobanga kugira ngo uryemeze.',
+    passwordMismatch: 'Amagambobanga ntahura.',
   },
 }

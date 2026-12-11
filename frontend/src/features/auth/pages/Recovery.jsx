@@ -88,14 +88,14 @@ export function ResetPassword() {
   const [saving, setSaving] = useState(false)
   const form = useForm(
     { password: '', confirm: '' },
-    schema({ password: rules.password, confirm: (v, all) => (v !== all.password ? t('auth.reset.mismatch') : '') }),
+    schema({ password: rules.password, confirm: rules.matches('password') }),
   )
   const score = strength(form.values.password)
-  const submit = form.handleSubmit(async ({ password }) => {
+  const submit = form.handleSubmit(async ({ password, confirm }) => {
     setSaving(true)
-    const ok = await attempt(() => actions.confirmPasswordReset({ uid, token, new_password: password }), {
+    const ok = await attempt(() => actions.confirmPasswordReset({ uid, token, new_password: password, new_password_confirm: confirm }), {
       // A bad or used link comes back as a token error; weak passwords on new_password.
-      setErrors: (e) => form.setErrors({ password: e.new_password, detail: e.token ?? e.uid ?? e.detail }),
+      setErrors: (e) => form.setErrors({ password: e.new_password, confirm: e.new_password_confirm, detail: e.token ?? e.uid ?? e.detail }),
     })
     setSaving(false)
     if (!ok) return

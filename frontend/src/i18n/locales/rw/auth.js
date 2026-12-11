@@ -26,6 +26,12 @@ export default {
     backToSignIn: 'Subira ku kwinjira',
     linkUnusable: 'Iyi link ntishobora gukoreshwa',
     somethingWrong: 'Hari ikitagenze neza',
+    google: {
+      or: 'cyangwa ukoreshe imeyili yawe',
+      failed: 'Kwinjira ukoresheje Google ntibyakunze',
+      codeHint: 'Konti yawe ikoresha igenzura ry’intambwe ebyiri. Andika kode iri muri porogaramu yawe yo kwemeza.',
+      verify: 'Emeza ukomeze',
+    },
     fields: {
       email: 'Imeyili',
       password: 'Ijambobanga',
@@ -106,7 +112,6 @@ export default {
     reset: {
       title: 'Hitamo ijambobanga rishya',
       subtitle: 'Ni ryo uzajya winjiriraho guhera ubu.',
-      mismatch: 'Amagambobanga ntahura.',
       strength: 'Imbaraga: {level}',
       levels: { '0': 'Ni rigufi cyane', '1': 'Ridakomeye', '2': 'Riringaniye', '3': 'Ni ryiza', '4': 'Rirakomeye' },
       submit: 'Hindura ijambobanga',
@@ -229,6 +234,7 @@ export default {
     },
   },
   account: {
+    googleOnly: 'Winjira ukoresheje Google, bityo nta jambobanga ufite ubu. Kugira ngo urishyireho, sohoka maze ukoreshe “Wibagiwe ijambobanga?” ku rupapuro rwo kwinjira.',
     teamDescription: 'Amakuru yawe bwite n’ibyo ukunda, kuri resitora zose.',
     securityDescription: 'Rinda konti yawe na resitora zose igeraho.',
     profile: 'Umwirondoro',
@@ -260,7 +266,6 @@ export default {
     currentPassword: 'Ijambobanga usanzwe ukoresha',
     confirmNewPassword: 'Emeza ijambobanga rishya',
     passwordReused: 'Hitamo ijambobanga utarakoresheje hano.',
-    passwordMismatch: 'Amagambobanga ntahura.',
     passwordChanged: 'Ijambobanga ryahinduwe',
     passwordChangedBody: 'Rikoreshe ubutaha winjira.',
     updatePassword: 'Vugurura ijambobanga',

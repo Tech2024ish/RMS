@@ -50,6 +50,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     two_factor_enabled = models.BooleanField(default=False)
     # Time step of the last accepted code, so a code cannot be used twice.
     totp_last_step = models.BigIntegerField(default=0)
+    # Google account ID ("sub" claim) once the person has used "Continue with Google".
+    google_subject = models.CharField(max_length=255, unique=True, null=True, blank=True)
 
     objects = UserManager()
 

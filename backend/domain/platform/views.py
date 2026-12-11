@@ -1,3 +1,4 @@
+from infrastructure.authentication import google
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -22,6 +23,8 @@ class PlatformStatusView(APIView):
                 "message": current.maintenance_message if current.maintenance_mode else "",
                 "registrations_open": current.allow_business_registrations,
                 "default_currency": current.default_currency,
+                # Public by design: Google client IDs are visible in every sign-in page.
+                "google_client_id": google.client_ids()[0] if google.is_enabled() else "",
             }
         )
 

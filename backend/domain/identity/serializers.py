@@ -14,11 +14,27 @@ from domain.audit.services import record_audit_event
 from .constants import LANGUAGES, preferences_for
 from .models import User
 
+PASSWORD_MISMATCH = "Passwords do not match."
+
+
+def confirmation_field():
+    """Optional repeat of a new password. Optional so older API clients keep working."""
+    return serializers.CharField(write_only=True, required=False, trim_whitespace=False)
+
+
+def check_confirmation(attrs, field, confirm_field):
+    """Drop the confirmation from attrs and, when it was sent, require it to match."""
+    confirm = attrs.pop(confirm_field, None)
+    if confirm is not None and confirm != attrs.get(field):
+        raise serializers.ValidationError({confirm_field: [PASSWORD_MISMATCH]})
+
 
 class UserSerializer(serializers.ModelSerializer):
     email_verified = serializers.SerializerMethodField()
     is_platform_admin = serializers.BooleanField(source="is_staff", read_only=True)
     language = serializers.SerializerMethodField()
+    # False for accounts opened with Google that have not set a password yet.
+    has_password = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -32,6 +48,7 @@ class UserSerializer(serializers.ModelSerializer):
             "two_factor_enabled",
             "is_platform_admin",
             "language",
+            "has_password",
             "last_login",
             "date_joined",
             "updated_at",
@@ -40,6 +57,9 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get_email_verified(self, user) -> bool:
         return user.email_verified_at is not None
+
+    def get_has_password(self, user) -> bool:
+        return user.has_usable_password()
 
     def get_language(self, user) -> str | None:
         return preferences_for(user)["language"]
@@ -63,6 +83,7 @@ class ProfileUpdateSerializer(serializers.Serializer):
 class RegistrationSerializer(serializers.Serializer):
     email = serializers.EmailField()
     password = serializers.CharField(write_only=True, trim_whitespace=False)
+    password_confirm = confirmation_field()
     first_name = serializers.CharField(required=False, allow_blank=True, max_length=150)
     last_name = serializers.CharField(required=False, allow_blank=True, max_length=150)
 
@@ -73,6 +94,7 @@ class RegistrationSerializer(serializers.Serializer):
         return email
 
     def validate(self, attrs):
+        check_confirmation(attrs, "password", "password_confirm")
         user = User(
             email=attrs["email"],
             first_name=attrs.get("first_name", ""),
@@ -126,6 +148,11 @@ class LogoutSerializer(serializers.Serializer):
 class ChangePasswordSerializer(serializers.Serializer):
     current_password = serializers.CharField(write_only=True, trim_whitespace=False)
     new_password = serializers.CharField(write_only=True, trim_whitespace=False)
+    new_password_confirm = confirmation_field()
+
+    def validate(self, attrs):
+        check_confirmation(attrs, "new_password", "new_password_confirm")
+        return attrs
 
     def validate_new_password(self, value):
         password_validation.validate_password(value, self.context["request"].user)
@@ -140,8 +167,10 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
     uid = serializers.CharField()
     token = serializers.CharField()
     new_password = serializers.CharField(write_only=True, trim_whitespace=False)
+    new_password_confirm = confirmation_field()
 
     def validate(self, attrs):
+        check_confirmation(attrs, "new_password", "new_password_confirm")
         try:
             user = User.objects.get(pk=force_str(urlsafe_base64_decode(attrs["uid"])))
         except (User.DoesNotExist, ValueError, TypeError, OverflowError) as exc:
@@ -151,6 +180,12 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
         attrs["user"] = user
         password_validation.validate_password(attrs["new_password"], user)
         return attrs
+
+
+class GoogleSignInSerializer(serializers.Serializer):
+    # The ID token Google Identity Services gives the browser.
+    credential = serializers.CharField(max_length=4096, trim_whitespace=True)
+    otp = serializers.CharField(required=False, allow_blank=True, max_length=12)
 
 
 class EmailVerificationConfirmSerializer(serializers.Serializer):

@@ -271,5 +271,7 @@ export default {
     passwordRequired: 'Le mot de passe est obligatoire.',
     passwordLength: 'Utilisez au moins 8 caractères.',
     passwordMix: 'Utilisez des lettres et des chiffres.',
+    confirmRequired: 'Saisissez à nouveau le mot de passe pour le confirmer.',
+    passwordMismatch: 'Les mots de passe ne correspondent pas.',
   },
 }

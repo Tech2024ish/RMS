@@ -26,6 +26,12 @@ export default {
     backToSignIn: 'Back to sign in',
     linkUnusable: 'This link cannot be used',
     somethingWrong: 'Something went wrong',
+    google: {
+      or: 'or use your email',
+      failed: 'Google sign-in did not work',
+      codeHint: 'Your account has two-step verification. Enter the code from your authenticator app.',
+      verify: 'Verify and continue',
+    },
     fields: {
       email: 'Email',
       password: 'Password',
@@ -106,7 +112,6 @@ export default {
     reset: {
       title: 'Choose a new password',
       subtitle: 'You will use it to sign in from now on.',
-      mismatch: 'Passwords do not match.',
       strength: 'Strength: {level}',
       levels: { '0': 'Too short', '1': 'Weak', '2': 'Fair', '3': 'Good', '4': 'Strong' },
       submit: 'Update password',
@@ -215,6 +220,7 @@ export default {
     },
   },
   account: {
+    googleOnly: 'You sign in with Google, so there is no current password. To add one, sign out and use “Forgot password?” on the sign-in page.',
     teamDescription: 'Your personal details and preferences across every restaurant.',
     securityDescription: 'Protect your account and every restaurant it can access.',
     profile: 'Profile',
@@ -246,7 +252,6 @@ export default {
     currentPassword: 'Current password',
     confirmNewPassword: 'Confirm new password',
     passwordReused: 'Choose a password you have not used here.',
-    passwordMismatch: 'Passwords do not match.',
     passwordChanged: 'Password changed',
     passwordChangedBody: 'Use it next time you sign in.',
     updatePassword: 'Update password',

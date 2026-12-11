@@ -74,7 +74,7 @@ export function DataProvider({ children }) {
   const [booting, setBooting] = useState(hasStoredSession)
   const [sessionNotice, setSessionNotice] = useState('')
   /** Platform status from /platform/status/: maintenance message and default currency. */
-  const [platform, setPlatform] = useState({ maintenance: false, message: '' })
+  const [platform, setPlatform] = useState({ maintenance: false, message: '', googleClientId: '' })
   const apiUserRef = useRef(null)
 
   const refresh = useCallback(() => setVersion((v) => v + 1), [])
@@ -136,10 +136,10 @@ export function DataProvider({ children }) {
     request('GET', '/platform/status/', { auth: false })
       .then((status) => {
         setPlatformCurrency(status.default_currency)
-        setPlatform({ maintenance: status.maintenance, message: status.message })
+        setPlatform({ maintenance: status.maintenance, message: status.message, googleClientId: status.google_client_id ?? '' })
       })
       .catch(() => {})
-    return onMaintenance((message) => setPlatform({ maintenance: true, message }))
+    return onMaintenance((message) => setPlatform((p) => ({ ...p, maintenance: true, message })))
   }, [])
 
   useEffect(
@@ -185,6 +185,11 @@ export function DataProvider({ children }) {
           }
           if (experience === 'business') await remoteActions.loadWorkspaces()
           return user
+        }),
+      signInWithGoogle: (credential, experience, otp) =>
+        remoteWrapped.signInWithGoogle(credential, experience, otp).then(async (result) => {
+          if (experience === 'business') await remoteActions.loadWorkspaces()
+          return result
         }),
       // Polling runs every few seconds: it commits only when something changed.
       pollActivity: remoteActions.pollActivity,

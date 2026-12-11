@@ -5,6 +5,7 @@ from .views import (
     EmailTokenObtainPairView,
     EmailVerificationConfirmView,
     EmailVerificationRequestView,
+    GoogleSignInView,
     LogoutView,
     MeView,
     PasswordResetConfirmView,
@@ -21,6 +22,7 @@ from .views import (
 urlpatterns = [
     path("register/", RegisterView.as_view(), name="register"),
     path("token/", EmailTokenObtainPairView.as_view(), name="token-obtain-pair"),
+    path("google/", GoogleSignInView.as_view(), name="google-sign-in"),
     path("token/refresh/", SecureTokenRefreshView.as_view(), name="token-refresh"),
     path("me/", MeView.as_view(), name="me"),
     path("me/preferences/", PreferencesView.as_view(), name="me-preferences"),

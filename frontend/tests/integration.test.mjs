@@ -497,6 +497,22 @@ describe('RMS frontend ↔ backend integration', { concurrency: false }, () => {
     await assert.rejects(client.api.get('/admin/users/'), (err) => err.status === 403)
   })
 
+  test('registration refuses a mismatched password confirmation; Google sign-in rejects bad tokens', async () => {
+    const email = `confirm-${Date.now()}@example.com`
+    await assert.rejects(
+      client.request('POST', '/auth/register/', { body: { email, password: PASSWORD, password_confirm: `${PASSWORD}x` }, auth: false }),
+      (err) => err.status === 400 && Boolean(err.fields.password_confirm),
+    )
+    await assert.rejects(client.request('POST', '/auth/token/', { body: { email, password: PASSWORD }, auth: false }), (err) => err.status === 401)
+    // Without GOOGLE_OAUTH_CLIENT_IDS the endpoint is off (503); with it, a forged token is refused (400).
+    const status = await client.request('GET', '/platform/status/', { auth: false })
+    assert.equal(typeof status.google_client_id, 'string')
+    await assert.rejects(
+      client.request('POST', '/auth/google/', { body: { credential: 'not-a-google-token' }, auth: false }),
+      (err) => (status.google_client_id ? err.status === 400 : err.status === 503),
+    )
+  })
+
   test('logout blacklists the refresh token', async () => {
     await signIn('owner')
     const refresh = globalThis.sessionStorage.getItem('rms.refresh')
