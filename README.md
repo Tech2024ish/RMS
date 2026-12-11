@@ -33,6 +33,22 @@ ruff check .
 mypy backend
 ```
 
+## CI/CD
+
+GitHub Actions (`.github/workflows/`):
+
+- **CI** (`ci.yml`) runs on every pull request into `main`:
+  - backend: ruff lint and format, migrations match the models, domain tests on Postgres, release tests;
+  - frontend: ESLint, unit and translation tests, production build;
+  - integration: the frontend data layer against a running backend and Postgres;
+  - Docker: builds the image and starts it with production settings (`.github/scripts/smoke-test-image.sh`).
+- **CD** (`cd.yml`) runs on every merge to `main`: the same checks, then
+  - publishes the backend image to `ghcr.io/<owner>/rms-web` with tags `latest` and `sha-<commit>`;
+  - uploads the built frontend (`frontend/dist`) as a workflow artifact, kept 30 days.
+    Set the repository variable `VITE_API_BASE_URL` if the API is not served at `/api/v1` on the same domain.
+
+Run the image smoke test locally with `docker build -t rms-web:ci . && bash .github/scripts/smoke-test-image.sh rms-web:ci`.
+
 ## Design
 
 Each domain owns its HTTP boundary, application services, read selectors, and domain-specific policies. Cross-domain infrastructure belongs in `backend/infrastructure`; generic utilities belong in `backend/common`.

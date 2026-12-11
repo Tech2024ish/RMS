@@ -1,0 +1,192 @@
+# Checks every pull request into main. cd.yml runs the same checks on each merge to main
+# before it publishes anything, so main only ever publishes code that passed them.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to the same pull request cancels the older, now outdated run.
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "22"
+
+jobs:
+  backend:
+    name: Backend (lint, migrations, tests on Postgres)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: rms
+          POSTGRES_USER: rms_ci
+          POSTGRES_PASSWORD: ci-only-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rms_ci -d rms"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # Same database as production (Postgres), development settings, no real email.
+      DJANGO_SETTINGS_MODULE: config.settings.development
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: rms
+      POSTGRES_USER: rms_ci
+      POSTGRES_PASSWORD: ci-only-password
+      EMAIL_HOST: ""
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install backend and dev tools
+        run: pip install ".[dev]"
+
+      - name: Lint (ruff)
+        run: ruff check backend tests
+
+      - name: Formatting (ruff format)
+        run: ruff format --check backend tests
+
+      - name: Migrations match the models
+        working-directory: backend
+        run: python manage.py makemigrations --check --dry-run
+
+      - name: Domain tests (Postgres)
+        working-directory: backend
+        run: python manage.py test domain --noinput
+
+      - name: Release and hardening tests
+        env:
+          DJANGO_SETTINGS_MODULE: config.settings.test
+          PYTHONPATH: backend
+        run: pytest tests -q
+
+  frontend:
+    name: Frontend (lint, unit tests, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+
+      - name: Lint (ESLint)
+        run: npm run lint
+
+      - name: Unit and translation tests
+        run: npm run test:unit
+
+      - name: Production build
+        run: npm run build
+
+  integration:
+    name: Frontend ↔ backend integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: rms
+          POSTGRES_USER: rms_ci
+          POSTGRES_PASSWORD: ci-only-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rms_ci -d rms"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DJANGO_SETTINGS_MODULE: config.settings.development
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: rms
+      POSTGRES_USER: rms_ci
+      POSTGRES_PASSWORD: ci-only-password
+      EMAIL_HOST: ""
+      # The tests register accounts but cannot read email (see tests/integration.test.mjs).
+      EMAIL_VERIFICATION_REQUIRED: "false"
+      RMS_API_URL: http://127.0.0.1:8000/api/v1
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        run: |
+          pip install .
+          npm ci --prefix frontend
+
+      - name: Start the backend
+        working-directory: backend
+        run: |
+          python manage.py migrate --noinput
+          nohup python manage.py runserver 127.0.0.1:8000 --noreload > "$RUNNER_TEMP/backend.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8000/health/ready && exit 0
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/backend.log"
+          exit 1
+
+      - name: Integration tests
+        working-directory: frontend
+        run: npm run test:integration
+
+      - name: Backend log
+        if: failure()
+        run: cat "$RUNNER_TEMP/backend.log"
+
+  docker:
+    name: Docker image (build and smoke test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: rms-web:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Start it with production settings
+        run: bash .github/scripts/smoke-test-image.sh rms-web:ci
