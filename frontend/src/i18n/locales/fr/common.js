@@ -157,6 +157,7 @@ export default {
       report_exported: 'Rapport exporté',
       user_activated: 'Compte activé',
       user_deactivated: 'Compte désactivé',
+      user_deleted: 'Compte supprimé',
       admin_granted: 'Accès administrateur accordé',
       admin_revoked: 'Accès administrateur retiré',
       platform_settings_updated: 'Réglages de la plateforme modifiés',

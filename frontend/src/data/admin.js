@@ -94,6 +94,13 @@ export function createAdminActions(getDb, commit) {
     loadAdmin: loadAll,
     setRestaurantReview: async (rid, review_state, reason = '') => replace('restaurants', await api.patch(`/admin/restaurants/${rid}/`, { review_state, reason }), (r) => mapRestaurant(r)),
     setUserActive: async (uid, is_active) => replace('users', await api.patch(`/admin/users/${uid}/`, { is_active })),
+    /** Permanent: the backend erases the account; its orders and audit history stay, anonymised. */
+    deleteUser: async (uid) => {
+      await api.delete(`/admin/users/${uid}/`)
+      db().users = db().users.filter((u) => u.id !== uid)
+      db().memberships = db().memberships.filter((m) => m.user_id !== uid)
+      commit()
+    },
     setUserAdmin: async (uid, is_platform_admin) => replace('users', await api.patch(`/admin/users/${uid}/`, { is_platform_admin })),
     resolveSecurityEvent: async (id, resolved, note = '') => replace('security', await api.patch(`/admin/security-events/${id}/`, { resolved, note })),
     // contact form messages — /admin/messages/

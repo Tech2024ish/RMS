@@ -152,6 +152,13 @@ export default {
       deactivateBody: 'Cette personne est déconnectée partout et ne peut plus se connecter jusqu’à sa réactivation. Ses données, commandes et son historique d’audit sont conservés. Cette action est consignée dans le journal d’audit.',
       reactivateBody: 'Cette personne pourra se reconnecter avec son mot de passe actuel.',
       deactivateConfirm: 'Désactiver',
+      delete: 'Supprimer le compte',
+      ownerCannotDelete: 'Cette personne possède un restaurant. Transférez-le ou fermez-le avant de pouvoir supprimer le compte.',
+      deleted: 'Compte supprimé',
+      deleteTitle: 'Supprimer définitivement {name} ?',
+      deleteBody: 'Son nom, son e-mail, son téléphone, son mot de passe, son lien Google, ses appartenances, ses favoris et ses avis sont effacés, et ce compte ne pourra plus jamais se connecter. Les commandes, paiements et le journal d’audit sont conservés pour les restaurants, sans ses données personnelles. Cette action est irréversible. Pour seulement bloquer la connexion, désactivez plutôt le compte.',
+      deleteConfirm: 'Supprimer définitivement',
+      deleteType: 'Saisissez {email} pour confirmer',
       reactivateConfirm: 'Réactiver',
     },
     access: {

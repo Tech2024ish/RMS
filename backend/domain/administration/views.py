@@ -44,7 +44,7 @@ from .serializers import (
     SecurityEventSerializer,
     SecurityEventUpdateSerializer,
 )
-from .services import set_review_state, update_user
+from .services import delete_user, set_review_state, update_user
 
 
 class AdminListView(ListAPIView):
@@ -64,8 +64,11 @@ class AdminListView(ListAPIView):
 def users_with_kind():
     member = RestaurantMembership.objects.filter(user=OuterRef("pk"))
     owner = Restaurant.objects.filter(owner=OuterRef("pk"))
-    return User.objects.annotate(is_business=Exists(member) | Exists(owner)).order_by(
-        "-date_joined"
+    # Deleted accounts are anonymised placeholders, not people: never listed.
+    return (
+        User.objects.filter(deleted_at__isnull=True)
+        .annotate(is_business=Exists(member) | Exists(owner))
+        .order_by("-date_joined")
     )
 
 
@@ -86,7 +89,7 @@ class UsersView(AdminListView):
 
 class UserDetailView(APIView):
     permission_classes = [IsPlatformAdmin]
-    http_method_names = ["get", "patch", "options"]
+    http_method_names = ["get", "patch", "delete", "options"]
 
     def _user(self, user_id):
         user = users_with_kind().filter(pk=user_id).first()
@@ -102,6 +105,10 @@ class UserDetailView(APIView):
         serializer.is_valid(raise_exception=True)
         update_user(actor=request.user, user=self._user(user_id), **serializer.validated_data)
         return Response(AdminUserSerializer(self._user(user_id)).data)
+
+    def delete(self, request, user_id):
+        delete_user(actor=request.user, user=self._user(user_id))
+        return Response(status=204)
 
 
 class RestaurantsView(AdminListView):

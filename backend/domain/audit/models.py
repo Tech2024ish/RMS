@@ -73,6 +73,7 @@ class AuditAction(models.TextChoices):
     REPORT_EXPORTED = "report_exported", "Report exported"
     USER_ACTIVATED = "user_activated", "User activated"
     USER_DEACTIVATED = "user_deactivated", "User deactivated"
+    USER_DELETED = "user_deleted", "User deleted"
     ADMIN_GRANTED = "admin_granted", "Platform admin access granted"
     ADMIN_REVOKED = "admin_revoked", "Platform admin access revoked"
     PLATFORM_SETTINGS_UPDATED = "platform_settings_updated", "Platform settings updated"

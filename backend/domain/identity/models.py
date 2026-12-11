@@ -52,6 +52,9 @@ class User(AbstractBaseUser, PermissionsMixin):
     totp_last_step = models.BigIntegerField(default=0)
     # Google account ID ("sub" claim) once the person has used "Continue with Google".
     google_subject = models.CharField(max_length=255, unique=True, null=True, blank=True)
+    # Set when an administrator deletes the account. The row stays (anonymised) so orders,
+    # payments and the audit log keep pointing at something; see administration.delete_user.
+    deleted_at = models.DateTimeField(null=True, blank=True)
 
     objects = UserManager()
 

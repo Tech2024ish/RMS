@@ -8,6 +8,9 @@ import {
   DataTable,
   DetailList,
   Drawer,
+  Field,
+  Input,
+  Modal,
   PageHeader,
   Pagination,
   SearchInput,
@@ -35,6 +38,7 @@ export default function Users({ kind }) {
   const [status, setStatus] = useState('all')
   const [selected, setSelected] = useState(null)
   const [toggling, setToggling] = useState(null)
+  const [deleting, setDeleting] = useState(null)
 
   const users = useMemo(
     () =>
@@ -51,6 +55,7 @@ export default function Users({ kind }) {
   const visible = users.filter((u) => (status === 'all' || (status === 'active') === u.is_active) && `${fullName(u)} ${u.email}`.toLowerCase().includes(query.toLowerCase()))
   const pager = usePagination(visible, 12)
   const user = selected && users.find((u) => u.id === selected)
+  const ownsRestaurants = (u) => db.restaurants.some((r) => r.owner_id === u.id)
   const copy = { title: k(`kinds.${kind}.title`), description: k(`kinds.${kind}.description`) }
 
   return (
@@ -124,9 +129,16 @@ export default function Users({ kind }) {
         footer={
           user &&
           user.id !== me.id && (
-            <Button variant={user.is_active ? 'destructive' : 'primary'} onClick={() => setToggling(user)}>
-              {user.is_active ? k('deactivate') : k('reactivate')}
-            </Button>
+            <div className="row" style={{ '--gap': '8px', width: '100%' }}>
+              {/* Owners keep their restaurants: the backend refuses, so the button is not offered. */}
+              <Button variant="ghost" icon="trash" style={{ color: 'var(--color-danger)' }} disabled={ownsRestaurants(user)} onClick={() => setDeleting(user)}>
+                {k('delete')}
+              </Button>
+              <span className="spacer" />
+              <Button variant={user.is_active ? 'destructive' : 'primary'} onClick={() => setToggling(user)}>
+                {user.is_active ? k('deactivate') : k('reactivate')}
+              </Button>
+            </div>
           )
         }
       >
@@ -161,6 +173,7 @@ export default function Users({ kind }) {
               />
             )}
             {user.id === me.id && <Alert tone="info">{k('yourAccount')}</Alert>}
+            {user.id !== me.id && ownsRestaurants(user) && <Alert tone="info">{k('ownerCannotDelete')}</Alert>}
           </div>
         )}
       </Drawer>
@@ -176,6 +189,60 @@ export default function Users({ kind }) {
         body={toggling?.is_active ? k('deactivateBody') : k('reactivateBody')}
         confirmLabel={toggling?.is_active ? k('deactivateConfirm') : k('reactivateConfirm')}
       />
+      {deleting && (
+        <DeleteUserDialog
+          key={deleting.id}
+          user={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            setDeleting(null)
+            setSelected(null)
+          }}
+        />
+      )}
     </>
+  )
+}
+
+/** Permanent deletion asks the administrator to type the account's email, so it is never a slip. */
+function DeleteUserDialog({ user, onClose, onDeleted }) {
+  const { actions } = useData()
+  const { t, k } = useT('admin.users')
+  const toast = useToast()
+  const [typed, setTyped] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const matches = typed.trim().toLowerCase() === user.email.toLowerCase()
+  const remove = async () => {
+    setBusy(true)
+    const ok = await attempt(() => actions.deleteUser(user.id), { toast, setErrors: (e) => setError(e.detail ?? Object.values(e)[0]), success: k('deleted') })
+    setBusy(false)
+    if (ok) onDeleted()
+  }
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={k('deleteTitle', { name: fullName(user) || user.email })}
+      width={480}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} data-autofocus>
+            {t('ui.cancel')}
+          </Button>
+          <Button variant="destructive" onClick={remove} loading={busy} disabled={!matches}>
+            {k('deleteConfirm')}
+          </Button>
+        </>
+      }
+    >
+      <div className="stack">
+        {error && <Alert tone="danger">{error}</Alert>}
+        <p className="text-sm text-muted">{k('deleteBody')}</p>
+        <Field label={k('deleteType', { email: user.email })}>
+          <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
+        </Field>
+      </div>
+    </Modal>
   )
 }
