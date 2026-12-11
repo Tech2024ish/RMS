@@ -347,8 +347,23 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
       setApiSession(user, experience)
       return { user, created }
     },
+    /**
+     * Creates the account. When the platform requires a confirmed email (the default), no
+     * session starts yet: returns { verificationRequired: true, email } and the screen asks
+     * for the 6-digit code (verifyEmailCode). Otherwise signs in and returns the user.
+     */
+    /** Confirms the email with the emailed code; signs in unless the account uses two-step verification. */
+    verifyEmailCode: async (email, code, experience) => {
+      const { user, access, refresh } = await request('POST', '/auth/verify-email/code/', { body: { email, code }, auth: false })
+      if (!access) return { user, signedIn: false }
+      setTokens({ access, refresh }, true)
+      setApiSession(await api.get('/auth/me/'), experience)
+      return { user, signedIn: true }
+    },
+    resendEmailCode: (email) => request('POST', '/auth/verify-email/resend/', { body: { email }, auth: false }),
     register: async ({ email, password, password_confirm, first_name = '', last_name = '', kind = 'business' }) => {
-      await request('POST', '/auth/register/', { body: { email, password, password_confirm, first_name, last_name }, auth: false })
+      const created = await request('POST', '/auth/register/', { body: { email, password, password_confirm, first_name, last_name }, auth: false })
+      if (created.verification_required) return { verificationRequired: true, email: created.email }
       const tokens = await request('POST', '/auth/token/', { body: { email, password }, auth: false })
       setTokens(tokens, false)
       const user = await api.get('/auth/me/')

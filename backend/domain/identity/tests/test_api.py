@@ -1,10 +1,10 @@
 import re
-from urllib.parse import parse_qs, urlparse
 
 from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 
@@ -17,7 +17,11 @@ class IdentityAPITests(TestCase):
 
     def create_user(self, email="person@example.com"):
         return User.objects.create_user(
-            email, self.password, first_name="Person", last_name="Example"
+            email,
+            self.password,
+            first_name="Person",
+            last_name="Example",
+            email_verified_at=timezone.now(),
         )
 
     def tokens(self, email="person@example.com", password=None):
@@ -152,21 +156,21 @@ class IdentityAPITests(TestCase):
 
     def test_password_reset_does_not_enumerate_and_can_reset(self):
         self.create_user()
-        known = self.client.post(reverse("password-reset-request"), {"email": "person@example.com"})
+        with self.captureOnCommitCallbacks(execute=True):
+            known = self.client.post(
+                reverse("password-reset-request"), {"email": "person@example.com"}
+            )
         unknown = self.client.post(
             reverse("password-reset-request"), {"email": "missing@example.com"}
         )
         self.assertEqual(known.status_code, unknown.status_code)
         self.assertEqual(known.json(), unknown.json())
-        message = mail.outbox[0].body
-        # The email links to the frontend reset page, which posts uid and token back.
-        link = re.search(r"(http\S+/reset-password\?\S+)", message).group(1)
-        self.assertTrue(link.startswith("http://localhost:5173/reset-password?"))
-        query = parse_qs(urlparse(link).query)
-        uid, token = query["uid"][0], query["token"][0]
+        self.assertEqual(len(mail.outbox), 1)
+        # The email carries a 6-digit code, entered on the same screen as the new password.
+        code = re.search(r"\b(\d{6})\b", mail.outbox[0].body).group(1)
         response = self.client.post(
             reverse("password-reset-confirm"),
-            {"uid": uid, "token": token, "new_password": "Reset-password-456"},
+            {"email": "person@example.com", "code": code, "new_password": "Reset-password-456"},
         )
         self.assertEqual(response.status_code, 204)
         self.assertEqual(self.tokens(password="Reset-password-456")[0].status_code, 200)
@@ -250,7 +254,9 @@ class PasswordConfirmationTests(TestCase):
         self.assertEqual(accepted.status_code, 204)
 
     def test_change_password_with_different_confirmation_is_refused(self):
-        User.objects.create_user("change@example.com", self.password)
+        User.objects.create_user(
+            "change@example.com", self.password, email_verified_at=timezone.now()
+        )
         access = self.client.post(
             reverse("token-obtain-pair"), {"email": "change@example.com", "password": self.password}
         ).json()["access"]

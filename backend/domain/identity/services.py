@@ -5,16 +5,14 @@ from django.contrib.auth.models import update_last_login
 from django.contrib.auth.tokens import PasswordResetTokenGenerator, default_token_generator
 from django.db import IntegrityError, transaction
 from django.utils import timezone
-from django.utils.encoding import force_bytes
-from django.utils.http import urlsafe_base64_encode
 from infrastructure.authentication import totp
 from infrastructure.authentication.tokens import revoke_user_refresh_tokens, token_pair_for_user
-from infrastructure.notifications.email import send_notification
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from domain.audit.models import AuditEvent
 from domain.audit.services import record_audit_event
 
+from . import email_codes
 from .constants import preferences_for
 from .exceptions import (
     AlreadyVerifiedError,
@@ -34,8 +32,29 @@ def register_user(*, email, password, first_name="", last_name=""):
     user = User.objects.create_user(
         email=email, password=password, first_name=first_name, last_name=last_name
     )
-    transaction.on_commit(lambda: send_verification_email(user=user))
+    send_verification_email(user=user)
     return user
+
+
+def _active_user(email):
+    """The live account for an address, or None (deleted and deactivated accounts excluded)."""
+    return User.objects.filter(
+        email=User.objects.normalize_email(str(email or "")).lower(),
+        is_active=True,
+        deleted_at__isnull=True,
+    ).first()
+
+
+def email_verification_required(user) -> bool:
+    """New accounts must confirm their email before signing in (EMAIL_VERIFICATION_REQUIRED).
+
+    Platform administrators are issued internally and are exempt.
+    """
+    return (
+        getattr(settings, "EMAIL_VERIFICATION_REQUIRED", True)
+        and user.email_verified_at is None
+        and not user.is_staff
+    )
 
 
 @transaction.atomic
@@ -65,34 +84,38 @@ def change_password(*, user, current_password, new_password):
 
 
 def request_password_reset(*, email):
-    user = User.objects.filter(
-        email=User.objects.normalize_email(email).lower(), is_active=True
-    ).first()
+    """Emails a 6-digit reset code. Silent for unknown addresses, so it reveals nothing."""
+    user = _active_user(email)
+    if user is not None:
+        email_codes.issue(user=user, purpose=email_codes.Purpose.RESET_PASSWORD)
+
+
+def reset_password_with_code(*, email, code, new_password):
+    user = _active_user(email)
     if user is None:
-        return
-    uid = urlsafe_base64_encode(force_bytes(user.pk))
-    token = default_token_generator.make_token(user)
-    query = urlencode({"uid": uid, "token": token})
-    link = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password?{query}"
-    send_notification(
-        "Reset your RMS password",
-        "\n\n".join(
-            (
-                "We received a request to reset your RMS password.",
-                f"Open this link to choose a new password:\n{link}",
-                "If you did not ask for this, ignore this email; your password stays the same.",
-            )
-        ),
-        [user.email],
-    )
+        # Same answer as a wrong code, so the form does not reveal which emails exist.
+        raise InvalidResetTokenError("That code is not right. Check the email and try again.")
+    email_codes.consume(user=user, purpose=email_codes.Purpose.RESET_PASSWORD, code=code)
+    _set_new_password(user=user, new_password=new_password)
 
 
 @transaction.atomic
 def confirm_password_reset(*, user, token, new_password):
+    """Older emailed reset links (uid + token) keep working until they expire."""
     if not default_token_generator.check_token(user, token):
         raise InvalidResetTokenError("Invalid or expired password reset link.")
+    _set_new_password(user=user, new_password=new_password)
+
+
+@transaction.atomic
+def _set_new_password(*, user, new_password):
     user.set_password(new_password)
-    user.save(update_fields=["password", "updated_at"])
+    fields = ["password", "updated_at"]
+    if user.email_verified_at is None:
+        # Receiving the reset email proves the person controls the address.
+        user.email_verified_at = timezone.now()
+        fields.append("email_verified_at")
+    user.save(update_fields=fields)
     revoke_user_refresh_tokens(user)
     record_audit_event(
         actor=user,
@@ -141,7 +164,7 @@ def update_profile(
         metadata={"fields": sorted(f for f in changed if f != "email_verified_at")},
     )
     if "email" in changed:
-        transaction.on_commit(lambda: send_verification_email(user=user))
+        transaction.on_commit(lambda: send_verification_email(user=user), robust=True)
     return user
 
 
@@ -173,24 +196,10 @@ email_verification_token = EmailVerificationTokenGenerator()
 
 
 def send_verification_email(*, user):
+    """Emails a 6-digit code to confirm the account's address (no-op once confirmed)."""
     if user.email_verified_at:
-        return
-    link = _frontend_link(
-        "/verify-email",
-        uid=urlsafe_base64_encode(force_bytes(user.pk)),
-        token=email_verification_token.make_token(user),
-    )
-    send_notification(
-        "Confirm your RMS email address",
-        "\n\n".join(
-            (
-                "Welcome to RMS.",
-                f"Open this link to confirm your email address:\n{link}",
-                "If you did not create an RMS account, ignore this email.",
-            )
-        ),
-        [user.email],
-    )
+        return False
+    return email_codes.issue(user=user, purpose=email_codes.Purpose.VERIFY_EMAIL)
 
 
 def request_email_verification(*, user):
@@ -199,12 +208,37 @@ def request_email_verification(*, user):
     send_verification_email(user=user)
 
 
+def resend_verification_code(*, email):
+    """Signed-out resend from the code screen. Silent for unknown or confirmed addresses."""
+    user = _active_user(email)
+    if user is not None:
+        send_verification_email(user=user)
+
+
+def verify_email_with_code(*, email, code):
+    """Confirms the address with the emailed code and signs the person in.
+
+    Returns (user, tokens). The code proves control of the inbox, which is all a
+    password reset needs too, so signing in here adds no new risk.
+    """
+    user = _active_user(email)
+    if user is None:
+        raise InvalidVerificationTokenError(
+            "That code is not right. Check the email and try again."
+        )
+    email_codes.consume(user=user, purpose=email_codes.Purpose.VERIFY_EMAIL, code=code)
+    _mark_verified(user)
+    if user.two_factor_enabled:
+        # Accounts with two-step verification still sign in with password and code.
+        return user, None
+    update_last_login(None, user)
+    return user, token_pair_for_user(user)
+
+
 @transaction.atomic
-def confirm_email_verification(*, user, token):
+def _mark_verified(user):
     if user.email_verified_at:
-        return user
-    if not email_verification_token.check_token(user, token):
-        raise InvalidVerificationTokenError("This confirmation link is invalid or has expired.")
+        return
     user.email_verified_at = timezone.now()
     user.save(update_fields=["email_verified_at", "updated_at"])
     record_audit_event(
@@ -213,6 +247,15 @@ def confirm_email_verification(*, user, token):
         resource_type=AuditEvent.ResourceType.USER,
         resource_id=user.pk,
     )
+
+
+def confirm_email_verification(*, user, token):
+    """Older emailed confirmation links (uid + token) keep working until they expire."""
+    if user.email_verified_at:
+        return user
+    if not email_verification_token.check_token(user, token):
+        raise InvalidVerificationTokenError("This confirmation link is invalid or has expired.")
+    _mark_verified(user)
     return user
 
 

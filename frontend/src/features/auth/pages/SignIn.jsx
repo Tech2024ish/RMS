@@ -7,6 +7,7 @@ import { useI18n } from '../../../i18n/I18nProvider'
 import { rich } from '../../../i18n/rich'
 import { AuthLayout } from '../AuthLayout'
 import { GoogleSignIn } from '../components/GoogleSignIn'
+import { VerifyEmailStep } from '../components/EmailCode'
 
 const link = (to) => (text) => (
   <Link to={to} className="strong" style={{ color: 'var(--color-primary)' }}>
@@ -32,6 +33,8 @@ export function SignIn({ experience }) {
   const k = (key) => t(`auth.signIn.${experience}.${key}`)
   // Accounts with two-step verification are asked for an authenticator code after the password.
   const [needsCode, setNeedsCode] = useState(false)
+  // Set when the password is right but the email is not confirmed yet: we emailed a code.
+  const [verifying, setVerifying] = useState(null)
   const form = useForm({ email: '', password: '', remember: true, otp: '' }, schema({ email: rules.email, password: rules.required(t('auth.fields.password')) }))
 
   const signedIn = () => navigate(location.state?.from ?? HOME[experience], { replace: true })
@@ -46,12 +49,31 @@ export function SignIn({ experience }) {
           if (values.otp) form.setErrors({ otp: e.otp })
           return
         }
+        if (e.email_unverified) return setVerifying(values.email.trim().toLowerCase())
         setError(e.detail ?? Object.values(e)[0])
       },
     })
     setLoading(false)
     if (user) signedIn()
   })
+
+  if (verifying) {
+    return (
+      <AuthLayout variant={experience}>
+        <VerifyEmailStep
+          email={verifying}
+          experience={experience}
+          onBack={() => setVerifying(null)}
+          onVerified={(result) => {
+            if (result.signedIn) return signedIn()
+            // Two-step accounts: confirmed now, sign in again with password and authenticator code.
+            setVerifying(null)
+            setNeedsCode(true)
+          }}
+        />
+      </AuthLayout>
+    )
+  }
 
   return (
     <AuthLayout variant={experience}>

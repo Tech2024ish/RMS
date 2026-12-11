@@ -6,6 +6,11 @@
  *
  * Every run registers fresh accounts with unique emails and creates its own
  * restaurant, so it never changes existing data.
+ *
+ * New accounts normally must confirm their email with an emailed code before
+ * signing in. These tests cannot read email, so run the backend with
+ * EMAIL_VERIFICATION_REQUIRED=false (the code flow is covered by the backend's
+ * domain/identity/tests/test_email_codes.py).
  */
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'

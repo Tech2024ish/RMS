@@ -4,6 +4,7 @@ import { Alert, Button, Checkbox, Field, Icon, Input, PasswordInput, rules, sche
 import { attempt, useData } from '../../../data/store'
 import { AuthLayout } from '../AuthLayout'
 import { GoogleSignIn } from '../components/GoogleSignIn'
+import { VerifyEmailStep } from '../components/EmailCode'
 import { CUISINES, cuisineLabel } from '../../shared/cuisines'
 import { useI18n } from '../../../i18n/I18nProvider'
 import { rich } from '../../../i18n/rich'
@@ -12,6 +13,8 @@ export function CustomerRegister() {
   const { actions } = useData()
   const { t } = useI18n()
   const navigate = useNavigate()
+  // Set after sign-up while the person enters the code we emailed them.
+  const [verifying, setVerifying] = useState(null)
   const form = useForm(
     { first_name: '', last_name: '', email: '', password: '', password_confirm: '', terms: false },
     schema({
@@ -24,10 +27,17 @@ export function CustomerRegister() {
   )
   const submit = form.handleSubmit(async ({ first_name, last_name, email, password, password_confirm }) => {
     const values = { first_name, last_name, email, password, password_confirm }
-    const ok = await attempt(() => actions.register({ ...values, kind: 'customer' }), { setErrors: form.setErrors })
-    // The API has no email verification step: the account is active immediately.
-    if (ok) navigate('/welcome', { replace: true })
+    const result = await attempt(() => actions.register({ ...values, kind: 'customer' }), { setErrors: form.setErrors })
+    if (result?.verificationRequired) setVerifying(result.email)
+    else if (result) navigate('/welcome', { replace: true })
   })
+  if (verifying) {
+    return (
+      <AuthLayout variant="customer">
+        <VerifyEmailStep email={verifying} experience="customer" onVerified={({ signedIn }) => navigate(signedIn ? '/welcome' : '/sign-in', { replace: true })} />
+      </AuthLayout>
+    )
+  }
   return (
     <AuthLayout variant="customer">
       <h1 className="auth__title">{t('auth.register.title')}</h1>

@@ -118,6 +118,17 @@ class EmailTokenObtainPairSerializer(TokenObtainPairSerializer):
     @transaction.atomic
     def validate(self, attrs):
         result = super().validate(attrs)
+        from .services import email_verification_required
+
+        # Checked after the password, so it reveals nothing about other people's accounts.
+        if email_verification_required(self.user):
+            raise serializers.ValidationError(
+                {
+                    "email_unverified": [
+                        "Confirm your email address first. We sent a 6-digit code to your inbox."
+                    ]
+                }
+            )
         # Two-step verification is checked only after the password, so it reveals nothing.
         if self.user.two_factor_enabled:
             from .exceptions import InvalidOneTimeCodeError
@@ -163,7 +174,38 @@ class PasswordResetRequestSerializer(serializers.Serializer):
     email = serializers.EmailField()
 
 
+class EmailCodeSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    code = serializers.CharField(max_length=12)
+
+
+class EmailOnlySerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+
+class PasswordResetCodeSerializer(serializers.Serializer):
+    """Reset with the 6-digit code from the email."""
+
+    email = serializers.EmailField()
+    code = serializers.CharField(max_length=12)
+    new_password = serializers.CharField(write_only=True, trim_whitespace=False)
+    new_password_confirm = confirmation_field()
+
+    def validate(self, attrs):
+        check_confirmation(attrs, "new_password", "new_password_confirm")
+        account = User.objects.filter(
+            email=User.objects.normalize_email(attrs["email"]).lower()
+        ).first()
+        try:
+            password_validation.validate_password(attrs["new_password"], account)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({"new_password": list(exc.messages)}) from exc
+        return attrs
+
+
 class PasswordResetConfirmSerializer(serializers.Serializer):
+    """Reset with an older emailed link (uid + token)."""
+
     uid = serializers.CharField()
     token = serializers.CharField()
     new_password = serializers.CharField(write_only=True, trim_whitespace=False)

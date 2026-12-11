@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { Alert, Button, Field, Icon, Input, PasswordInput, rules, schema, useForm, useToast } from '../../../components/ui'
 import { HOME, SIGN_IN } from '../../../config/routes'
 import { attempt, useData } from '../../../data/store'
 import { useI18n } from '../../../i18n/I18nProvider'
 import { rich } from '../../../i18n/rich'
 import { AuthLayout } from '../AuthLayout'
+import { CodeField, ResendCode, VerifyEmailStep } from '../components/EmailCode'
 
 function StatusIcon({ name, tone = 'success' }) {
   return (
@@ -15,12 +16,14 @@ function StatusIcon({ name, tone = 'success' }) {
   )
 }
 
+/** Forgot password: email → 6-digit code + new password, on two short screens. */
 export function ForgotPassword() {
   const [params] = useSearchParams()
   const type = params.get('type') === 'customer' ? 'customer' : 'business'
   const { actions } = useData()
   const { t } = useI18n()
   const [sentTo, setSentTo] = useState(null)
+  const [done, setDone] = useState(false)
   const [loading, setLoading] = useState(false)
   const form = useForm({ email: '' }, schema({ email: rules.email }))
   const submit = form.handleSubmit(async ({ email }) => {
@@ -28,21 +31,21 @@ export function ForgotPassword() {
     // The API answers the same way whether or not the account exists.
     const ok = await attempt(() => actions.requestPasswordReset(email), { setErrors: form.setErrors })
     setLoading(false)
-    if (ok) setSentTo(email)
+    if (ok) setSentTo(email.trim().toLowerCase())
   })
   return (
     <AuthLayout variant={type}>
-      {sentTo ? (
+      {done ? (
         <>
-          <StatusIcon name="mail" tone="info" />
-          <h1 className="auth__title">{t('auth.forgot.sentTitle')}</h1>
-          <p className="auth__subtitle">{rich(t('auth.forgot.sentBody', { email: sentTo }), { b: (text) => <strong>{text}</strong> })}</p>
-          <div className="stack" style={{ marginTop: 28 }}>
-            <Button variant="ghost" onClick={() => setSentTo(null)}>
-              {t('auth.forgot.differentEmail')}
-            </Button>
-          </div>
+          <StatusIcon name="check" />
+          <h1 className="auth__title">{t('auth.reset.doneTitle')}</h1>
+          <p className="auth__subtitle">{t('auth.reset.doneBody')}</p>
+          <Link className="btn btn--primary btn--lg btn--block" style={{ marginTop: 28 }} to={SIGN_IN[type]}>
+            {t('auth.reset.signIn')}
+          </Link>
         </>
+      ) : sentTo ? (
+        <ResetWithCode email={sentTo} onDone={() => setDone(true)} onBack={() => setSentTo(null)} />
       ) : (
         <>
           <h1 className="auth__title">{t('auth.forgot.title')}</h1>
@@ -58,12 +61,66 @@ export function ForgotPassword() {
           </form>
         </>
       )}
-      <p className="text-sm" style={{ marginTop: 24, textAlign: 'center' }}>
-        <Link to={SIGN_IN[type]} className="row" style={{ '--gap': '6px', justifyContent: 'center', color: 'var(--color-primary)' }}>
-          <Icon name="arrowLeft" size={16} /> {t('auth.backToSignIn')}
-        </Link>
-      </p>
+      {!done && (
+        <p className="text-sm" style={{ marginTop: 24, textAlign: 'center' }}>
+          <Link to={SIGN_IN[type]} className="row" style={{ '--gap': '6px', justifyContent: 'center', color: 'var(--color-primary)' }}>
+            <Icon name="arrowLeft" size={16} /> {t('auth.backToSignIn')}
+          </Link>
+        </p>
+      )}
     </AuthLayout>
+  )
+}
+
+/** Second step of "forgot password": the emailed code and the new password together. */
+function ResetWithCode({ email, onDone, onBack }) {
+  const { actions } = useData()
+  const { t } = useI18n()
+  const [saving, setSaving] = useState(false)
+  const form = useForm(
+    { code: '', password: '', confirm: '' },
+    schema({ code: (v) => (String(v).length !== 6 ? t('auth.code.incomplete') : ''), password: rules.password, confirm: rules.matches('password') }),
+  )
+  const score = strength(form.values.password)
+  const submit = form.handleSubmit(async ({ code, password, confirm }) => {
+    setSaving(true)
+    const ok = await attempt(() => actions.confirmPasswordReset({ email, code, new_password: password, new_password_confirm: confirm }), {
+      setErrors: (e) => form.setErrors({ code: e.code, password: e.new_password, confirm: e.new_password_confirm, detail: e.detail }),
+    })
+    setSaving(false)
+    if (ok) onDone()
+  })
+  const resend = async () => Boolean(await attempt(() => actions.requestPasswordReset(email), { setErrors: (e) => form.setErrors({ detail: e.detail ?? Object.values(e)[0] }) }))
+  return (
+    <>
+      <StatusIcon name="mail" tone="info" />
+      <h1 className="auth__title">{t('auth.forgot.sentTitle')}</h1>
+      <p className="auth__subtitle">{rich(t('auth.forgot.codeBody', { email }), { b: (text) => <strong key="b">{text}</strong> })}</p>
+      <form className="stack" style={{ '--gap': '18px', marginTop: 28 }} onSubmit={submit} noValidate>
+        {form.errors.detail && <Alert tone="danger">{form.errors.detail}</Alert>}
+        <CodeField value={form.values.code} onChange={(v) => form.set('code', v)} error={form.errors.code} />
+        <div>
+          <Field label={t('auth.fields.newPassword')} required error={form.errors.password} hint={t('auth.fields.passwordHint')}>
+            <PasswordInput autoComplete="new-password" {...form.bind('password')} />
+          </Field>
+          <p className="field__hint" style={{ marginTop: 6 }}>
+            {t('auth.reset.strength', { level: t(`auth.reset.levels.${score}`) })}
+          </p>
+        </div>
+        <Field label={t('auth.fields.confirmPassword')} required error={form.errors.confirm}>
+          <PasswordInput autoComplete="new-password" {...form.bind('confirm')} />
+        </Field>
+        <Button type="submit" size="lg" block loading={saving}>
+          {t('auth.reset.submit')}
+        </Button>
+        <div className="row row--between" style={{ flexWrap: 'wrap' }}>
+          <Button type="button" variant="ghost" onClick={onBack}>
+            {t('auth.forgot.differentEmail')}
+          </Button>
+          <ResendCode onResend={resend} />
+        </div>
+      </form>
+    </>
   )
 }
 
@@ -174,14 +231,36 @@ export function ResetPassword() {
   )
 }
 
-/** Opened from the confirmation email: /verify-email?uid=…&token=… */
+/**
+ * /verify-email: enter the emailed code (signed in, or ?email=…), or open an older
+ * confirmation link (/verify-email?uid=…&token=…).
+ */
 export function VerifyEmail() {
   const [params] = useSearchParams()
-  const { actions, session } = useData()
-  const { t } = useI18n()
   const uid = params.get('uid')
   const token = params.get('token')
-  const [state, setState] = useState(uid && token ? 'checking' : 'invalid')
+  if (uid && token) return <VerifyEmailLink uid={uid} token={token} />
+  return <VerifyEmailCode email={params.get('email')} />
+}
+
+function VerifyEmailCode({ email: fromLink }) {
+  const { user, session } = useData()
+  const navigate = useNavigate()
+  const email = user?.email ?? fromLink
+  const experience = session?.experience ?? 'customer'
+  if (!email) return <Navigate to="/sign-in" replace />
+  if (user?.email_verified) return <Navigate to={HOME[experience]} replace />
+  return (
+    <AuthLayout variant={experience === 'admin' ? 'business' : experience}>
+      <VerifyEmailStep email={email} experience={experience} onVerified={() => navigate(HOME[experience], { replace: true })} />
+    </AuthLayout>
+  )
+}
+
+function VerifyEmailLink({ uid, token }) {
+  const { actions, session } = useData()
+  const { t } = useI18n()
+  const [state, setState] = useState('checking')
   const [message, setMessage] = useState('')
   useEffect(() => {
     if (!uid || !token) return undefined

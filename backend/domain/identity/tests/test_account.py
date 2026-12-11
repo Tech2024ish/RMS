@@ -2,7 +2,8 @@ import re
 from urllib.parse import parse_qs, urlparse
 
 from django.core import mail
-from django.test import TestCase
+from django.test import TestCase, override_settings
+from django.utils import timezone
 from infrastructure.authentication import totp
 from rest_framework_simplejwt.tokens import RefreshToken
 
@@ -24,7 +25,9 @@ def link_params(message, path):
 
 class ProfileTests(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user("person@example.com", PASSWORD, first_name="Ann")
+        self.user = User.objects.create_user(
+            "person@example.com", PASSWORD, first_name="Ann", email_verified_at=timezone.now()
+        )
         User.objects.create_user("taken@example.com", PASSWORD)
 
     def patch(self, body, user=None):
@@ -59,7 +62,7 @@ class ProfileTests(TestCase):
 
 class SessionRevokeTests(TestCase):
     def test_other_sessions_are_signed_out_and_this_one_gets_new_tokens(self):
-        User.objects.create_user("person@example.com", PASSWORD)
+        User.objects.create_user("person@example.com", PASSWORD, email_verified_at=timezone.now())
         tokens = self.client.post(
             "/api/v1/auth/token/", {"email": "person@example.com", "password": PASSWORD}
         ).json()
@@ -82,16 +85,21 @@ class SessionRevokeTests(TestCase):
 
 
 class EmailVerificationTests(TestCase):
-    def register(self):
-        with self.captureOnCommitCallbacks(execute=True):
-            return self.client.post(
-                "/api/v1/auth/register/",
-                {"email": "new@example.com", "password": PASSWORD},
-            )
+    """Older emailed links keep working; new emails carry codes (see test_email_codes.py)."""
 
-    def test_registration_sends_a_link_that_confirms_the_email(self):
-        self.assertFalse(self.register().json()["email_verified"])
-        params = link_params(mail.outbox[0].body, "/verify-email")
+    def setUp(self):
+        self.user = User.objects.create_user("new@example.com", PASSWORD)
+
+    def test_older_confirmation_links_still_confirm_the_email(self):
+        from django.utils.encoding import force_bytes
+        from django.utils.http import urlsafe_base64_encode
+
+        from domain.identity.services import email_verification_token
+
+        params = {
+            "uid": urlsafe_base64_encode(force_bytes(self.user.pk)),
+            "token": email_verification_token.make_token(self.user),
+        }
         response = self.client.post("/api/v1/auth/verify-email/confirm/", params)
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.json()["email_verified"])
@@ -100,27 +108,27 @@ class EmailVerificationTests(TestCase):
         self.assertEqual(
             self.client.post("/api/v1/auth/verify-email/confirm/", params).status_code, 200
         )
+        bad = self.client.post("/api/v1/auth/verify-email/confirm/", {**params, "token": "nope"})
+        self.assertEqual(bad.status_code, 200)  # already confirmed: nothing to do
 
-    def test_bad_link_is_refused_and_resend_works(self):
-        self.register()
-        user = User.objects.get(email="new@example.com")
-        params = link_params(mail.outbox[0].body, "/verify-email")
-        bad = self.client.post(
-            "/api/v1/auth/verify-email/confirm/", {**params, "token": "nope-123"}
-        )
-        self.assertEqual(bad.status_code, 400)
-        resend = self.client.post("/api/v1/auth/verify-email/request/", **bearer(user))
+    @override_settings(EMAIL_CODE_RESEND_SECONDS=0)
+    def test_signed_in_resend_sends_a_code_until_confirmed(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            resend = self.client.post("/api/v1/auth/verify-email/request/", **bearer(self.user))
         self.assertEqual(resend.status_code, 200)
-        self.assertEqual(len(mail.outbox), 2)
-        user.email_verified_at = user.date_joined
-        user.save()
-        again = self.client.post("/api/v1/auth/verify-email/request/", **bearer(user))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertRegex(mail.outbox[0].body, r"\b\d{6}\b")
+        self.user.email_verified_at = self.user.date_joined
+        self.user.save()
+        again = self.client.post("/api/v1/auth/verify-email/request/", **bearer(self.user))
         self.assertEqual(again.status_code, 400)
 
 
 class TwoFactorTests(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user("person@example.com", PASSWORD)
+        self.user = User.objects.create_user(
+            "person@example.com", PASSWORD, email_verified_at=timezone.now()
+        )
 
     def post(self, path, body=None):
         return self.client.post(
