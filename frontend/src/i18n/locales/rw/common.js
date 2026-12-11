@@ -25,9 +25,9 @@ export default {
     skip: 'Jya ku bikubiyemo',
     maintenance: 'Gusana:',
     maintenanceDefault: 'RMS iri kuvugururwa. Gutumiza no gufata ameza byahagaze akanya gato.',
-    verifyEmail: 'Emeza aderesi yawe ya imeyili ({email}) ukoresheje umurongo twakoherereje.',
-    linkSent: 'Umurongo mushya woherejwe.',
-    sendLink: 'Ohereza umurongo mushya',
+    verifyEmail: 'Emeza aderesi yawe ya imeyili ({email}): <link>andika kode y’imibare 6</link> twakoherereje.',
+    linkSent: 'Kode nshya yoherejwe.',
+    sendLink: 'Ohereza kode nshya',
   },
   prefs: {
     language: 'Ururimi',

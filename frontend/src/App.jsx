@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useData } from './data/store'
 import { CartProvider, WorkspaceProvider } from './context/AppContexts'
 import { AdminDataScope, CustomerDataScope } from './data/store'
 import { PageLoader } from './components/ui'
 import { useI18n } from './i18n/I18nProvider'
+import { rich } from './i18n/rich'
 import { AUTH_PATHS, HOME, SIGN_IN } from './config/routes'
 
 // Each experience is its own bundle so customers never download the admin console.
@@ -87,7 +88,7 @@ function VerifyEmailBanner() {
   }
   return (
     <div role="status" style={{ background: 'var(--color-info-soft)', padding: '8px 16px', textAlign: 'center', fontSize: 'var(--text-sm)' }}>
-      {t('common.verifyEmail', { email: user.email })}{' '}
+      {rich(t('common.verifyEmail', { email: user.email }), { link: (text) => <Link key="l" to="/verify-email" className="strong">{text}</Link> })}{' '}
       {state === 'sent' ? (
         <strong>{t('common.linkSent')}</strong>
       ) : (

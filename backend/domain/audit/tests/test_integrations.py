@@ -16,7 +16,9 @@ from domain.restaurants.models import Restaurant, RestaurantTable
 
 class AuditIntegrationTests(TestCase):
     def setUp(self):
-        self.owner = User.objects.create_user("owner@example.com", "Secure-password-123")
+        self.owner = User.objects.create_user(
+            "owner@example.com", "Secure-password-123", email_verified_at=timezone.now()
+        )
         self.restaurant = Restaurant.objects.create(owner=self.owner, name="Cafe")
         self.table = RestaurantTable.objects.create(
             restaurant=self.restaurant, table_number=1, capacity=4

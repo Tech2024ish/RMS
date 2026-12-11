@@ -3,8 +3,10 @@ from django.urls import path
 from .views import (
     ChangePasswordView,
     EmailTokenObtainPairView,
+    EmailVerificationCodeView,
     EmailVerificationConfirmView,
     EmailVerificationRequestView,
+    EmailVerificationResendView,
     GoogleSignInView,
     LogoutView,
     MeView,
@@ -34,6 +36,8 @@ urlpatterns = [
         EmailVerificationRequestView.as_view(),
         name="verify-email-request",
     ),
+    path("verify-email/code/", EmailVerificationCodeView.as_view(), name="verify-email-code"),
+    path("verify-email/resend/", EmailVerificationResendView.as_view(), name="verify-email-resend"),
     path(
         "verify-email/confirm/",
         EmailVerificationConfirmView.as_view(),

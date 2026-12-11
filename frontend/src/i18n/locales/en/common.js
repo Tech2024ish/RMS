@@ -25,9 +25,9 @@ export default {
     skip: 'Skip to content',
     maintenance: 'Maintenance:',
     maintenanceDefault: 'RMS is being upgraded. Ordering and booking are paused for a short while.',
-    verifyEmail: 'Please confirm your email address ({email}) with the link we sent you.',
-    linkSent: 'New link sent.',
-    sendLink: 'Send a new link',
+    verifyEmail: 'Confirm your email address ({email}): <link>enter the 6-digit code</link> we sent you.',
+    linkSent: 'New code sent.',
+    sendLink: 'Send a new code',
   },
   prefs: {
     language: 'Language',

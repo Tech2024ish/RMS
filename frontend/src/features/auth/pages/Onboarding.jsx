@@ -9,6 +9,7 @@ import { rich } from '../../../i18n/rich'
 import { translate } from '../../../i18n/runtime'
 import { AuthLayout } from '../AuthLayout'
 import { GoogleSignIn } from '../components/GoogleSignIn'
+import { VerifyEmailStep } from '../components/EmailCode'
 
 // The type is saved as a restaurant tag, so its value stays English; labels are translated.
 const TYPES = [
@@ -126,6 +127,8 @@ function Wizard({ path, signedIn }) {
   const [step, setStep] = useState(signedIn ? 1 : 0)
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
+  // Set after the account is created, while the owner enters the code we emailed them.
+  const [verifying, setVerifying] = useState(null)
   const [values, setValues] = useState({
     first_name: '',
     last_name: '',
@@ -158,8 +161,9 @@ function Wizard({ path, signedIn }) {
     setErrors(found)
     if (Object.keys(found).length) return
     if (current.key === 'account') {
-      const ok = await attempt(() => actions.register({ email: values.email, password: values.password, password_confirm: values.password_confirm, first_name: values.first_name, last_name: values.last_name, kind: 'business' }), { setErrors })
-      if (!ok) return
+      const result = await attempt(() => actions.register({ email: values.email, password: values.password, password_confirm: values.password_confirm, first_name: values.first_name, last_name: values.last_name, kind: 'business' }), { setErrors })
+      if (!result) return
+      if (result.verificationRequired) return setVerifying(result.email)
       if (accountReady(values.email)) return
     }
     if (current.key === 'review') return finish()
@@ -247,6 +251,22 @@ function Wizard({ path, signedIn }) {
       </ol>
     </div>
   )
+
+  if (verifying) {
+    return (
+      <AuthLayout variant="business" aside={aside}>
+        <VerifyEmailStep
+          email={verifying}
+          experience="business"
+          onVerified={({ signedIn }) => {
+            if (!signedIn) return navigate('/business/sign-in', { replace: true })
+            setVerifying(null)
+            if (!accountReady(verifying)) setStep((s) => s + 1)
+          }}
+        />
+      </AuthLayout>
+    )
+  }
 
   return (
     <AuthLayout variant="business" aside={aside}>

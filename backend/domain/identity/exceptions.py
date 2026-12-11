@@ -35,3 +35,7 @@ class GoogleSignInRefused(IdentityError):
 
 class OneTimeCodeRequired(IdentityError):
     """The account has two-step verification and no code was given."""
+
+
+class InvalidEmailCodeError(IdentityError):
+    """The emailed code is wrong, expired, used or locked after too many tries."""

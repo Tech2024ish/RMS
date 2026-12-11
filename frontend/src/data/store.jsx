@@ -186,6 +186,11 @@ export function DataProvider({ children }) {
           if (experience === 'business') await remoteActions.loadWorkspaces()
           return user
         }),
+      verifyEmailCode: (email, code, experience) =>
+        remoteWrapped.verifyEmailCode(email, code, experience).then(async (result) => {
+          if (result.signedIn && experience === 'business') await remoteActions.loadWorkspaces()
+          return result
+        }),
       signInWithGoogle: (credential, experience, otp) =>
         remoteWrapped.signInWithGoogle(credential, experience, otp).then(async (result) => {
           if (experience === 'business') await remoteActions.loadWorkspaces()

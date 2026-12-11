@@ -4,6 +4,7 @@ from datetime import date
 from django.core import mail
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from domain.audit.models import AuditEvent
@@ -23,9 +24,10 @@ def bearer(user):
 class AdminTestCase(TestCase):
     def setUp(self):
         self.admin = User.objects.create_user("admin@example.com", PASSWORD, is_staff=True)
-        self.owner = User.objects.create_user("owner@example.com", PASSWORD)
-        self.manager = User.objects.create_user("manager@example.com", PASSWORD)
-        self.guest = User.objects.create_user("guest@example.com", PASSWORD)
+        verified = {"email_verified_at": timezone.now()}
+        self.owner = User.objects.create_user("owner@example.com", PASSWORD, **verified)
+        self.manager = User.objects.create_user("manager@example.com", PASSWORD, **verified)
+        self.guest = User.objects.create_user("guest@example.com", PASSWORD, **verified)
         self.restaurant = Restaurant.objects.create(owner=self.owner, name="Grill")
         RestaurantMembership.objects.create(
             restaurant=self.restaurant, user=self.manager, role=RestaurantMembership.Role.STAFF

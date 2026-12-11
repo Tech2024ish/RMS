@@ -106,8 +106,27 @@ REST_FRAMEWORK = {
     "PAGE_SIZE": 25,
     "EXCEPTION_HANDLER": "common.exceptions.api_exception_handler",
     # Per-client limits for views that opt in with ScopedRateThrottle.
-    "DEFAULT_THROTTLE_RATES": {"contact": "5/hour", "google_sign_in": "30/minute"},
+    "DEFAULT_THROTTLE_RATES": {
+        "contact": "5/hour",
+        "google_sign_in": "30/minute",
+        # Emailed 6-digit codes: checking them (each code also locks after 5 wrong tries)
+        # and sending them (each address also waits a minute between codes).
+        "email_code": "20/minute",
+        "email_send": "10/minute",
+    },
 }
+
+# New accounts must confirm their email with an emailed 6-digit code before signing in.
+# Set EMAIL_VERIFICATION_REQUIRED=false to let people in before confirming (e.g. for the
+# frontend integration tests, which cannot read email).
+EMAIL_VERIFICATION_REQUIRED = os.environ.get("EMAIL_VERIFICATION_REQUIRED", "true").lower() not in (
+    "0",
+    "false",
+    "no",
+)
+EMAIL_CODE_TTL_MINUTES = 15
+EMAIL_CODE_MAX_ATTEMPTS = 5
+EMAIL_CODE_RESEND_SECONDS = 60
 
 # "Continue with Google": OAuth client IDs (Google Cloud console → Credentials) whose ID
 # tokens are accepted, comma-separated. The first one is given to the web frontend through

@@ -25,9 +25,9 @@ export default {
     skip: 'Aller au contenu',
     maintenance: 'Maintenance :',
     maintenanceDefault: 'RMS est en cours de mise à jour. Les commandes et réservations sont suspendues pour un court moment.',
-    verifyEmail: 'Veuillez confirmer votre adresse e-mail ({email}) avec le lien que nous vous avons envoyé.',
-    linkSent: 'Nouveau lien envoyé.',
-    sendLink: 'Envoyer un nouveau lien',
+    verifyEmail: 'Confirmez votre adresse e-mail ({email}) : <link>saisissez le code à 6 chiffres</link> que nous vous avons envoyé.',
+    linkSent: 'Nouveau code envoyé.',
+    sendLink: 'Envoyer un nouveau code',
   },
   prefs: {
     language: 'Langue',

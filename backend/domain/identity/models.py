@@ -66,3 +66,34 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def __str__(self) -> str:
         return self.email
+
+
+class EmailCode(models.Model):
+    """A one-time 6-digit code sent by email (see domain/identity/email_codes.py).
+
+    Only a keyed hash of the code is stored. A code works once, for one purpose and one
+    address, until it expires or has been guessed wrong too many times.
+    """
+
+    class Purpose(models.TextChoices):
+        VERIFY_EMAIL = "verify_email", "Verify email address"
+        RESET_PASSWORD = "reset_password", "Reset password"
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="email_codes")
+    purpose = models.CharField(max_length=20, choices=Purpose.choices)
+    # The address it was sent to: a code stops working if the account's email changes.
+    email = models.EmailField()
+    code_hash = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    used_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["user", "purpose", "-created_at"], name="email_code_lookup")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.get_purpose_display()} code for user {self.user_id}"

@@ -1,6 +1,6 @@
 from infrastructure.authentication import google
 from rest_framework import status
-from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.exceptions import AuthenticationFailed, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -18,16 +18,26 @@ from domain.platform.services import (
 )
 
 from .constants import preferences_for
-from .exceptions import GoogleSignInRefused, InvalidOneTimeCodeError, OneTimeCodeRequired
+from .exceptions import (
+    GoogleSignInRefused,
+    InvalidEmailCodeError,
+    InvalidOneTimeCodeError,
+    InvalidResetTokenError,
+    InvalidVerificationTokenError,
+    OneTimeCodeRequired,
+)
 from .models import User
 from .serializers import (
     ChangePasswordSerializer,
     DisableTwoFactorSerializer,
+    EmailCodeSerializer,
+    EmailOnlySerializer,
     EmailTokenObtainPairSerializer,
     EmailVerificationConfirmSerializer,
     GoogleSignInSerializer,
     LogoutSerializer,
     OneTimeCodeSerializer,
+    PasswordResetCodeSerializer,
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
     PreferencesSerializer,
@@ -40,16 +50,21 @@ from .services import (
     confirm_email_verification,
     confirm_password_reset,
     disable_two_factor,
+    email_verification_required,
     enable_two_factor,
     logout,
     register_user,
     request_email_verification,
     request_password_reset,
+    resend_verification_code,
+    reset_password_with_code,
     revoke_other_sessions,
+    send_verification_email,
     sign_in_with_google,
     start_two_factor_setup,
     update_preferences,
     update_profile,
+    verify_email_with_code,
 )
 
 
@@ -59,6 +74,15 @@ class EmailTokenObtainPairView(TokenObtainPairView):
     def post(self, request, *args, **kwargs):
         try:
             response = super().post(request, *args, **kwargs)
+        except ValidationError as exc:
+            if isinstance(exc.detail, dict) and "email_unverified" in exc.detail:
+                # Outside the sign-in transaction, so the new code is saved and sent.
+                blocked = User.objects.filter(
+                    email=str(request.data.get("email", "")).strip().lower()
+                ).first()
+                if blocked is not None:
+                    send_verification_email(user=blocked)
+            raise
         except AuthenticationFailed:
             # Outside the sign-in transaction, so the record survives the refusal.
             record_failed_login(email=request.data.get("email"), ip_address=client_ip(request))
@@ -132,7 +156,14 @@ class RegisterView(APIView):
         serializer = RegistrationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = register_user(**serializer.validated_data)
-        return Response(UserSerializer(user).data, status=status.HTTP_201_CREATED)
+        # Tells the client to show the code screen before signing in.
+        return Response(
+            {
+                **UserSerializer(user).data,
+                "verification_required": email_verification_required(user),
+            },
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class MeView(APIView):
@@ -180,19 +211,35 @@ class ChangePasswordView(APIView):
 
 
 class PasswordResetRequestView(APIView):
+    """Emails a 6-digit reset code (same answer whether or not the account exists)."""
+
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "email_send"
 
     def post(self, request):
         serializer = PasswordResetRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         request_password_reset(**serializer.validated_data)
-        return Response({"detail": "If the account exists, reset instructions have been sent."})
+        return Response({"detail": "If the account exists, we sent a reset code to it."})
 
 
 class PasswordResetConfirmView(APIView):
+    """Sets a new password with {email, code, new_password} or an older link's {uid, token}."""
+
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "email_code"
 
     def post(self, request):
+        if "code" in request.data:
+            serializer = PasswordResetCodeSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            try:
+                reset_password_with_code(**serializer.validated_data)
+            except (InvalidEmailCodeError, InvalidResetTokenError) as exc:
+                return Response({"code": [str(exc)]}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(status=status.HTTP_204_NO_CONTENT)
         serializer = PasswordResetConfirmSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         confirm_password_reset(
@@ -217,7 +264,7 @@ class EmailVerificationRequestView(APIView):
 
     def post(self, request):
         request_email_verification(user=request.user)
-        return Response({"detail": "We sent a new confirmation link to your email."})
+        return Response({"detail": "We sent a new confirmation code to your email."})
 
 
 class EmailVerificationConfirmView(APIView):
@@ -230,6 +277,46 @@ class EmailVerificationConfirmView(APIView):
             user=serializer.validated_data["user"], token=serializer.validated_data["token"]
         )
         return Response(UserSerializer(user).data)
+
+
+class EmailVerificationCodeView(APIView):
+    """POST /auth/verify-email/code/ {email, code}: confirms the address and signs in.
+
+    Returns {user, access, refresh}; without tokens when the account also has two-step
+    verification (then the person signs in with password and authenticator code).
+    """
+
+    permission_classes = [AllowAny]
+    authentication_classes: list = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "email_code"
+
+    def post(self, request):
+        serializer = EmailCodeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            user, tokens = verify_email_with_code(**serializer.validated_data)
+        except (InvalidEmailCodeError, InvalidVerificationTokenError) as exc:
+            return Response({"code": [str(exc)]}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"user": UserSerializer(user).data, **(tokens or {})})
+
+
+class EmailVerificationResendView(APIView):
+    """POST /auth/verify-email/resend/ {email}: a new code (same answer for any address)."""
+
+    permission_classes = [AllowAny]
+    authentication_classes: list = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "email_send"
+
+    def post(self, request):
+        serializer = EmailOnlySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        resend_verification_code(**serializer.validated_data)
+        return Response(
+            {"detail": "If that account needs confirming, we sent a new code."},
+            status=status.HTTP_202_ACCEPTED,
+        )
 
 
 class TwoFactorSetupView(APIView):
