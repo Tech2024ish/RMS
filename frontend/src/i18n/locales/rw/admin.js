@@ -152,6 +152,13 @@ export default {
       deactivateBody: 'Asohorwa ahantu hose kandi ntashobora kwinjira kugeza yongeye gufungurirwa. Amakuru ye, ibyo yatumije n’amateka y’igenzura biragumaho. Iki gikorwa cyandikwa mu mateka y’igenzura.',
       reactivateBody: 'Azashobora kongera kwinjira akoresheje ijambobanga rye risanzwe.',
       deactivateConfirm: 'Funga',
+      delete: 'Siba konti',
+      ownerCannotDelete: 'Uyu muntu afite resitora. Yihererekanye cyangwa uyifunge mbere yo gusiba konti.',
+      deleted: 'Konti yasibwe',
+      deleteTitle: 'Usibe {name} burundu?',
+      deleteBody: 'Izina, imeyili, telefoni, ijambobanga, guhuza na Google, ubunyamuryango, ibyo akunda n’ibitekerezo bye birasibwa, kandi ntazongera kwinjira muri iyi konti. Ibyatumijwe, ubwishyu n’amateka y’igenzura bigumaho ku nyungu za resitora, nta makuru ye bwite. Ntibishobora gusubizwaho. Niba ushaka gusa kumubuza kwinjira, funga konti aho kuyisiba.',
+      deleteConfirm: 'Siba burundu',
+      deleteType: 'Andika {email} kugira ngo wemeze',
       reactivateConfirm: 'Ongera ufungure',
     },
     access: {

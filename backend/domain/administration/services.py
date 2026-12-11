@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.utils import timezone
 from infrastructure.authentication.tokens import revoke_user_refresh_tokens
 from rest_framework.exceptions import ValidationError
 
@@ -41,6 +42,59 @@ def update_user(*, actor, user, is_active=None, is_platform_admin=None):
         if is_platform_admin:
             record_role_escalation(actor=actor, user=user, role="admin", platform_admin=True)
     return user
+
+
+@transaction.atomic
+def delete_user(*, actor, user):
+    """Permanently deletes an account: personal data is erased and sign-in is impossible.
+
+    The row is kept, anonymised, because orders, payments, stock movements and the audit
+    log refer to it and must stay intact. The email address is freed for a new account.
+    Restaurant owners must hand over or close their restaurants first.
+    """
+    from domain.restaurants.models import Restaurant
+
+    if user.pk == actor.pk:
+        raise ValidationError({"detail": "You cannot delete your own account."})
+    owned = list(Restaurant.objects.filter(owner=user).values_list("name", flat=True))
+    if owned:
+        raise ValidationError(
+            {
+                "detail": "This person owns "
+                + ", ".join(owned)
+                + ". Transfer or close those restaurants before deleting the account."
+            }
+        )
+    revoke_user_refresh_tokens(user)
+    # Personal data tied to the account: memberships, favourites, reviews, known devices.
+    user.restaurant_memberships.all().delete()
+    user.favorite_restaurants.all().delete()
+    user.reviews.all().delete()
+    user.known_devices.all().delete()
+    user.email = f"deleted-user-{user.pk}@deleted.invalid"
+    user.first_name = ""
+    user.last_name = ""
+    user.phone = ""
+    user.preferences = {}
+    user.set_unusable_password()
+    user.google_subject = None
+    user.totp_secret = ""
+    user.two_factor_enabled = False
+    user.email_verified_at = None
+    user.is_active = False
+    user.is_staff = False
+    user.is_superuser = False
+    user.deleted_at = timezone.now()
+    user.save()
+    user.groups.clear()
+    user.user_permissions.clear()
+    # The event names only the account number, so the log keeps no deleted personal data.
+    record_audit_event(
+        actor=actor,
+        action=AuditEvent.Action.USER_DELETED,
+        resource_type=AuditEvent.ResourceType.USER,
+        resource_id=user.pk,
+    )
 
 
 REVIEW_MESSAGES = {

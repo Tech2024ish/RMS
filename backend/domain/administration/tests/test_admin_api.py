@@ -270,3 +270,83 @@ class RefundTests(AdminTestCase):
         self.assertEqual(self.call("delete", cancel, user=self.owner).status_code, 400)
         self.refund("20.00")
         self.assertIn(self.call("delete", cancel, user=self.owner).status_code, (200, 204))
+
+
+class AdminDeleteUserTests(AdminTestCase):
+    """Deleting erases the person's data but keeps the records other people rely on."""
+
+    def test_deleting_erases_the_account_and_keeps_its_orders_and_audit_trail(self):
+        from domain.customers.models import FavoriteRestaurant, Review
+
+        self.client.post(
+            "/api/v1/auth/token/", {"email": "guest@example.com", "password": PASSWORD}
+        )
+        order = Order.objects.create(restaurant=self.restaurant, customer=self.guest)
+        FavoriteRestaurant.objects.create(customer=self.guest, restaurant=self.restaurant)
+        Review.objects.create(restaurant=self.restaurant, customer=self.guest, rating=4)
+        logins = AuditEvent.objects.filter(actor=self.guest).count()
+
+        response = self.call("delete", f"admin/users/{self.guest.id}/", user=self.admin)
+        self.assertEqual(response.status_code, 204)
+
+        self.guest.refresh_from_db()
+        self.assertIsNotNone(self.guest.deleted_at)
+        self.assertFalse(self.guest.is_active)
+        self.assertFalse(self.guest.has_usable_password())
+        self.assertEqual(
+            (self.guest.first_name, self.guest.phone, self.guest.preferences), ("", "", {})
+        )
+        self.assertNotIn("guest@example.com", self.guest.email)
+        self.assertFalse(FavoriteRestaurant.objects.filter(customer=self.guest).exists())
+        self.assertFalse(Review.objects.filter(customer=self.guest).exists())
+        # Business records and history stay.
+        order.refresh_from_db()
+        self.assertEqual(order.customer_id, self.guest.id)
+        self.assertEqual(AuditEvent.objects.filter(actor=self.guest).count(), logins)
+        event = AuditEvent.objects.get(action="user_deleted")
+        self.assertEqual((event.actor_id, event.resource_id), (self.admin.id, str(self.guest.id)))
+
+    def test_deleted_account_cannot_sign_in_disappears_and_frees_the_email(self):
+        self.call("delete", f"admin/users/{self.guest.id}/", user=self.admin)
+        signin = self.client.post(
+            "/api/v1/auth/token/", {"email": "guest@example.com", "password": PASSWORD}
+        )
+        self.assertEqual(signin.status_code, 401)
+        emails = [
+            row["email"]
+            for row in self.call("get", "admin/users/?page_size=100", user=self.admin).json()[
+                "results"
+            ]
+        ]
+        self.assertNotIn(self.guest.email, emails)
+        self.assertEqual(
+            self.call("get", f"admin/users/{self.guest.id}/", user=self.admin).status_code, 404
+        )
+        again = self.client.post(
+            "/api/v1/auth/register/", {"email": "guest@example.com", "password": PASSWORD}
+        )
+        self.assertEqual(again.status_code, 201)
+
+    def test_deleting_a_team_member_removes_their_memberships(self):
+        self.assertEqual(
+            self.call("delete", f"admin/users/{self.manager.id}/", user=self.admin).status_code, 204
+        )
+        self.assertFalse(RestaurantMembership.objects.filter(user=self.manager).exists())
+
+    def test_owners_must_hand_over_their_restaurants_first(self):
+        response = self.call("delete", f"admin/users/{self.owner.id}/", user=self.admin)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Grill", response.json()["detail"])
+        self.owner.refresh_from_db()
+        self.assertIsNone(self.owner.deleted_at)
+        self.assertTrue(Restaurant.objects.filter(pk=self.restaurant.pk).exists())
+
+    def test_admins_cannot_delete_themselves_and_others_cannot_delete_at_all(self):
+        self.assertEqual(
+            self.call("delete", f"admin/users/{self.admin.id}/", user=self.admin).status_code, 400
+        )
+        self.assertEqual(
+            self.call("delete", f"admin/users/{self.guest.id}/", user=self.owner).status_code, 403
+        )
+        self.guest.refresh_from_db()
+        self.assertIsNone(self.guest.deleted_at)

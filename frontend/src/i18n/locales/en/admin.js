@@ -152,6 +152,13 @@ export default {
       deactivateBody: 'They are signed out everywhere and cannot sign in until reactivated. Their data, orders and audit history are kept. This action is recorded in the audit log.',
       reactivateBody: 'They will be able to sign in again with their existing password.',
       deactivateConfirm: 'Deactivate',
+      delete: 'Delete account',
+      ownerCannotDelete: 'This person owns a restaurant. Transfer or close it before the account can be deleted.',
+      deleted: 'Account deleted',
+      deleteTitle: 'Delete {name} permanently?',
+      deleteBody: 'Their name, email, phone, password, Google link, memberships, favourites and reviews are erased, and they can never sign in to this account again. Orders, payments and the audit log are kept for the restaurants, without their personal details. This cannot be undone. To only block sign-in, deactivate the account instead.',
+      deleteConfirm: 'Delete permanently',
+      deleteType: 'Type {email} to confirm',
       reactivateConfirm: 'Reactivate',
     },
     access: {

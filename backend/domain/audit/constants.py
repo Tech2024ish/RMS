@@ -10,6 +10,7 @@ GLOBAL_ACTIONS = {
     "two_factor_disabled",
     "user_activated",
     "user_deactivated",
+    "user_deleted",
     "admin_granted",
     "admin_revoked",
     "platform_settings_updated",

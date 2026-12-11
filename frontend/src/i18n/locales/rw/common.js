@@ -162,6 +162,7 @@ export default {
       report_exported: 'Raporo yakuwemo',
       user_activated: 'Konti yafunguwe',
       user_deactivated: 'Konti yafunzwe',
+      user_deleted: 'Konti yasibwe',
       admin_granted: 'Yahawe uburenganzira bw’umuyobozi w’urubuga',
       admin_revoked: 'Yambuwe uburenganzira bw’umuyobozi w’urubuga',
       platform_settings_updated: 'Amagenamiterere y’urubuga yahinduwe',
