@@ -1,0 +1,114 @@
+# On every merge to main: run all CI checks, then publish
+#   - the backend Docker image to GitHub Container Registry:
+#       ghcr.io/<owner>/rms-web:latest and ghcr.io/<owner>/rms-web:sha-<commit>
+#   - the built frontend (static files) as a downloadable workflow artifact.
+# Nothing is deployed to a server yet; any host can pull the image.
+name: CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Publish merges one after another, never cancelling a publish halfway.
+  group: cd-main
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    name: CI checks
+    uses: ./.github/workflows/ci.yml
+
+  backend-image:
+    name: Publish backend image
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Image name and tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/rms-web
+          tags: |
+            type=raw,value=latest
+            type=sha,prefix=sha-
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: rms-web:release
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test the exact image being released
+        run: bash .github/scripts/smoke-test-image.sh rms-web:release
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+
+      - name: Summary
+        run: |
+          {
+            echo "### Backend image published"
+            echo '```'
+            echo "${{ steps.meta.outputs.tags }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  frontend-bundle:
+    name: Publish frontend build
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+
+      - name: Build
+        env:
+          # Optional repository variable (Settings → Variables → Actions); defaults to /api/v1,
+          # i.e. the API served from the same domain as the frontend.
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+        run: npm run build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rms-frontend-${{ github.sha }}
+          path: frontend/dist
+          retention-days: 30
