@@ -125,3 +125,245 @@ def set_review_state(*, actor, restaurant, review_state, reason=""):
     owner_email = restaurant.owner.email
     transaction.on_commit(lambda: send_email(f"RMS: {restaurant.name}", lines, [owner_email]))
     return restaurant
+
+
+# -- restaurants ---------------------------------------------------------------------------
+
+
+@transaction.atomic
+def set_restaurant_active(*, actor, restaurant, is_active, reason=""):
+    """Deactivate or reactivate a restaurant. Only an admin can undo an admin deactivation.
+
+    A deactivated restaurant is hidden from guests and takes no new orders or bookings;
+    its team can still sign in and see its history.
+    """
+    if is_active == restaurant.is_active and (is_active or restaurant.deactivated_by_admin_at):
+        return restaurant
+    restaurant.is_active = is_active
+    restaurant.deactivated_by_admin_at = None if is_active else timezone.now()
+    restaurant.save(update_fields=["is_active", "deactivated_by_admin_at", "updated_at"])
+    record_audit_event(
+        actor=actor,
+        restaurant=restaurant,
+        action=AuditEvent.Action.RESTAURANT_REACTIVATED
+        if is_active
+        else AuditEvent.Action.RESTAURANT_DEACTIVATED,
+        resource_type=AuditEvent.ResourceType.RESTAURANT,
+        resource_id=restaurant.pk,
+        metadata={"reason": reason} if reason else {},
+    )
+    lines = [
+        f"{restaurant.name} "
+        + (
+            "has been reactivated by RMS. Guests can find, book and order again."
+            if is_active
+            else "has been deactivated by RMS. Guests can no longer find, book or order."
+        )
+    ]
+    if reason:
+        lines.append(f"Reason: {reason}")
+    owner_email = restaurant.owner.email
+    transaction.on_commit(lambda: send_email(f"RMS: {restaurant.name}", lines, [owner_email]))
+    return restaurant
+
+
+OPEN_ORDER_STATUSES = ("pending", "confirmed", "preparing", "ready", "served")
+
+
+@transaction.atomic
+def delete_restaurant(*, actor, restaurant, reason=""):
+    """Permanently removes a restaurant from the platform.
+
+    Its team loses access, and its menu, tables (unless booked before), reviews,
+    favourites, cover and opening hours are erased. Upcoming bookings are cancelled
+    and the guests told. The row stays, anonymised and hidden everywhere, because
+    orders, payments, stock movements and the audit log refer to it.
+    Refused while orders are still open: those must be finished or cancelled first.
+    """
+    from domain.customers.models import FavoriteRestaurant
+    from domain.orders.models import Order
+    from domain.reservations.models import Reservation
+    from domain.restaurants.models import RestaurantCover
+
+    open_orders = Order.objects.filter(restaurant=restaurant, status__in=OPEN_ORDER_STATUSES)
+    if open_orders.exists():
+        raise ValidationError(
+            {
+                "detail": f"{restaurant.name} has {open_orders.count()} open order(s). "
+                "Deactivate it so no new orders arrive, and delete it once those orders "
+                "are finished or cancelled."
+            }
+        )
+    name = restaurant.name
+    upcoming = list(
+        Reservation.objects.filter(
+            restaurant=restaurant,
+            status__in=[Reservation.Status.PENDING, Reservation.Status.CONFIRMED],
+            reservation_date__gte=timezone.localdate(),
+        ).select_related("customer")
+    )
+    for booking in upcoming:
+        booking.status = Reservation.Status.CANCELLED
+        booking.save(update_fields=["status", "updated_at"])
+    guests = sorted({b.customer.email for b in upcoming if b.customer and b.customer.email})
+
+    restaurant.memberships.all().delete()
+    restaurant.menu_categories.all().delete()  # items and photos go with them
+    restaurant.reviews.all().delete()
+    restaurant.opening_hours.all().delete()
+    restaurant.tables.filter(reservations__isnull=True).delete()
+    FavoriteRestaurant.objects.filter(restaurant=restaurant).delete()
+    RestaurantCover.objects.filter(restaurant=restaurant).delete()
+
+    restaurant.name = f"Deleted restaurant #{restaurant.pk}"
+    for field in ("description", "address", "phone", "cuisine", "neighborhood", "image_url"):
+        setattr(restaurant, field, "")
+    restaurant.tags = []
+    restaurant.cover_updated_at = None
+    restaurant.is_active = False
+    restaurant.accepts_reservations = False
+    restaurant.accepts_online_orders = False
+    restaurant.deactivated_by_admin_at = restaurant.deactivated_by_admin_at or timezone.now()
+    restaurant.deleted_at = timezone.now()
+    restaurant.save()
+    record_audit_event(
+        actor=actor,
+        restaurant=restaurant,
+        action=AuditEvent.Action.RESTAURANT_DELETED,
+        resource_type=AuditEvent.ResourceType.RESTAURANT,
+        resource_id=restaurant.pk,
+        metadata={
+            "cancelled_reservations": len(upcoming),
+            **({"reason": reason} if reason else {}),
+        },
+    )
+    owner_email = restaurant.owner.email
+    transaction.on_commit(
+        lambda: send_email(
+            f"RMS: {name}",
+            [f"{name} has been removed from RMS by an administrator."],
+            [owner_email],
+        )
+    )
+    lines = [
+        f"{name} is no longer on RMS, so your upcoming booking there is cancelled.",
+        "We are sorry for the trouble.",
+    ]
+    for guest in guests:
+        # One email per guest, so nobody sees the other guests' addresses.
+        transaction.on_commit(
+            lambda guest=guest: send_email(f"Your booking at {name} is cancelled", lines, [guest])
+        )
+
+
+# -- staff access --------------------------------------------------------------------------
+
+
+def remove_membership(*, actor, membership):
+    """Takes a person's access to one restaurant away. Owners are not memberships."""
+    from domain.restaurants.services import remove_member
+
+    if membership.user_id == membership.restaurant.owner_id:
+        raise ValidationError(
+            {"detail": "This person owns the restaurant. Ownership cannot be removed here."}
+        )
+    remove_member(membership=membership, actor=actor)
+
+
+# -- reviews -------------------------------------------------------------------------------
+
+
+@transaction.atomic
+def set_review_hidden(*, actor, review, hidden):
+    if hidden == (review.hidden_at is not None):
+        return review
+    review.hidden_at = timezone.now() if hidden else None
+    review.save(update_fields=["hidden_at", "updated_at"])
+    record_audit_event(
+        actor=actor,
+        restaurant=review.restaurant,
+        action=AuditEvent.Action.REVIEW_HIDDEN if hidden else AuditEvent.Action.REVIEW_SHOWN,
+        resource_type=AuditEvent.ResourceType.REVIEW,
+        resource_id=review.pk,
+    )
+    return review
+
+
+@transaction.atomic
+def delete_review(*, actor, review):
+    record_audit_event(
+        actor=actor,
+        restaurant=review.restaurant,
+        action=AuditEvent.Action.REVIEW_REMOVED,
+        resource_type=AuditEvent.ResourceType.REVIEW,
+        resource_id=review.pk,
+        metadata={"by": "platform_admin", "rating": review.rating},
+    )
+    review.delete()
+
+
+# -- menus ---------------------------------------------------------------------------------
+
+
+def _menu_audit(*, actor, restaurant, kind, target, change):
+    record_audit_event(
+        actor=actor,
+        restaurant=restaurant,
+        action=AuditEvent.Action.MENU_MODERATED,
+        resource_type=AuditEvent.ResourceType.MENU_ITEM
+        if kind == "item"
+        else AuditEvent.ResourceType.MENU_CATEGORY,
+        resource_id=target.pk,
+        metadata={"kind": kind, "name": target.name, "change": change},
+    )
+
+
+@transaction.atomic
+def set_menu_category_active(*, actor, category, is_active):
+    if category.is_active != is_active:
+        category.is_active = is_active
+        category.save(update_fields=["is_active", "updated_at"])
+        _menu_audit(
+            actor=actor,
+            restaurant=category.restaurant,
+            kind="category",
+            target=category,
+            change="shown" if is_active else "hidden",
+        )
+    return category
+
+
+@transaction.atomic
+def set_menu_item_available(*, actor, item, is_available):
+    if item.is_available != is_available:
+        item.is_available = is_available
+        item.save(update_fields=["is_available", "updated_at"])
+        _menu_audit(
+            actor=actor,
+            restaurant=item.category.restaurant,
+            kind="item",
+            target=item,
+            change="shown" if is_available else "hidden",
+        )
+    return item
+
+
+@transaction.atomic
+def delete_menu_category(*, actor, category):
+    """Deletes a category and its dishes. Past orders keep their item names and prices."""
+    _menu_audit(
+        actor=actor,
+        restaurant=category.restaurant,
+        kind="category",
+        target=category,
+        change="deleted",
+    )
+    category.delete()
+
+
+@transaction.atomic
+def delete_menu_item(*, actor, item):
+    _menu_audit(
+        actor=actor, restaurant=item.category.restaurant, kind="item", target=item, change="deleted"
+    )
+    item.delete()

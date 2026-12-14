@@ -8,6 +8,7 @@ import Overview from './pages/Overview'
 import { RestaurantDetail, Restaurants } from './pages/Restaurants'
 import Users from './pages/Users'
 import Messages from './pages/Messages'
+import Reviews from './pages/Reviews'
 import { Memberships, PlatformRoles } from './pages/Access'
 import { FinancialReports, Transactions } from './pages/Finance'
 import PlatformAnalytics from './pages/PlatformAnalytics'
@@ -30,6 +31,7 @@ export default function AdminRoutes() {
             { to: '/admin', label: t('admin.nav.overview'), icon: 'dashboard', end: true },
             { to: '/admin/messages', label: t('admin.nav.messages'), icon: 'mail', count: unreadMessages.length },
             { to: '/admin/restaurants', label: t('admin.nav.restaurants'), icon: 'store', count: pending.length },
+            { to: '/admin/reviews', label: t('admin.nav.reviews'), icon: 'star' },
             { to: '/admin/businesses', label: t('admin.nav.businesses'), icon: 'building' },
             { to: '/admin/customers', label: t('admin.nav.customers'), icon: 'users' },
             { to: '/admin/administrators', label: t('admin.nav.administrators'), icon: 'shield' },
@@ -96,6 +98,7 @@ export default function AdminRoutes() {
         <Route path="messages" element={<Messages />} />
         <Route path="restaurants" element={<Restaurants />} />
         <Route path="restaurants/:restaurantId" element={<RestaurantDetail />} />
+        <Route path="reviews" element={<Reviews />} />
         <Route path="businesses" element={<Users key="business" kind="business" />} />
         <Route path="customers" element={<Users key="customer" kind="customer" />} />
         <Route path="administrators" element={<Users key="admin" kind="admin" />} />

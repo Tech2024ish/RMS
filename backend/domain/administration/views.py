@@ -20,7 +20,9 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import AccessToken
 
 from domain.audit.models import AuditEvent
+from domain.customers.models import Review
 from domain.identity.models import User
+from domain.menu.models import MenuCategory, MenuItem
 from domain.orders.models import Order
 from domain.orders.serializers import OrderSerializer
 from domain.payments.models import Payment, Refund
@@ -34,17 +36,36 @@ from domain.restaurants.models import Restaurant, RestaurantMembership
 
 from .permissions import IsPlatformAdmin
 from .serializers import (
+    ActiveSerializer,
     AdminAuditEventSerializer,
     AdminMembershipSerializer,
+    AdminMenuCategorySerializer,
     AdminRestaurantSerializer,
     AdminRestaurantUpdateSerializer,
+    AdminReviewSerializer,
+    AdminReviewUpdateSerializer,
     AdminUserSerializer,
     AdminUserUpdateSerializer,
+    AvailableSerializer,
     PlatformSettingsSerializer,
+    ReasonSerializer,
     SecurityEventSerializer,
     SecurityEventUpdateSerializer,
 )
-from .services import delete_user, set_review_state, update_user
+from .services import (
+    delete_menu_category,
+    delete_menu_item,
+    delete_restaurant,
+    delete_review,
+    delete_user,
+    remove_membership,
+    set_menu_category_active,
+    set_menu_item_available,
+    set_restaurant_active,
+    set_review_hidden,
+    set_review_state,
+    update_user,
+)
 
 
 class AdminListView(ListAPIView):
@@ -121,8 +142,10 @@ class RestaurantsView(AdminListView):
 
 
 class RestaurantDetailView(APIView):
+    """GET; PATCH {review_state} or {is_active} (+reason); DELETE (+reason) removes it."""
+
     permission_classes = [IsPlatformAdmin]
-    http_method_names = ["get", "patch", "options"]
+    http_method_names = ["get", "patch", "delete", "options"]
 
     def _restaurant(self, restaurant_id):
         restaurant = Restaurant.objects.select_related("owner").filter(pk=restaurant_id).first()
@@ -136,17 +159,170 @@ class RestaurantDetailView(APIView):
     def patch(self, request, restaurant_id):
         serializer = AdminRestaurantUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        restaurant = set_review_state(
+        data = serializer.validated_data
+        restaurant = self._restaurant(restaurant_id)
+        if "is_active" in data:
+            restaurant = set_restaurant_active(actor=request.user, restaurant=restaurant, **data)
+        else:
+            restaurant = set_review_state(actor=request.user, restaurant=restaurant, **data)
+        return Response(AdminRestaurantSerializer(restaurant).data)
+
+    def delete(self, request, restaurant_id):
+        serializer = ReasonSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        delete_restaurant(
             actor=request.user,
             restaurant=self._restaurant(restaurant_id),
             **serializer.validated_data,
         )
-        return Response(AdminRestaurantSerializer(restaurant).data)
+        return Response(status=204)
+
+
+class RestaurantMenuView(APIView):
+    """GET /admin/restaurants/<id>/menu/: every category and dish, hidden ones included."""
+
+    permission_classes = [IsPlatformAdmin]
+
+    def get(self, request, restaurant_id):
+        if not Restaurant.objects.filter(pk=restaurant_id).exists():
+            raise NotFound()
+        categories = (
+            MenuCategory.objects.filter(restaurant_id=restaurant_id)
+            .prefetch_related("items")
+            .order_by("position", "id")
+        )
+        return Response(AdminMenuCategorySerializer(categories, many=True).data)
+
+
+def _live(queryset, path):
+    """Rows whose restaurant still exists (deleted restaurants are out of reach)."""
+    return queryset.filter(**{f"{path}__deleted_at__isnull": True})
+
+
+class MenuCategoryDetailView(APIView):
+    """PATCH {is_active} hides or shows a category; DELETE removes it with its dishes."""
+
+    permission_classes = [IsPlatformAdmin]
+    http_method_names = ["patch", "delete", "options"]
+
+    def _category(self, category_id):
+        category = (
+            _live(MenuCategory.objects, "restaurant")
+            .select_related("restaurant")
+            .filter(pk=category_id)
+            .first()
+        )
+        if category is None:
+            raise NotFound()
+        return category
+
+    def patch(self, request, category_id):
+        serializer = ActiveSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        category = set_menu_category_active(
+            actor=request.user, category=self._category(category_id), **serializer.validated_data
+        )
+        return Response(AdminMenuCategorySerializer(category).data)
+
+    def delete(self, request, category_id):
+        delete_menu_category(actor=request.user, category=self._category(category_id))
+        return Response(status=204)
+
+
+class MenuItemDetailView(APIView):
+    """PATCH {is_available} hides or shows a dish; DELETE removes it."""
+
+    permission_classes = [IsPlatformAdmin]
+    http_method_names = ["patch", "delete", "options"]
+
+    def _item(self, item_id):
+        item = (
+            _live(MenuItem.objects, "category__restaurant")
+            .select_related("category__restaurant")
+            .filter(pk=item_id)
+            .first()
+        )
+        if item is None:
+            raise NotFound()
+        return item
+
+    def patch(self, request, item_id):
+        serializer = AvailableSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        item = set_menu_item_available(
+            actor=request.user, item=self._item(item_id), **serializer.validated_data
+        )
+        return Response({"id": item.pk, "is_available": item.is_available})
+
+    def delete(self, request, item_id):
+        delete_menu_item(actor=request.user, item=self._item(item_id))
+        return Response(status=204)
+
+
+class ReviewsView(AdminListView):
+    """Every guest review on the platform, hidden ones included."""
+
+    serializer_class = AdminReviewSerializer
+
+    def get_queryset(self):
+        return _live(Review.objects, "restaurant").select_related("restaurant", "customer")
+
+
+class ReviewDetailView(APIView):
+    """PATCH {hidden} hides or shows a review; DELETE removes it."""
+
+    permission_classes = [IsPlatformAdmin]
+    http_method_names = ["patch", "delete", "options"]
+
+    def _review(self, review_id):
+        review = self.queryset().filter(pk=review_id).first()
+        if review is None:
+            raise NotFound()
+        return review
+
+    @staticmethod
+    def queryset():
+        return _live(Review.objects, "restaurant").select_related("restaurant", "customer")
+
+    def patch(self, request, review_id):
+        serializer = AdminReviewUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        review = set_review_hidden(
+            actor=request.user, review=self._review(review_id), **serializer.validated_data
+        )
+        return Response(AdminReviewSerializer(review).data)
+
+    def delete(self, request, review_id):
+        delete_review(actor=request.user, review=self._review(review_id))
+        return Response(status=204)
 
 
 class MembershipsView(AdminListView):
     serializer_class = AdminMembershipSerializer
-    queryset = RestaurantMembership.objects.select_related("user").order_by("-created_at")
+    queryset = (
+        _live(RestaurantMembership.objects, "restaurant")
+        .select_related("user")
+        .order_by("-created_at")
+    )
+
+
+class MembershipDetailView(APIView):
+    """DELETE removes a person's access to the restaurant (owners excluded)."""
+
+    permission_classes = [IsPlatformAdmin]
+    http_method_names = ["delete", "options"]
+
+    def delete(self, request, membership_id):
+        membership = (
+            _live(RestaurantMembership.objects, "restaurant")
+            .select_related("restaurant")
+            .filter(pk=membership_id)
+            .first()
+        )
+        if membership is None:
+            raise NotFound()
+        remove_membership(actor=request.user, membership=membership)
+        return Response(status=204)
 
 
 class OrdersView(AdminListView):
