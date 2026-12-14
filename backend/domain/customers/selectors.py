@@ -26,7 +26,11 @@ def public_restaurants(*, search=None, cuisine=None):
     """Active, approved restaurants with their rating; no owner or team data."""
     queryset = (
         Restaurant.objects.filter(is_active=True, review_state=Restaurant.ReviewState.APPROVED)
-        .annotate(rating=Avg("reviews__rating"), review_count=Count("reviews", distinct=True))
+        .annotate(
+            # Reviews hidden by a platform admin do not count.
+            rating=Avg("reviews__rating", filter=Q(reviews__hidden_at__isnull=True)),
+            review_count=Count("reviews", filter=Q(reviews__hidden_at__isnull=True), distinct=True),
+        )
         .prefetch_related("opening_hours")
     )
     if search:
@@ -155,7 +159,9 @@ def favorites_for_customer(*, customer):
 
 
 def reviews_for_restaurant(*, restaurant):
-    return Review.objects.filter(restaurant=restaurant).select_related("customer")
+    return Review.objects.filter(restaurant=restaurant, hidden_at__isnull=True).select_related(
+        "customer"
+    )
 
 
 def can_review(*, customer, restaurant) -> bool:

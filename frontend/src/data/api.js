@@ -189,6 +189,23 @@ export async function downloadFile(path, query, fallbackName = 'export.csv') {
   return name
 }
 
+/**
+ * Loads a private image (e.g. an inventory photo, served only to the restaurant's team)
+ * with the signed-in user's token, as an object URL for <img>. Revoke it when done.
+ */
+export async function fetchImageUrl(path) {
+  if (!accessToken && storedRefresh()) await refreshAccessToken()
+  const url = path.startsWith('/api/v1/') ? `${API_BASE_URL}${path.slice('/api/v1'.length)}` : buildUrl(path)
+  const get = () => fetch(url, { headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {} })
+  let res = await get().catch(() => null)
+  if (res?.status === 401) {
+    await refreshAccessToken()
+    res = await get().catch(() => null)
+  }
+  if (!res?.ok) throw new ApiError(res?.status ?? 0, normalizeErrors(res?.status ?? 0))
+  return URL.createObjectURL(await res.blob())
+}
+
 /** Authenticated request; on 401 refreshes the access token once and retries. */
 export async function request(method, path, options = {}) {
   const auth = options.auth ?? true
@@ -221,7 +238,8 @@ export const api = {
   put: (path, body) => request('PUT', path, { body }),
   /** POST a FormData body as multipart/form-data (file uploads). */
   upload: (path, formData) => request('POST', path, { body: formData }),
-  delete: (path) => request('DELETE', path),
+  /** body is optional (e.g. a reason recorded in the audit log). */
+  delete: (path, body) => request('DELETE', path, body ? { body } : {}),
   getAll,
 }
 

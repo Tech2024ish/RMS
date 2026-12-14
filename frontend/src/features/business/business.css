@@ -109,6 +109,22 @@
   border-radius: var(--radius-lg);
 }
 
+.stock-thumb {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm, 6px);
+  object-fit: cover;
+}
+
+.stock-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: var(--radius-lg);
+}
+
 .dish-photo-picker {
   display: flex;
   align-items: center;

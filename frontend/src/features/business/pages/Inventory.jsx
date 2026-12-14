@@ -27,6 +27,8 @@ import { downloadCsv } from '../../../utils/csv'
 import { formatNumber, formatRelative } from '../../../utils/format'
 import { DAY_MS, useNow } from '../../../utils/useNow'
 import { StockMovementModal } from '../components/StockMovementModal'
+import { PhotoPicker, PrivateImage } from '../components/PhotoPicker'
+import { NO_PHOTO_CHANGE, savePhotoChange } from '../components/photoChange'
 import { useT } from '../../../i18n/I18nProvider'
 import { statusLabel } from '../../../components/ui'
 
@@ -42,9 +44,19 @@ function ItemForm({ open, onClose, rid }) {
       reorder_level: (v) => (v !== '' && !(Number(v) >= 0) ? k('zeroOrMore') : ''),
     }),
   )
+  const [photo, setPhoto] = useState(NO_PHOTO_CHANGE)
   const submit = form.handleSubmit(async (values) => {
     const item = await attempt(() => actions.saveInventoryItem(rid, values), { toast, setErrors: form.setErrors, success: [k('created'), k('createdBody')] })
-    if (item) navigate(`/app/inventory/${item.id}`)
+    if (!item) return
+    // The item exists now; a refused photo is reported and can be added again on its page.
+    await attempt(() =>
+      savePhotoChange(photo, {
+        upload: (file) => actions.uploadInventoryPhoto(item.id, file),
+        link: (url) => actions.linkInventoryPhoto(item.id, url),
+      }),
+      { toast },
+    )
+    navigate(`/app/inventory/${item.id}`)
   })
   return (
     <Modal
@@ -72,6 +84,7 @@ function ItemForm({ open, onClose, rid }) {
         <Field label={k('f.reorder')} hint={k('reorderHint')} error={form.errors.reorder_level}>
           <Input type="number" inputMode="decimal" min="0" step="0.001" {...form.bind('reorder_level')} />
         </Field>
+        <PhotoPicker label={k('photo')} hint={k('photoHint')} pending={k('photoPending')} value={photo} onChange={setPhoto} />
       </form>
     </Modal>
   )
@@ -150,7 +163,17 @@ export default function Inventory() {
           rows={visible}
           onRowClick={(i) => navigate(`/app/inventory/${i.id}`)}
           columns={[
-            { key: 'name', header: k('col.item'), primary: true, render: (i) => <span className="strong">{i.name}</span> },
+            {
+              key: 'name',
+              header: k('col.item'),
+              primary: true,
+              render: (i) => (
+                <span className="row" style={{ '--gap': '10px' }}>
+                  {i.image_url && <PrivateImage src={i.image_url} className="stock-thumb" />}
+                  <span className="strong">{i.name}</span>
+                </span>
+              ),
+            },
             {
               key: 'balance',
               header: k('col.onHand'),

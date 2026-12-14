@@ -27,6 +27,7 @@ import { useT } from '../../../i18n/I18nProvider'
 import { codeLabel } from '../../../i18n/labels'
 import { statusLabel } from '../../../components/ui'
 import { cuisineLabel } from '../../shared/cuisines'
+import { DeleteRestaurantDialog, RemoveMemberButton, RestaurantActiveDialog, RestaurantMenuCard, ReviewActions } from '../components/PlatformControls'
 
 function stats(db, r) {
   const orders = ordersInRange(db, r.id, toISODate(addDays(new Date(), -29)), today())
@@ -122,13 +123,17 @@ export function RestaurantDetail() {
   const { db, actions } = useData()
   const { t, k } = useT('admin.restaurants')
   const toast = useToast()
+  const navigate = useNavigate()
   const [confirm, setConfirm] = useState(null)
+  const [toggling, setToggling] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const r = db.restaurants.find((x) => x.id === Number(restaurantId))
   if (!r) return <EmptyState icon="store" title={k('notFound')} action={<ButtonLink to="/admin/restaurants" variant="secondary">{k('all')}</ButtonLink>} />
   const owner = db.users.find((u) => u.id === r.owner_id)
   const s = stats(db, r)
   const members = db.memberships.filter((m) => m.restaurant_id === r.id)
   const activity = db.audit.filter((e) => e.restaurant_id === r.id).slice(0, 8)
+  const reviews = (db.reviews ?? []).filter((x) => x.restaurant_id === r.id)
 
   const ACTIONS = {
     approve: { title: k('approveTitle', { name: r.name }), body: k('approveBody'), label: k('approveConfirm'), tone: 'primary', run: () => actions.setRestaurantReview(r.id, 'approved'), done: k('approved') },
@@ -161,9 +166,22 @@ export function RestaurantDetail() {
               </Button>
             )}
             {r.review_state === 'suspended' && <Button onClick={() => setConfirm('reinstate')}>{k('reinstate')}</Button>}
+            <Button variant={r.is_active ? 'secondary' : 'primary'} icon={r.is_active ? 'pause' : 'playCircle'} onClick={() => setToggling(true)}>
+              {r.is_active ? t('admin.controls.deactivate') : t('admin.controls.reactivate')}
+            </Button>
+            <Button variant="ghost" icon="trash" style={{ color: 'var(--color-danger)' }} onClick={() => setDeleting(true)}>
+              {t('admin.controls.deleteRestaurant')}
+            </Button>
           </>
         }
       />
+      {!r.is_active && (
+        <div style={{ marginBottom: 20 }}>
+          <Alert tone="warning" title={t(r.deactivated_by_admin ? 'admin.controls.lockedTitle' : 'admin.controls.pausedTitle')}>
+            {t(r.deactivated_by_admin ? 'admin.controls.lockedBody' : 'admin.controls.pausedBody')}
+          </Alert>
+        </div>
+      )}
       {r.review_state === 'pending_review' && (
         <div style={{ marginBottom: 20 }}>
           <Alert tone="warning" title={k('reviewTitle')}>
@@ -192,6 +210,23 @@ export function RestaurantDetail() {
               ]}
             />
             <p className="text-sm text-muted" style={{ marginTop: 16 }}>{r.description}</p>
+          </Card>
+          <RestaurantMenuCard restaurantId={r.id} />
+          <Card title={t('admin.controls.reviews')} subtitle={t('admin.controls.reviewsSubtitle')}>
+            {reviews.length ? (
+              reviews.map((x) => (
+                <div key={x.id} className="list-row" style={{ alignItems: 'flex-start' }}>
+                  <span className="spacer text-sm">
+                    <span className="strong">{'★'.repeat(x.rating)}</span> · {x.customer_name || x.customer_email}
+                    {x.hidden && <> · <StatusBadge status="hidden" /></>}
+                    {x.comment && <span className="text-muted" style={{ display: 'block' }}>{x.comment}</span>}
+                  </span>
+                  <ReviewActions review={x} />
+                </div>
+              ))
+            ) : (
+              <p className="text-sm text-muted">{t('admin.controls.noReviews')}</p>
+            )}
           </Card>
           <Card title={k('activity')}>
             {activity.length ? (
@@ -226,6 +261,7 @@ export function RestaurantDetail() {
               <div key={m.id} className="list-row">
                 <span className="spacer text-sm">{m.email}</span>
                 <StatusBadge status={m.role} />
+                <RemoveMemberButton membership={m} compact />
               </div>
             ))}
           </Card>
@@ -243,6 +279,17 @@ export function RestaurantDetail() {
         body={act?.body}
         confirmLabel={act?.label}
       />
+      {toggling && <RestaurantActiveDialog restaurant={r} onClose={() => setToggling(false)} />}
+      {deleting && (
+        <DeleteRestaurantDialog
+          restaurant={r}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => {
+            setDeleting(false)
+            navigate('/admin/restaurants', { replace: true })
+          }}
+        />
+      )}
     </>
   )
 }

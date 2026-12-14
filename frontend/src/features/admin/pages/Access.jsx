@@ -7,6 +7,7 @@ import { useT } from '../../../i18n/I18nProvider'
 import { codeLabel } from '../../../i18n/labels'
 import { statusLabel } from '../../../components/ui'
 import { PermissionMatrix } from '../../business/pages/Roles'
+import { RemoveMemberButton } from '../components/PlatformControls'
 
 export function Memberships() {
   const { db, version } = useData()
@@ -60,6 +61,7 @@ export function Memberships() {
               { key: 'role', header: t('business.team.col.role'), render: (m) => <StatusBadge status={m.role} /> },
               { key: 'status', header: t('business.team.col.status'), render: (m) => <StatusBadge status={m.user?.is_active ? 'active' : 'deactivated'} /> },
               { key: 'since', header: k('since'), mobile: false, render: (m) => formatDate(m.created_at) },
+              { key: 'actions', header: <span className="sr-only">{t('admin.controls.actions')}</span>, align: 'right', render: (m) => <RemoveMemberButton membership={m} /> },
             ]}
           />
           <Pagination {...pager} />

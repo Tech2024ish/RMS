@@ -30,6 +30,8 @@ class InventoryItem(models.Model):
         validators=[MinValueValidator(0)],
     )
     is_active = models.BooleanField(default=True)
+    # Set while the item has a photo (InventoryItemPhoto).
+    photo_updated_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -59,6 +61,26 @@ class InventoryItem(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.unit}) at {self.restaurant}"
+
+
+class InventoryItemPhoto(models.Model):
+    """A stock item photo, kept in the database like dish photos (see common/images.py).
+
+    Served only to the restaurant's team at
+    /api/v1/restaurants/<restaurant_id>/inventory/items/<item_id>/photo/.
+    """
+
+    item = models.OneToOneField(
+        InventoryItem, on_delete=models.CASCADE, primary_key=True, related_name="photo"
+    )
+    data = models.BinaryField()
+    content_type = models.CharField(max_length=32)
+    width = models.PositiveIntegerField()
+    height = models.PositiveIntegerField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Photo of inventory item {self.item_id} ({self.width}x{self.height})"
 
 
 class InventoryMovementQuerySet(models.QuerySet):

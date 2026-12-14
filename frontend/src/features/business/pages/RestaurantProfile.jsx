@@ -158,8 +158,8 @@ function CoverPhoto({ restaurant, editable, form }) {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
-    if (!ACCEPTED.split(',').includes(file.type)) return setError(t('business.menu.photoType'))
-    if (file.size > MAX_BYTES) return setError(t('business.menu.photoSize'))
+    if (!ACCEPTED.split(',').includes(file.type)) return setError(t('business.photo.type'))
+    if (file.size > MAX_BYTES) return setError(t('business.photo.size'))
     setError('')
     setBusy('upload')
     await attempt(() => actions.uploadCover(restaurant.id, file), {
@@ -210,7 +210,7 @@ function CoverPhoto({ restaurant, editable, form }) {
             <input ref={input} type="file" accept={ACCEPTED} hidden onChange={choose} />
             <div className="row" style={{ '--gap': '8px', flexWrap: 'wrap' }}>
               <Button variant="secondary" icon="upload" loading={busy === 'upload'} disabled={Boolean(busy)} onClick={() => input.current?.click()}>
-                {image ? t('business.menu.replacePhoto') : k('uploadPhoto')}
+                {image ? t('business.photo.replace') : k('uploadPhoto')}
               </Button>
               {image && (
                 <Button variant="ghost" icon="trash" loading={busy === 'remove'} disabled={Boolean(busy)} onClick={remove}>

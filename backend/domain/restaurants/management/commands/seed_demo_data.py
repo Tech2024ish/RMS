@@ -8,19 +8,27 @@ from the API instead of an in-browser demo.
 Safe to re-run: restaurants, dishes, tables and stock that already exist are
 kept as they are, and nothing is deleted. Use --reset-menus to bring the seeded
 restaurants' prices and descriptions back to the values below.
+
+Seeded dishes without a photo get a generated placeholder (a coloured card with the
+dish's initials). Photos that were uploaded are never replaced. Use --no-photos to skip.
 """
 
 import os
+import zlib
 from datetime import time
 from decimal import Decimal
+from io import BytesIO
 
 from django.contrib.auth import get_user_model
+from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
+from PIL import Image, ImageDraw, ImageFont
 
 from domain.inventory.models import InventoryItem, InventoryMovement
 from domain.menu.models import MenuCategory, MenuItem
+from domain.menu.photos import set_item_photo
 from domain.restaurants.models import (
     OpeningHours,
     Restaurant,
@@ -183,6 +191,49 @@ RESTAURANTS = [
 ]
 
 
+# Warm, food-friendly background colours for placeholder photos (picked per category).
+PLACEHOLDER_COLOURS = [
+    (196, 90, 48),
+    (214, 140, 52),
+    (120, 140, 70),
+    (60, 120, 110),
+    (150, 70, 80),
+    (90, 90, 140),
+    (170, 110, 70),
+]
+PLACEHOLDER_SIZE = (800, 600)
+
+
+def placeholder_photo(dish_name: str, category_name: str) -> ContentFile:
+    """A PNG placeholder for a dish: a soft gradient, a plate and the dish's initials."""
+    width, height = PLACEHOLDER_SIZE
+    base = PLACEHOLDER_COLOURS[zlib.crc32(category_name.encode()) % len(PLACEHOLDER_COLOURS)]
+    dark = tuple(int(c * 0.55) for c in base)
+
+    image = Image.new("RGB", PLACEHOLDER_SIZE)
+    draw = ImageDraw.Draw(image)
+    for y in range(height):
+        t = y / (height - 1)
+        draw.line(
+            [(0, y), (width, y)],
+            fill=tuple(int(b + (d - b) * t) for b, d in zip(base, dark, strict=True)),
+        )
+
+    cx, cy, r = width // 2, height // 2, int(height * 0.34)
+    draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(250, 246, 240))
+    inner = int(r * 0.78)
+    draw.ellipse((cx - inner, cy - inner, cx + inner, cy + inner), outline=base, width=6)
+
+    words = [w for w in dish_name.replace("'", " ").split() if w[:1].isalpha()]
+    initials = "".join(w[0] for w in words[:2]).upper() or "?"
+    font = ImageFont.load_default(size=int(r * 0.7))
+    draw.text((cx, cy), initials, fill=dark, font=font, anchor="mm")
+
+    out = BytesIO()
+    image.save(out, "PNG")
+    return ContentFile(out.getvalue(), name="placeholder.png")
+
+
 class Command(BaseCommand):
     help = "Seed restaurants, menus, tables, opening hours and stock for local use."
 
@@ -209,9 +260,14 @@ class Command(BaseCommand):
             action="store_true",
             help="Set seeded dishes back to the prices and descriptions in this command.",
         )
+        parser.add_argument(
+            "--no-photos",
+            action="store_true",
+            help="Do not add placeholder photos to seeded dishes that have none.",
+        )
 
     @transaction.atomic
-    def handle(self, *args, owner_email, password, no_team, reset_menus, **options):
+    def handle(self, *args, owner_email, password, no_team, reset_menus, no_photos, **options):
         owner = self._account(owner_email, password, "Grace", "Uwase")
         team = []
         if not no_team:
@@ -223,7 +279,7 @@ class Command(BaseCommand):
             self._account(email, password, first, last)
 
         for spec in RESTAURANTS:
-            self._seed_restaurant(spec, owner, team, reset_menus)
+            self._seed_restaurant(spec, owner, team, reset_menus, add_photos=not no_photos)
 
         self.stdout.write(self.style.SUCCESS("Done. New restaurants are owned by " + owner.email))
 
@@ -246,7 +302,7 @@ class Command(BaseCommand):
         self.stdout.write(f"  created account {email}")
         return user
 
-    def _seed_restaurant(self, spec, owner, team, reset_menus):
+    def _seed_restaurant(self, spec, owner, team, reset_menus, add_photos):
         fields = spec["fields"]
         # Found by name whoever owns it, so a restaurant handed to another account
         # is topped up rather than created again under the seed owner.
@@ -276,7 +332,7 @@ class Command(BaseCommand):
                 for day, (opens, closes) in spec["hours"].items()
             )
 
-        dishes = 0
+        dishes = photos = 0
         for position, (category_name, items) in enumerate(spec["menu"].items()):
             category, _ = MenuCategory.objects.get_or_create(
                 restaurant=restaurant, name=category_name, defaults={"position": position}
@@ -284,10 +340,17 @@ class Command(BaseCommand):
             for name, description, price in items:
                 values = {"description": description, "price": Decimal(price)}
                 if reset_menus:
-                    MenuItem.objects.update_or_create(category=category, name=name, defaults=values)
+                    item, _ = MenuItem.objects.update_or_create(
+                        category=category, name=name, defaults=values
+                    )
                 else:
-                    MenuItem.objects.get_or_create(category=category, name=name, defaults=values)
+                    item, _ = MenuItem.objects.get_or_create(
+                        category=category, name=name, defaults=values
+                    )
                 dishes += 1
+                if add_photos and not item.photo_updated_at:
+                    set_item_photo(item=item, upload=placeholder_photo(name, category_name))
+                    photos += 1
 
         for name, unit, opening_stock, reorder_level in spec["stock"]:
             item, item_created = InventoryItem.objects.get_or_create(
@@ -306,5 +369,6 @@ class Command(BaseCommand):
 
         self.stdout.write(
             f"  {len(spec['menu'])} categories, {dishes} dishes, "
-            f"{len(spec['tables'])} tables, {len(spec['stock'])} stock items"
+            f"{len(spec['tables'])} tables, {len(spec['stock'])} stock items, "
+            f"{photos} placeholder photos added"
         )

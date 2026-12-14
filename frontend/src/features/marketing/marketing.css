@@ -1550,7 +1550,7 @@
 }
 
 .contact__form .textarea {
-  min-height: 140px;
+  min-height: 96px;
   resize: vertical;
 }
 
