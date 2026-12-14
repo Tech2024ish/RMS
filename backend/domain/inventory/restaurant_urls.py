@@ -2,6 +2,7 @@ from django.urls import path
 
 from .views import (
     InventoryItemMovementsView,
+    InventoryItemPhotoView,
     RestaurantInventoryItemDetailView,
     RestaurantInventoryItemsView,
 )
@@ -21,5 +22,10 @@ urlpatterns = [
         "<int:restaurant_id>/inventory/items/<int:item_id>/movements/",
         InventoryItemMovementsView.as_view(),
         name="restaurant-inventory-item-movements",
+    ),
+    path(
+        "<int:restaurant_id>/inventory/items/<int:item_id>/photo/",
+        InventoryItemPhotoView.as_view(),
+        name="restaurant-inventory-item-photo",
     ),
 ]

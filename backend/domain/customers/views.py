@@ -32,6 +32,7 @@ from .serializers import (
 )
 from .services import (
     add_favorite,
+    add_favorite_dish,
     book_table,
     cancel_customer_order,
     cancel_customer_reservation,
@@ -39,6 +40,7 @@ from .services import (
     place_order,
     post_review,
     remove_favorite,
+    remove_favorite_dish,
     reschedule_reservation,
 )
 
@@ -222,7 +224,8 @@ class MyFavoritesView(APIView):
         ids = list(
             favorites_for_customer(customer=request.user).values_list("restaurant_id", flat=True)
         )
-        return Response({"restaurant_ids": ids})
+        dish_ids = list(request.user.favorite_dishes.values_list("menu_item_id", flat=True))
+        return Response({"restaurant_ids": ids, "dish_ids": dish_ids})
 
 
 class MyFavoriteDetailView(APIView):
@@ -270,4 +273,19 @@ class MyReviewDetailView(APIView):
 
     def delete(self, request, review_id):
         delete_review(customer=request.user, review_id=review_id)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class MyFavoriteDishView(APIView):
+    """PUT saves a dish with the heart on the menu; DELETE removes it."""
+
+    permission_classes = [IsAuthenticated]
+    http_method_names = ["put", "delete", "options"]
+
+    def put(self, request, menu_item_id):
+        add_favorite_dish(customer=request.user, menu_item_id=menu_item_id)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    def delete(self, request, menu_item_id):
+        remove_favorite_dish(customer=request.user, menu_item_id=menu_item_id)
         return Response(status=status.HTTP_204_NO_CONTENT)

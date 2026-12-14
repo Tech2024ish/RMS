@@ -15,9 +15,10 @@ from domain.reservations.services import (
     create_reservation,
     update_reservation,
 )
+from domain.restaurants.models import Restaurant
 
 from .exceptions import NoTableAvailable
-from .models import FavoriteRestaurant, Review
+from .models import FavoriteDish, FavoriteRestaurant, Review
 from .selectors import (
     bookable_tables,
     booking_end,
@@ -209,6 +210,31 @@ def add_favorite(*, customer, restaurant_id):
 
 def remove_favorite(*, customer, restaurant_id):
     FavoriteRestaurant.objects.filter(customer=customer, restaurant_id=restaurant_id).delete()
+
+
+def add_favorite_dish(*, customer, menu_item_id):
+    """Saves a dish guests can see on a public menu (sold-out dishes included)."""
+    from domain.menu.models import MenuItem
+
+    item = (
+        MenuItem.objects.filter(
+            pk=menu_item_id,
+            hidden_by_admin_at__isnull=True,
+            category__is_active=True,
+            category__restaurant__is_active=True,
+            category__restaurant__review_state=Restaurant.ReviewState.APPROVED,
+        )
+        .select_related("category")
+        .first()
+    )
+    if item is None:
+        raise NotFound()
+    FavoriteDish.objects.get_or_create(customer=customer, menu_item=item)
+    return item
+
+
+def remove_favorite_dish(*, customer, menu_item_id):
+    FavoriteDish.objects.filter(customer=customer, menu_item_id=menu_item_id).delete()
 
 
 # -- reviews -------------------------------------------------------------------------------

@@ -120,7 +120,7 @@ def create_order(
     )
     for requested_item in items:
         menu_item = items_by_id.get(requested_item["menu_item_id"])
-        if menu_item is None or not menu_item.is_available or not menu_item.category.is_active:
+        if not _orderable(menu_item):
             raise ValidationError(
                 {"items": "Each item must be available in this restaurant's active menu."}
             )
@@ -141,6 +141,16 @@ def create_order(
         },
     )
     return order
+
+
+def _orderable(menu_item):
+    """A dish guests can order: on sale, not hidden by an admin, in an active category."""
+    return (
+        menu_item is not None
+        and menu_item.is_available
+        and menu_item.hidden_by_admin_at is None
+        and menu_item.category.is_active
+    )
 
 
 def _create_item(*, order: Order, menu_item: MenuItem, quantity: int) -> OrderItem:
@@ -230,7 +240,7 @@ def add_order_item(
         .filter(pk=menu_item_id, category__restaurant=restaurant)
         .first()
     )
-    if menu_item is None or not menu_item.is_available or not menu_item.category.is_active:
+    if not _orderable(menu_item):
         raise ValidationError({"menu_item_id": "Invalid or unavailable item for this restaurant."})
     order_item = _create_item(order=order, menu_item=menu_item, quantity=quantity)
     _recalculate_totals(order)

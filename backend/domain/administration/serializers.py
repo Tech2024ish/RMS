@@ -2,7 +2,9 @@ from rest_framework import serializers
 
 from domain.audit.models import AuditEvent
 from domain.audit.serializers import AuditEventSerializer
+from domain.customers.models import Review
 from domain.identity.models import User
+from domain.menu.models import MenuCategory, MenuItem
 from domain.platform.models import PlatformSettings, SecurityEvent
 from domain.restaurants.models import Restaurant, RestaurantMembership
 from domain.restaurants.serializers import RESTAURANT_FIELDS, OpeningHoursSerializer
@@ -46,11 +48,13 @@ class AdminUserUpdateSerializer(serializers.Serializer):
     is_platform_admin = serializers.BooleanField(required=False)
 
 
-ADMIN_RESTAURANT_FIELDS = (*RESTAURANT_FIELDS, "owner_id", "owner_email")
+ADMIN_RESTAURANT_FIELDS = (*RESTAURANT_FIELDS, "owner_id", "owner_email", "deactivated_by_admin")
 
 
 class AdminRestaurantSerializer(serializers.ModelSerializer):
     owner_id = serializers.IntegerField(read_only=True)
+    # True when a platform admin deactivated it (the owner cannot reactivate it).
+    deactivated_by_admin = serializers.SerializerMethodField()
     owner_email = serializers.EmailField(source="owner.email", read_only=True)
     opening_hours = OpeningHoursSerializer(many=True, read_only=True)
 
@@ -59,10 +63,89 @@ class AdminRestaurantSerializer(serializers.ModelSerializer):
         fields = ADMIN_RESTAURANT_FIELDS
         read_only_fields = ADMIN_RESTAURANT_FIELDS
 
+    def get_deactivated_by_admin(self, restaurant) -> bool:
+        return restaurant.deactivated_by_admin_at is not None
+
 
 class AdminRestaurantUpdateSerializer(serializers.Serializer):
-    review_state = serializers.ChoiceField(choices=Restaurant.ReviewState.choices)
+    """Change the review state, or deactivate/reactivate the restaurant (one per request)."""
+
+    review_state = serializers.ChoiceField(choices=Restaurant.ReviewState.choices, required=False)
+    is_active = serializers.BooleanField(required=False)
     reason = serializers.CharField(required=False, allow_blank=True, max_length=500)
+
+    def validate(self, attrs):
+        if ("review_state" in attrs) == ("is_active" in attrs):
+            raise serializers.ValidationError("Send either review_state or is_active.")
+        return attrs
+
+
+class ReasonSerializer(serializers.Serializer):
+    reason = serializers.CharField(required=False, allow_blank=True, max_length=500)
+
+
+class AdminReviewSerializer(serializers.ModelSerializer):
+    restaurant_id = serializers.IntegerField(read_only=True)
+    restaurant_name = serializers.CharField(source="restaurant.name", read_only=True)
+    customer_id = serializers.IntegerField(read_only=True)
+    customer_email = serializers.EmailField(source="customer.email", read_only=True)
+    customer_name = serializers.SerializerMethodField()
+    hidden = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Review
+        fields = (
+            "id",
+            "restaurant_id",
+            "restaurant_name",
+            "customer_id",
+            "customer_email",
+            "customer_name",
+            "rating",
+            "comment",
+            "hidden",
+            "created_at",
+        )
+        read_only_fields = fields
+
+    def get_customer_name(self, review) -> str:
+        return f"{review.customer.first_name} {review.customer.last_name}".strip()
+
+    def get_hidden(self, review) -> bool:
+        return review.hidden_at is not None
+
+
+class AdminReviewUpdateSerializer(serializers.Serializer):
+    hidden = serializers.BooleanField()
+
+
+class AdminMenuItemSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = MenuItem
+        fields = ("id", "category_id", "name", "price", "is_available", "hidden")
+        read_only_fields = fields
+
+    hidden = serializers.SerializerMethodField()
+
+    def get_hidden(self, item):
+        return item.hidden_by_admin_at is not None
+
+
+class AdminMenuCategorySerializer(serializers.ModelSerializer):
+    items = AdminMenuItemSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = MenuCategory
+        fields = ("id", "name", "position", "is_active", "items")
+        read_only_fields = fields
+
+
+class ActiveSerializer(serializers.Serializer):
+    is_active = serializers.BooleanField()
+
+
+class HiddenSerializer(serializers.Serializer):
+    hidden = serializers.BooleanField()
 
 
 class AdminMembershipSerializer(serializers.ModelSerializer):

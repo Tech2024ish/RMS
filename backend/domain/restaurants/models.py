@@ -5,6 +5,17 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 
+class RestaurantManager(models.Manager):
+    """Deleted restaurants are gone from the platform: every lookup skips them.
+
+    Restaurant.all_objects still sees them; foreign keys from orders and payments
+    resolve through the base manager, so history keeps its restaurant.
+    """
+
+    def get_queryset(self):
+        return super().get_queryset().filter(deleted_at__isnull=True)
+
+
 class Restaurant(models.Model):
     class ReviewState(models.TextChoices):
         PENDING_REVIEW = "pending_review", "Pending review"
@@ -19,6 +30,10 @@ class Restaurant(models.Model):
     address = models.CharField(max_length=255, blank=True)
     phone = models.CharField(max_length=32, blank=True)
     is_active = models.BooleanField(default=True)
+    # Set when a platform admin deactivates the restaurant: only an admin can reactivate it.
+    deactivated_by_admin_at = models.DateTimeField(null=True, blank=True)
+    # Set when a platform admin deletes it: anonymised and hidden, history kept.
+    deleted_at = models.DateTimeField(null=True, blank=True)
     # Platform review: only approved restaurants are listed to guests.
     review_state = models.CharField(
         max_length=16, choices=ReviewState.choices, default=ReviewState.APPROVED
@@ -63,6 +78,9 @@ class Restaurant(models.Model):
                 name="restaurant_review_state_valid",
             ),
         ]
+
+    objects = RestaurantManager()
+    all_objects = models.Manager()
 
     def __str__(self):
         return self.name

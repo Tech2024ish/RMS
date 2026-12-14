@@ -3,6 +3,7 @@ from decimal import Decimal
 from rest_framework import serializers
 
 from .models import InventoryItem, InventoryMovement
+from .photos import photo_url_for
 
 
 class InventoryItemSerializer(serializers.ModelSerializer):
@@ -10,6 +11,7 @@ class InventoryItemSerializer(serializers.ModelSerializer):
         max_digits=14, decimal_places=3, read_only=True, default=Decimal("0.000")
     )
     restaurant_id = serializers.IntegerField(read_only=True)
+    image_url = serializers.SerializerMethodField()
 
     class Meta:
         model = InventoryItem
@@ -21,10 +23,14 @@ class InventoryItemSerializer(serializers.ModelSerializer):
             "reorder_level",
             "is_active",
             "balance",
+            "image_url",
             "created_at",
             "updated_at",
         )
         read_only_fields = ("id", "restaurant_id", "balance", "created_at", "updated_at")
+
+    def get_image_url(self, item):
+        return photo_url_for(item)
 
     def validate_name(self, value):
         restaurant = self.context["restaurant"]
