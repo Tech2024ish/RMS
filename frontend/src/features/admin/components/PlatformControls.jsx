@@ -216,7 +216,7 @@ export function RestaurantMenuCard({ restaurantId }) {
         icon={hidden ? 'eye' : 'eyeOff'}
         onClick={() =>
           run(
-            () => (kind === 'category' ? actions.setMenuCategoryActive(item.id, hidden) : actions.setMenuItemAvailable(item.id, hidden)),
+            () => (kind === 'category' ? actions.setMenuCategoryActive(item.id, hidden) : actions.setMenuItemHidden(item.id, !hidden)),
             hidden ? k('menuShown') : k('menuHidden'),
           )
         }
@@ -235,7 +235,7 @@ export function RestaurantMenuCard({ restaurantId }) {
       {menu?.map((category) => (
         <div key={category.id}>
           {row('category', category, !category.is_active, category.name, k('dishes', { count: category.items.length }))}
-          {category.items.map((item) => row('item', item, !item.is_available, item.name, formatMoney(item.price)))}
+          {category.items.map((item) => row('item', item, item.hidden, item.name, formatMoney(item.price)))}
         </div>
       ))}
       <ConfirmDialog

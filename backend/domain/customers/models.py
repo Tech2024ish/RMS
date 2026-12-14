@@ -4,6 +4,7 @@ from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
+from domain.menu.models import MenuItem
 from domain.restaurants.models import Restaurant
 
 
@@ -18,6 +19,22 @@ class FavoriteRestaurant(models.Model):
         ordering = ["-created_at", "-id"]
         constraints = [
             models.UniqueConstraint(fields=["customer", "restaurant"], name="favorite_once")
+        ]
+
+
+class FavoriteDish(models.Model):
+    """A dish a guest saved with the heart on the menu."""
+
+    customer = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="favorite_dishes"
+    )
+    menu_item = models.ForeignKey(MenuItem, on_delete=models.CASCADE, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["customer", "menu_item"], name="favorite_dish_once")
         ]
 
 

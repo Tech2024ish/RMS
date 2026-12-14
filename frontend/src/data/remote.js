@@ -194,7 +194,7 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
       // Menu management is owner-only; the team reads the public menu (active, available dishes).
       const menu = await api.get(`/restaurants/${rid}/menu/`)
       categories = menu.categories.map((c) => ({ id: c.id, restaurant: rid, name: c.name, description: c.description, position: c.position, is_active: true }))
-      items = menu.categories.flatMap((c) => c.items.map((i) => ({ ...i, category: c.id, is_available: true })))
+      items = menu.categories.flatMap((c) => c.items.map((i) => ({ ...i, category: c.id })))
     }
     items = items.map((i) => ({ ...i, image: mediaUrl(i.image_url) }))
     const ids = new Set(db().categories.filter((c) => c.restaurant === rid).map((c) => c.id))
@@ -502,6 +502,11 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
       await api.upload(`/menu/items/${id}/photo/`, form)
       await reload(() => loadMenu(rid))
     },
+    linkItemPhoto: async (id, url) => {
+      const rid = ridOf('categories', ridOf('items', id, 'category'), 'restaurant')
+      await api.post(`/menu/items/${id}/photo/`, { url: normalizeLink(url) })
+      await reload(() => loadMenu(rid))
+    },
     removeItemPhoto: async (id) => {
       const rid = ridOf('categories', ridOf('items', id, 'category'), 'restaurant')
       await api.delete(`/menu/items/${id}/photo/`)
@@ -614,6 +619,24 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
       const item = id ? await api.patch(`/restaurants/${rid}/inventory/items/${id}/`, body) : await api.post(`/restaurants/${rid}/inventory/items/`, body)
       await reload(() => loadInventory(rid))
       return item
+    },
+    // Inventory photos: an uploaded file or a link the server downloads; served to the team only.
+    uploadInventoryPhoto: async (itemId, file) => {
+      const rid = ridOf('inventory', itemId)
+      const form = new FormData()
+      form.append('image', file)
+      await api.upload(`/restaurants/${rid}/inventory/items/${itemId}/photo/`, form)
+      await reload(() => loadInventory(rid))
+    },
+    linkInventoryPhoto: async (itemId, url) => {
+      const rid = ridOf('inventory', itemId)
+      await api.post(`/restaurants/${rid}/inventory/items/${itemId}/photo/`, { url: normalizeLink(url) })
+      await reload(() => loadInventory(rid))
+    },
+    removeInventoryPhoto: async (itemId) => {
+      const rid = ridOf('inventory', itemId)
+      await api.delete(`/restaurants/${rid}/inventory/items/${itemId}/photo/`)
+      await reload(() => loadInventory(rid))
     },
     recordMovement: async (itemId, { movement_type, quantity_delta, reference = '', notes = '' }) => {
       const rid = ridOf('inventory', itemId)

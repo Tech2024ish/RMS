@@ -25,6 +25,8 @@ import { addDays, formatDate, formatDateTime, formatNumber, formatShortDate, ful
 import { useT } from '../../../i18n/I18nProvider'
 import { codeLabel } from '../../../i18n/labels'
 import { StockMovementModal } from '../components/StockMovementModal'
+import { PhotoPicker, PrivateImage } from '../components/PhotoPicker'
+import { NO_PHOTO_CHANGE, photoChanged, savePhotoChange } from '../components/photoChange'
 import { DAY_MS, useNow } from '../../../utils/useNow'
 
 export default function InventoryItemPage() {
@@ -38,6 +40,7 @@ export default function InventoryItemPage() {
   const [type, setType] = useState('all')
   const [name, setName] = useState(null)
   const [level, setLevel] = useState(null)
+  const [photo, setPhoto] = useState(NO_PHOTO_CHANGE)
   const now = useNow()
 
   const raw = db.inventory.find((i) => i.id === Number(itemId) && i.restaurant_id === rid)
@@ -121,6 +124,11 @@ export default function InventoryItemPage() {
           </Card>
         </div>
         <div className="stack">
+          {item.image_url && (
+            <Card flush>
+              <PrivateImage src={item.image_url} alt={item.name} className="stock-photo" />
+            </Card>
+          )}
           <Card title={k('details')}>
             <DetailList
               items={[
@@ -154,6 +162,31 @@ export default function InventoryItemPage() {
                     </Button>
                   </div>
                 </Field>
+                <PhotoPicker label={k('photo')} privateSrc={item.image_url} value={photo} onChange={setPhoto} />
+                {photoChanged(photo) && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={async () => {
+                      const ok = await attempt(
+                        () =>
+                          savePhotoChange(
+                            photo,
+                            {
+                              upload: (file) => actions.uploadInventoryPhoto(item.id, file),
+                              link: (url) => actions.linkInventoryPhoto(item.id, url),
+                              remove: () => actions.removeInventoryPhoto(item.id),
+                            },
+                            Boolean(item.image_url),
+                          ),
+                        { toast, success: photo.remove ? k('photoRemoved') : k('photoSaved') },
+                      )
+                      if (ok) setPhoto(NO_PHOTO_CHANGE)
+                    }}
+                  >
+                    {k('savePhoto')}
+                  </Button>
+                )}
                 <div className="row row--between">
                   <Button
                     variant="secondary"

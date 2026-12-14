@@ -121,7 +121,7 @@ export function createAdminActions(getDb, commit) {
     // A restaurant's full menu (hidden dishes included); loaded on demand, not cached.
     loadRestaurantMenu: (rid) => api.get(`/admin/restaurants/${rid}/menu/`),
     setMenuCategoryActive: (id, is_active) => api.patch(`/admin/menu-categories/${id}/`, { is_active }),
-    setMenuItemAvailable: (id, is_available) => api.patch(`/admin/menu-items/${id}/`, { is_available }),
+    setMenuItemHidden: (id, hidden) => api.patch(`/admin/menu-items/${id}/`, { hidden }),
     deleteMenuCategory: (id) => api.delete(`/admin/menu-categories/${id}/`),
     deleteMenuItem: (id) => api.delete(`/admin/menu-items/${id}/`),
     setUserActive: async (uid, is_active) => replace('users', await api.patch(`/admin/users/${uid}/`, { is_active })),

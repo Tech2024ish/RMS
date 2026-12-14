@@ -45,14 +45,20 @@ class MenuItemSerializer(serializers.ModelSerializer):
             "description",
             "price",
             "is_available",
+            "hidden_by_admin",
             "image_url",
             "created_at",
             "updated_at",
         )
         read_only_fields = ("id", "created_at", "updated_at")
 
+    hidden_by_admin = serializers.SerializerMethodField()
+
     def get_image_url(self, item):
         return photo_url_for(item)
+
+    def get_hidden_by_admin(self, item):
+        return item.hidden_by_admin_at is not None
 
     def validate_category(self, category):
         request = self.context["request"]
@@ -66,7 +72,7 @@ class PublicMenuItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = MenuItem
-        fields = ("id", "name", "description", "price", "image_url")
+        fields = ("id", "name", "description", "price", "is_available", "image_url")
 
     def get_image_url(self, item):
         return photo_url_for(item)

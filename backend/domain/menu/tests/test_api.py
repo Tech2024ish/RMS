@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from domain.identity.models import User
@@ -89,7 +90,7 @@ class MenuAPITests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["count"], 1)
 
-    def test_public_menu_excludes_inactive_categories_and_unavailable_items(self):
+    def test_public_menu_lists_sold_out_dishes_but_not_hidden_ones(self):
         hidden_category = MenuCategory.objects.create(
             restaurant=self.restaurant, name="Hidden", is_active=False
         )
@@ -97,11 +98,18 @@ class MenuAPITests(TestCase):
         unavailable = MenuItem.objects.create(
             category=self.category, name="Sold out", price=Decimal("2.00"), is_available=False
         )
+        hidden = MenuItem.objects.create(
+            category=self.category,
+            name="Hidden by admin",
+            price=Decimal("2.00"),
+            hidden_by_admin_at=timezone.now(),
+        )
         response = self.client.get(f"/api/v1/restaurants/{self.restaurant.id}/menu/")
         self.assertEqual(response.status_code, 200)
         body = response.json()
         self.assertNotIn("owner", body)
         self.assertEqual(len(body["categories"]), 1)
-        item_names = [item["name"] for item in body["categories"][0]["items"]]
-        self.assertNotIn(unavailable.name, item_names)
-        self.assertIn("Burger", item_names)
+        items = {item["name"]: item for item in body["categories"][0]["items"]}
+        self.assertFalse(items[unavailable.name]["is_available"])
+        self.assertTrue(items["Burger"]["is_available"])
+        self.assertNotIn(hidden.name, items)

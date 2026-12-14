@@ -334,16 +334,18 @@ def set_menu_category_active(*, actor, category, is_active):
 
 
 @transaction.atomic
-def set_menu_item_available(*, actor, item, is_available):
-    if item.is_available != is_available:
-        item.is_available = is_available
-        item.save(update_fields=["is_available", "updated_at"])
+def set_menu_item_hidden(*, actor, item, hidden):
+    """Hides a dish from guests (a separate flag from the owner's 'available' switch, so
+    the owner cannot undo it) or shows it again."""
+    if (item.hidden_by_admin_at is not None) != hidden:
+        item.hidden_by_admin_at = timezone.now() if hidden else None
+        item.save(update_fields=["hidden_by_admin_at", "updated_at"])
         _menu_audit(
             actor=actor,
             restaurant=item.category.restaurant,
             kind="item",
             target=item,
-            change="shown" if is_available else "hidden",
+            change="hidden" if hidden else "shown",
         )
     return item
 

@@ -235,9 +235,21 @@ class MenuModerationTests(ControlsTestCase):
         self.assertEqual(menu[0]["items"][0]["name"], "Brochette")
 
         item = f"admin/menu-items/{self.dish.id}/"
-        self.assertFalse(self.call("patch", item, {"is_available": False}).json()["is_available"])
+        self.assertTrue(self.call("patch", item, {"hidden": True}).json()["hidden"])
         self.dish.refresh_from_db()
-        self.assertFalse(self.dish.is_available)
+        self.assertIsNotNone(self.dish.hidden_by_admin_at)
+        self.assertTrue(self.dish.is_available)  # the owner's own switch is untouched
+        public = self.client.get(f"/api/v1/restaurants/{self.restaurant.id}/menu/").json()
+        self.assertEqual(public["categories"][0]["items"], [])
+
+        # The owner cannot bring it back by switching the dish on.
+        owner_item = f"menu/items/{self.dish.id}/"
+        self.call("patch", owner_item, {"is_available": True}, user=self.owner)
+        self.dish.refresh_from_db()
+        self.assertIsNotNone(self.dish.hidden_by_admin_at)
+        self.assertTrue(self.call("get", owner_item, user=self.owner).json()["hidden_by_admin"])
+        self.assertFalse(self.call("patch", item, {"hidden": False}).json()["hidden"])
+        self.assertTrue(self.call("patch", item, {"hidden": True}).json()["hidden"])
         category = f"admin/menu-categories/{self.category.id}/"
         self.assertFalse(self.call("patch", category, {"is_active": False}).json()["is_active"])
         self.assertTrue(self.call("patch", category, {"is_active": True}).json()["is_active"])
@@ -250,7 +262,9 @@ class MenuModerationTests(ControlsTestCase):
                 "metadata__change", flat=True
             )
         )
-        self.assertEqual(sorted(changes), ["deleted", "deleted", "hidden", "hidden", "shown"])
+        self.assertEqual(
+            sorted(changes), ["deleted", "deleted", "hidden", "hidden", "hidden", "shown", "shown"]
+        )
 
     def test_past_orders_keep_deleted_dishes(self):
         order = Order.objects.create(restaurant=self.restaurant, status=Order.Status.COMPLETED)

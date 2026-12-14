@@ -1,8 +1,9 @@
+from common.remote_images import photo_from_request
 from django.http import Http404, HttpResponse
 from django.views.decorators.http import require_GET
 from rest_framework import viewsets
 from rest_framework.decorators import action
-from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
 from .models import MenuItemPhoto
@@ -51,15 +52,16 @@ class MenuItemViewSet(viewsets.ModelViewSet):
         detail=True,
         methods=["post", "delete"],
         url_path="photo",
-        parser_classes=[MultiPartParser, FormParser],
+        parser_classes=[MultiPartParser, FormParser, JSONParser],
     )
     def photo(self, request, pk=None):
-        """POST a photo as multipart ``image`` to set the dish photo (owner); DELETE removes it."""
+        """POST a multipart ``image``, or a ``url`` to download it from, to set the dish
+        photo (owner); DELETE removes it."""
         item = self.get_object()
         if request.method == "DELETE":
             remove_item_photo(item=item)
         else:
-            set_item_photo(item=item, upload=request.FILES.get("image"))
+            set_item_photo(item=item, upload=photo_from_request(request))
         return Response(MenuItemSerializer(item, context={"request": request}).data)
 
 

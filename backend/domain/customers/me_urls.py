@@ -2,6 +2,7 @@ from django.urls import path
 
 from .views import (
     MyFavoriteDetailView,
+    MyFavoriteDishView,
     MyFavoritesView,
     MyOrderDetailView,
     MyOrdersView,
@@ -33,6 +34,11 @@ urlpatterns = [
         "favorites/<int:restaurant_id>/",
         MyFavoriteDetailView.as_view(),
         name="my-favorite-detail",
+    ),
+    path(
+        "favorite-dishes/<int:menu_item_id>/",
+        MyFavoriteDishView.as_view(),
+        name="my-favorite-dish",
     ),
     path("reviews/", MyReviewsView.as_view(), name="my-reviews"),
     path("reviews/<int:review_id>/", MyReviewDetailView.as_view(), name="my-review-detail"),
