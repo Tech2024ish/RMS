@@ -46,7 +46,7 @@ from .serializers import (
     AdminReviewUpdateSerializer,
     AdminUserSerializer,
     AdminUserUpdateSerializer,
-    AvailableSerializer,
+    HiddenSerializer,
     PlatformSettingsSerializer,
     ReasonSerializer,
     SecurityEventSerializer,
@@ -60,7 +60,7 @@ from .services import (
     delete_user,
     remove_membership,
     set_menu_category_active,
-    set_menu_item_available,
+    set_menu_item_hidden,
     set_restaurant_active,
     set_review_hidden,
     set_review_state,
@@ -230,7 +230,7 @@ class MenuCategoryDetailView(APIView):
 
 
 class MenuItemDetailView(APIView):
-    """PATCH {is_available} hides or shows a dish; DELETE removes it."""
+    """PATCH {hidden} hides or shows a dish for guests; DELETE removes it."""
 
     permission_classes = [IsPlatformAdmin]
     http_method_names = ["patch", "delete", "options"]
@@ -247,12 +247,12 @@ class MenuItemDetailView(APIView):
         return item
 
     def patch(self, request, item_id):
-        serializer = AvailableSerializer(data=request.data)
+        serializer = HiddenSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        item = set_menu_item_available(
+        item = set_menu_item_hidden(
             actor=request.user, item=self._item(item_id), **serializer.validated_data
         )
-        return Response({"id": item.pk, "is_available": item.is_available})
+        return Response({"id": item.pk, "hidden": item.hidden_by_admin_at is not None})
 
     def delete(self, request, item_id):
         delete_menu_item(actor=request.user, item=self._item(item_id))

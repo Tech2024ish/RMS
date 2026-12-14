@@ -278,7 +278,7 @@ export function CustomerDataScope({ children }) {
   }, [customer, customerActions, toast])
 
   const value = useMemo(() => {
-    const user = customer ? { ...customer, kind: 'customer', favorites: customerDb.favorites, preferences: customerDb.preferences } : null
+    const user = customer ? { ...customer, kind: 'customer', favorites: customerDb.favorites, favoriteDishes: customerDb.favoriteDishes, preferences: customerDb.preferences } : null
     customerDb.users = user ? [user] : []
     return { ...parent, db: customerDb, user, actions: { ...parent.actions, ...customerActions } }
   }, [parent, customer, customerActions, version]) // eslint-disable-line react-hooks/exhaustive-deps

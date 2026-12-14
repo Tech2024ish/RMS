@@ -34,7 +34,10 @@ def active_restaurant_with_menu(*, restaurant_id):
 
     categories = MenuCategory.objects.filter(is_active=True).prefetch_related(
         Prefetch(
-            "items", queryset=MenuItem.objects.filter(is_available=True), to_attr="public_items"
+            # Sold-out dishes are listed (marked unavailable); dishes hidden by an admin are not.
+            "items",
+            queryset=MenuItem.objects.filter(hidden_by_admin_at__isnull=True),
+            to_attr="public_items",
         )
     )
     return (

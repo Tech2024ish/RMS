@@ -8,7 +8,9 @@ from django.db.models import Sum
 from django.test import TestCase
 
 from domain.inventory.models import InventoryMovement
-from domain.menu.models import MenuItem
+from domain.menu.models import MenuItem, MenuItemPhoto
+from domain.menu.photos import set_item_photo
+from domain.restaurants.management.commands.seed_demo_data import placeholder_photo
 from domain.restaurants.models import Restaurant
 
 
@@ -78,3 +80,25 @@ class SeedDemoDataTests(TestCase):
 
         self.assertEqual(Restaurant.objects.filter(name="Kigali Heights Grill").count(), 1)
         self.assertEqual(Restaurant.objects.get(name="Kigali Heights Grill").owner, new_owner)
+
+    def test_dishes_get_placeholder_photos_but_uploaded_photos_are_kept(self):
+        seed("--password", "seed-pass-123", "--no-photos")
+        self.assertFalse(MenuItemPhoto.objects.exists())
+
+        uploaded = MenuItem.objects.get(name="Sambusa Trio")
+        set_item_photo(item=uploaded, upload=placeholder_photo("Uploaded", "Mine"))
+        uploaded_bytes = MenuItemPhoto.objects.get(item=uploaded).data
+
+        seed()
+
+        self.assertEqual(MenuItemPhoto.objects.count(), MenuItem.objects.count())
+        self.assertFalse(MenuItem.objects.filter(photo_updated_at__isnull=True).exists())
+        self.assertEqual(
+            bytes(MenuItemPhoto.objects.get(item=uploaded).data), bytes(uploaded_bytes)
+        )
+        photo = MenuItemPhoto.objects.get(item__name="Isombe")
+        self.assertEqual((photo.content_type, photo.width, photo.height), ("image/jpeg", 800, 600))
+
+        stamp = MenuItem.objects.get(name="Isombe").photo_updated_at
+        seed()
+        self.assertEqual(MenuItem.objects.get(name="Isombe").photo_updated_at, stamp)

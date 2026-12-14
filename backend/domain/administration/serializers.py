@@ -122,8 +122,13 @@ class AdminReviewUpdateSerializer(serializers.Serializer):
 class AdminMenuItemSerializer(serializers.ModelSerializer):
     class Meta:
         model = MenuItem
-        fields = ("id", "category_id", "name", "price", "is_available")
+        fields = ("id", "category_id", "name", "price", "is_available", "hidden")
         read_only_fields = fields
+
+    hidden = serializers.SerializerMethodField()
+
+    def get_hidden(self, item):
+        return item.hidden_by_admin_at is not None
 
 
 class AdminMenuCategorySerializer(serializers.ModelSerializer):
@@ -139,8 +144,8 @@ class ActiveSerializer(serializers.Serializer):
     is_active = serializers.BooleanField()
 
 
-class AvailableSerializer(serializers.Serializer):
-    is_available = serializers.BooleanField()
+class HiddenSerializer(serializers.Serializer):
+    hidden = serializers.BooleanField()
 
 
 class AdminMembershipSerializer(serializers.ModelSerializer):

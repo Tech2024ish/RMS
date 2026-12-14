@@ -1,11 +1,15 @@
 from common.pagination import StandardResultsSetPagination
+from common.remote_images import photo_from_request
+from django.http import HttpResponse
 from rest_framework import status
 from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import InventoryMovement
+from .models import InventoryItemPhoto, InventoryMovement
 from .permissions import InventoryPermission
+from .photos import remove_inventory_photo, set_inventory_photo
 from .selectors import (
     item_for_restaurant,
     items_for_restaurant,
@@ -107,6 +111,43 @@ class InventoryItemMovementsView(RestaurantInventoryItemsView):
             **serializer.validated_data,
         )
         return Response(InventoryMovementSerializer(movement).data, status=status.HTTP_201_CREATED)
+
+
+class InventoryItemPhotoView(RestaurantInventoryItemsView):
+    """GET the item photo (whole team); POST a multipart ``image`` or a ``url`` to download
+    it from, or DELETE it (owners and managers)."""
+
+    http_method_names = ["get", "post", "delete", "head", "options"]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def _item(self, request, restaurant_id, item_id, write=False):
+        restaurant = self._restaurant(request, restaurant_id, write=write)
+        item = item_for_restaurant(restaurant=restaurant, item_id=item_id)
+        if item is None:
+            raise NotFound()
+        return restaurant, item
+
+    def get(self, request, restaurant_id, item_id):
+        _, item = self._item(request, restaurant_id, item_id)
+        photo = InventoryItemPhoto.objects.filter(item=item).first()
+        if photo is None:
+            raise NotFound()
+        response = HttpResponse(bytes(photo.data), content_type=photo.content_type)
+        response["Cache-Control"] = "private, max-age=86400"
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
+
+    def post(self, request, restaurant_id, item_id):
+        restaurant, item = self._item(request, restaurant_id, item_id, write=True)
+        set_inventory_photo(item=item, upload=photo_from_request(request), actor=request.user)
+        item = item_for_restaurant(restaurant=restaurant, item_id=item.pk)
+        return Response(InventoryItemSerializer(item).data)
+
+    def delete(self, request, restaurant_id, item_id):
+        restaurant, item = self._item(request, restaurant_id, item_id, write=True)
+        remove_inventory_photo(item=item, actor=request.user)
+        item = item_for_restaurant(restaurant=restaurant, item_id=item.pk)
+        return Response(InventoryItemSerializer(item).data)
 
 
 def _active_filter(value):

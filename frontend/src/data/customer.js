@@ -25,6 +25,8 @@ export const createCustomerDb = () => ({
   memberships: [],
   /** Restaurant ids the signed-in guest saved. */
   favorites: [],
+  /** Menu item ids the signed-in guest saved with the heart on a menu. */
+  favoriteDishes: [],
   /** { cuisines: [], notifications: {...} } from /auth/me/preferences/ */
   preferences: null,
   /** rid → public reviews */
@@ -59,7 +61,7 @@ export function createCustomerActions(getDb, getUser, commit) {
     const categories = menu.categories.map((c) => ({ id: c.id, restaurant: rid, name: c.name, description: c.description, position: c.position, is_active: true }))
     const ids = new Set(categories.map((c) => c.id))
     db().categories = [...db().categories.filter((c) => c.restaurant !== rid), ...categories]
-    db().items = [...db().items.filter((i) => !ids.has(i.category)), ...menu.categories.flatMap((c) => c.items.map((i) => ({ ...i, image: mediaUrl(i.image_url), category: c.id, is_available: true })))]
+    db().items = [...db().items.filter((i) => !ids.has(i.category)), ...menu.categories.flatMap((c) => c.items.map((i) => ({ ...i, image: mediaUrl(i.image_url), category: c.id })))]
     db().menusLoaded[rid] = true
     commit()
   }
@@ -96,6 +98,7 @@ export function createCustomerActions(getDb, getUser, commit) {
       api.get('/me/reviews/', { page_size: 100 }),
     ])
     db().favorites = favorites.restaurant_ids
+    db().favoriteDishes = favorites.dish_ids ?? []
     db().preferences = preferences
     setPayments(payments)
     db().myReviews = reviews.results
@@ -174,6 +177,14 @@ export function createCustomerActions(getDb, getUser, commit) {
       if (saved) await api.delete(`/me/favorites/${rid}/`)
       else await api.put(`/me/favorites/${rid}/`)
       db().favorites = saved ? db().favorites.filter((x) => x !== rid) : [...db().favorites, rid]
+      commit()
+    },
+    toggleFavoriteDish: async (itemId) => {
+      me()
+      const saved = db().favoriteDishes.includes(itemId)
+      if (saved) await api.delete(`/me/favorite-dishes/${itemId}/`)
+      else await api.put(`/me/favorite-dishes/${itemId}/`)
+      db().favoriteDishes = saved ? db().favoriteDishes.filter((x) => x !== itemId) : [...db().favoriteDishes, itemId]
       commit()
     },
     /** Favourite cuisines and notification choices (PATCH /auth/me/preferences/). */

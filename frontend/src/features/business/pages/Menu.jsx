@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Badge,
   Button,
@@ -9,7 +9,6 @@ import {
   DropdownMenu,
   EmptyState,
   Field,
-  Icon,
   Input,
   Modal,
   PageHeader,
@@ -30,6 +29,8 @@ import { itemSales, menuCategories, menuItems, ordersInRange } from '../../../da
 import { cx } from '../../../utils/cx'
 import { addDays, formatDate, formatMoney, toISODate, today } from '../../../utils/format'
 import { useT } from '../../../i18n/I18nProvider'
+import { PhotoPicker } from '../components/PhotoPicker'
+import { NO_PHOTO_CHANGE, savePhotoChange } from '../components/photoChange'
 import { translate } from '../../../i18n/runtime'
 
 // Field limits of the menu API (backend/domain/menu/models.py).
@@ -100,7 +101,7 @@ function DishEditor({ open, onClose, dish, categories, defaultCategory }) {
     }),
   )
   // Photo changes are sent after the dish itself is saved (a new dish needs its id first).
-  const [photo, setPhoto] = useState({ file: null, remove: false })
+  const [photo, setPhoto] = useState(NO_PHOTO_CHANGE)
   // Once saved, a retry (e.g. after a refused photo) updates the dish instead of adding it twice.
   const [savedId, setSavedId] = useState(dish?.id)
   const submit = form.handleSubmit(async (values) => {
@@ -108,8 +109,15 @@ function DishEditor({ open, onClose, dish, categories, defaultCategory }) {
       async () => {
         const item = await actions.saveItem(values, savedId)
         setSavedId(item.id)
-        if (photo.file) await actions.uploadItemPhoto(item.id, photo.file)
-        else if (photo.remove && dish?.image) await actions.removeItemPhoto(item.id)
+        await savePhotoChange(
+          photo,
+          {
+            upload: (file) => actions.uploadItemPhoto(item.id, file),
+            link: (url) => actions.linkItemPhoto(item.id, url),
+            remove: () => actions.removeItemPhoto(item.id),
+          },
+          Boolean(dish?.image),
+        )
         return item
       },
       {
@@ -144,14 +152,18 @@ function DishEditor({ open, onClose, dish, categories, defaultCategory }) {
         <Field label={k('f.description')} hint={k('dishDescriptionHint')}>
           <Textarea rows={3} {...form.bind('description')} />
         </Field>
-        <DishPhotoPicker
+        <PhotoPicker
+          label={k('f.photo')}
+          hint={k('photoHint')}
+          pending={k('photoPending')}
+          icon="utensils"
           current={dish?.image}
           value={photo}
           onChange={(next) => {
             setPhoto(next)
-            form.setErrors((e) => ({ ...e, image: undefined }))
+            form.setErrors((e) => ({ ...e, image: undefined, url: undefined }))
           }}
-          error={form.errors.image}
+          error={form.errors.image || form.errors.url}
         />
         <div className="form-grid form-grid--2">
           <Field label={k('f.price')} required error={form.errors.price}>
@@ -172,59 +184,6 @@ function DishEditor({ open, onClose, dish, categories, defaultCategory }) {
         </div>
       </form>
     </Drawer>
-  )
-}
-
-const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp']
-const PHOTO_MAX_BYTES = 5 * 1024 * 1024
-
-/** Choose, replace or remove a dish photo. The change is applied when the dish is saved. */
-function DishPhotoPicker({ current, value, onChange, error }) {
-  const { t, k } = useT('business.menu')
-  const input = useRef(null)
-  const [preview, setPreview] = useState(null)
-  const [problem, setProblem] = useState('')
-  useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview])
-
-  const choose = (e) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    if (!PHOTO_TYPES.includes(file.type)) return setProblem(k('photoType'))
-    if (file.size > PHOTO_MAX_BYTES) return setProblem(k('photoSize'))
-    setProblem('')
-    setPreview(URL.createObjectURL(file))
-    onChange({ file, remove: false })
-  }
-  const clear = () => {
-    setProblem('')
-    setPreview(null)
-    onChange({ file: null, remove: true })
-  }
-
-  const shown = preview ?? (value.remove ? null : current)
-  return (
-    <Field label={k('f.photo')} hint={k('photoHint')} error={problem || error}>
-      <div className="dish-photo-picker">
-        <div className="dish-photo-picker__preview">
-          {shown ? <img src={shown} alt="" /> : <Icon name="utensils" size={24} />}
-        </div>
-        <input ref={input} type="file" accept={PHOTO_TYPES.join(',')} hidden onChange={choose} />
-        <div className="stack" style={{ '--gap': '8px' }}>
-          <div className="row" style={{ '--gap': '8px', flexWrap: 'wrap' }}>
-            <Button variant="secondary" size="sm" icon="upload" onClick={() => input.current?.click()}>
-              {shown ? k('replacePhoto') : k('addPhoto')}
-            </Button>
-            {shown && (
-              <Button variant="ghost" size="sm" icon="trash" onClick={clear}>
-                {t('ui.remove')}
-              </Button>
-            )}
-          </div>
-          {(value.file || (value.remove && current)) && <p className="text-xs text-subtle">{k('photoPending')}</p>}
-        </div>
-      </div>
-    </Field>
   )
 }
 
@@ -411,6 +370,11 @@ export default function Menu() {
                         />
                       )}
                     </div>
+                    {dish.hidden_by_admin && (
+                      <span title={k('hiddenByAdminHint')}>
+                        <Badge tone="warning">{k('hiddenByAdmin')}</Badge>
+                      </span>
+                    )}
                     <p className="dish-card__desc">{dish.description}</p>
                     <p className="text-xs text-subtle">{categories.find((c) => c.id === dish.category)?.name} · {k('soldIn30', { count: sales.get(dish.id)?.quantity_sold ?? 0 })}</p>
                     <div className="dish-card__foot">
