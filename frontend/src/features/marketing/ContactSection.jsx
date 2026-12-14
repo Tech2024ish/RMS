@@ -6,9 +6,9 @@
  * inbox, which platform admins read under Admin → Messages.
  */
 import { useState } from 'react'
-import { Alert, Button, Field, Icon, Input, Select, Textarea } from '../../components/ui'
+import { Alert, Button, Field, Icon, Input, Textarea } from '../../components/ui'
 import { useI18n } from '../../i18n/I18nProvider'
-import { CONTACT_DETAILS, CONTACT_LIMITS, CONTACT_TOPICS, contactMailto, createContactController, emptyContact, initialContactState, sendContact } from './contact'
+import { CONTACT_DETAILS, CONTACT_LIMITS, contactMailto, createContactController, emptyContact, initialContactState, sendContact } from './contact'
 
 const mapsUrl = (place) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}`
 
@@ -100,15 +100,6 @@ export default function ContactSection() {
               </Field>
             </div>
 
-            <div className="contact__row">
-              <Field label={optional(t('landing.contact.fields.phone'))} error={error('phone')}>
-                <Input type="tel" autoComplete="tel" value={values.phone} onChange={change('phone')} maxLength={CONTACT_LIMITS.phone} placeholder="+250 7XX XXX XXX" {...control} />
-              </Field>
-              <Field label={t('landing.contact.fields.topic')} error={error('topic')}>
-                <Select value={values.topic} onChange={change('topic')} options={CONTACT_TOPICS.map((value) => ({ value, label: t(`landing.contact.topics.${value}`) }))} {...control} />
-              </Field>
-            </div>
-
             <Field label={optional(t('landing.contact.fields.subject'))} error={error('subject')}>
               <Input value={values.subject} onChange={change('subject')} maxLength={CONTACT_LIMITS.subject} placeholder={t('landing.contact.placeholders.subject')} {...control} />
             </Field>
@@ -119,7 +110,7 @@ export default function ContactSection() {
               error={error('message')}
               hint={t('landing.contact.count', { count: values.message.trim().length, max: CONTACT_LIMITS.message })}
             >
-              <Textarea rows={5} value={values.message} onChange={change('message')} readOnly={submitting} maxLength={CONTACT_LIMITS.message} placeholder={t('landing.contact.placeholders.message')} />
+              <Textarea rows={3} value={values.message} onChange={change('message')} readOnly={submitting} maxLength={CONTACT_LIMITS.message} placeholder={t('landing.contact.placeholders.message')} />
             </Field>
 
             {state.status === 'success' && (
