@@ -32,6 +32,15 @@ def create_restaurant(*, owner, **data):
 
 @transaction.atomic
 def update_restaurant(*, restaurant, actor, **data):
+    if data.get("is_active") and not restaurant.is_active and restaurant.deactivated_by_admin_at:
+        raise ValidationError(
+            {
+                "is_active": [
+                    "A platform administrator deactivated this restaurant. "
+                    "Contact RMS support to reactivate it."
+                ]
+            }
+        )
     if "image_url" in data and restaurant.cover_updated_at:
         if is_cover_url(data["image_url"], restaurant):
             del data["image_url"]  # the uploaded cover sent back unchanged

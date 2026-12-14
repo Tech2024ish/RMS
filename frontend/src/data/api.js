@@ -221,7 +221,8 @@ export const api = {
   put: (path, body) => request('PUT', path, { body }),
   /** POST a FormData body as multipart/form-data (file uploads). */
   upload: (path, formData) => request('POST', path, { body: formData }),
-  delete: (path) => request('DELETE', path),
+  /** body is optional (e.g. a reason recorded in the audit log). */
+  delete: (path, body) => request('DELETE', path, body ? { body } : {}),
   getAll,
 }
 

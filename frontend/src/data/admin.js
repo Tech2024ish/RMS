@@ -23,6 +23,7 @@ export const createAdminDb = () => ({
   audit: [],
   security: [],
   messages: [],
+  reviews: [],
   categories: [],
   items: [],
   tables: [],
@@ -46,7 +47,7 @@ export function createAdminActions(getDb, commit) {
     commit()
     try {
       const since = daysAgo(ADMIN_HISTORY_DAYS)
-      const [users, restaurants, memberships, orders, payments, refunds, reservations, audit, security, messages, settings] = await Promise.all([
+      const [users, restaurants, memberships, orders, payments, refunds, reservations, audit, security, messages, reviews, settings] = await Promise.all([
         api.getAll('/admin/users/'),
         api.getAll('/admin/restaurants/'),
         api.getAll('/admin/memberships/'),
@@ -57,6 +58,7 @@ export function createAdminActions(getDb, commit) {
         api.getAll('/admin/audit-events/', { since: daysAgo(AUDIT_DAYS) }),
         api.getAll('/admin/security-events/'),
         api.getAll('/admin/messages/'),
+        api.getAll('/admin/reviews/'),
         api.get('/admin/settings/'),
       ])
       db().users = users
@@ -73,6 +75,7 @@ export function createAdminActions(getDb, commit) {
       db().audit = audit
       db().security = security
       db().messages = messages
+      db().reviews = reviews
       db().settings = settings
       db().loaded = true
     } catch (err) {
@@ -93,6 +96,34 @@ export function createAdminActions(getDb, commit) {
   return {
     loadAdmin: loadAll,
     setRestaurantReview: async (rid, review_state, reason = '') => replace('restaurants', await api.patch(`/admin/restaurants/${rid}/`, { review_state, reason }), (r) => mapRestaurant(r)),
+    /** Admin deactivation: hidden from guests, no new orders or bookings; only an admin can undo it. */
+    setRestaurantActive: async (rid, is_active, reason = '') => replace('restaurants', await api.patch(`/admin/restaurants/${rid}/`, { is_active, reason }), (r) => mapRestaurant(r)),
+    /** Permanent: the restaurant leaves the platform; its orders, payments and audit history stay. */
+    deleteRestaurant: async (rid, reason = '') => {
+      await api.delete(`/admin/restaurants/${rid}/`, { reason })
+      db().restaurants = db().restaurants.filter((r) => r.id !== rid)
+      db().memberships = db().memberships.filter((m) => m.restaurant_id !== rid)
+      db().reviews = db().reviews.filter((r) => r.restaurant_id !== rid)
+      commit()
+    },
+    /** Takes one person's access to one restaurant away (never the owner's). */
+    removeMembership: async (id) => {
+      await api.delete(`/admin/memberships/${id}/`)
+      db().memberships = db().memberships.filter((m) => m.id !== id)
+      commit()
+    },
+    setReviewHidden: async (id, hidden) => replace('reviews', await api.patch(`/admin/reviews/${id}/`, { hidden })),
+    deleteReview: async (id) => {
+      await api.delete(`/admin/reviews/${id}/`)
+      db().reviews = db().reviews.filter((r) => r.id !== id)
+      commit()
+    },
+    // A restaurant's full menu (hidden dishes included); loaded on demand, not cached.
+    loadRestaurantMenu: (rid) => api.get(`/admin/restaurants/${rid}/menu/`),
+    setMenuCategoryActive: (id, is_active) => api.patch(`/admin/menu-categories/${id}/`, { is_active }),
+    setMenuItemAvailable: (id, is_available) => api.patch(`/admin/menu-items/${id}/`, { is_available }),
+    deleteMenuCategory: (id) => api.delete(`/admin/menu-categories/${id}/`),
+    deleteMenuItem: (id) => api.delete(`/admin/menu-items/${id}/`),
     setUserActive: async (uid, is_active) => replace('users', await api.patch(`/admin/users/${uid}/`, { is_active })),
     /** Permanent: the backend erases the account; its orders and audit history stay, anonymised. */
     deleteUser: async (uid) => {

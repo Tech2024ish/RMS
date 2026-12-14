@@ -38,6 +38,8 @@ const STATUS = {
   low: ['warning'],
   out: ['danger'],
   archived: ['neutral'],
+  hidden: ['warning'],
+  visible: ['success'],
   approved: ['success'],
   pending_review: ['warning'],
   suspended: ['danger'],
