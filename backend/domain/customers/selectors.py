@@ -11,7 +11,7 @@ from domain.reservations.models import Reservation
 from domain.reservations.services import BLOCKING_STATUSES
 from domain.restaurants.models import Restaurant, RestaurantTable
 
-from .models import FavoriteRestaurant, Review
+from .models import FavoriteDish, FavoriteRestaurant, Review
 
 # Bookable start times when a restaurant has not set opening hours.
 SLOT_TIMES = tuple(time(hour, minute) for hour in range(11, 22) for minute in (0, 30))
@@ -156,6 +156,21 @@ def payments_for_customer(*, customer):
 
 def favorites_for_customer(*, customer):
     return FavoriteRestaurant.objects.filter(customer=customer).select_related("restaurant")
+
+
+def favorite_dishes_for_customer(*, customer):
+    """Saved dishes guests can still see on a public menu, newest first (sold-out ones included)."""
+    return (
+        FavoriteDish.objects.filter(
+            customer=customer,
+            menu_item__hidden_by_admin_at__isnull=True,
+            menu_item__category__is_active=True,
+            menu_item__category__restaurant__is_active=True,
+            menu_item__category__restaurant__review_state=Restaurant.ReviewState.APPROVED,
+        )
+        .select_related("menu_item__category__restaurant")
+        .order_by("-created_at", "-id")
+    )
 
 
 def reviews_for_restaurant(*, restaurant):

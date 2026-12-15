@@ -43,6 +43,33 @@ class FavoriteDishTests(TestCase):
         )
         self.assertEqual(self.favorites()["dish_ids"], [self.sold_out.pk])
 
+    def test_favourites_list_saved_dishes_with_their_restaurant(self):
+        self.client.put(f"/api/v1/me/favorite-dishes/{self.dish.pk}/")
+        self.client.put(f"/api/v1/me/favorite-dishes/{self.sold_out.pk}/")
+        dishes = self.favorites()["dishes"]
+        # Newest first; sold-out dishes stay listed.
+        self.assertEqual([d["name"] for d in dishes], ["Sambaza", "Isombe"])
+        self.assertEqual(
+            dishes[0],
+            {
+                "id": self.sold_out.pk,
+                "name": "Sambaza",
+                "description": "",
+                "price": "8.00",
+                "is_available": False,
+                "image_url": "",
+                "restaurant_id": self.restaurant.pk,
+                "restaurant_name": "Garden",
+                "currency": self.restaurant.currency,
+            },
+        )
+        # A dish hidden by RMS after it was saved drops off the list.
+        self.dish.hidden_by_admin_at = timezone.now()
+        self.dish.save()
+        data = self.favorites()
+        self.assertEqual(data["dish_ids"], [self.sold_out.pk])
+        self.assertEqual([d["id"] for d in data["dishes"]], [self.sold_out.pk])
+
     def test_dishes_guests_cannot_see_cannot_be_saved(self):
         self.dish.hidden_by_admin_at = timezone.now()
         self.dish.save()
