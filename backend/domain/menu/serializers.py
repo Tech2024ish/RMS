@@ -1,9 +1,11 @@
 from rest_framework import serializers
 
+from domain.inventory.models import InventoryItem
 from domain.restaurants.models import Restaurant
 
 from .models import MenuCategory, MenuItem
 from .photos import photo_url_for
+from .stock import in_stock, missing_ingredients
 
 
 class MenuCategorySerializer(serializers.ModelSerializer):
@@ -35,6 +37,11 @@ class MenuItemSerializer(serializers.ModelSerializer):
         queryset=MenuCategory.objects.select_related("restaurant")
     )
     image_url = serializers.SerializerMethodField()
+    # Stock items the dish is made from; they must belong to the dish's restaurant.
+    ingredients = serializers.PrimaryKeyRelatedField(
+        many=True, queryset=InventoryItem.objects.all(), required=False
+    )
+    out_of_stock_ingredients = serializers.SerializerMethodField()
 
     class Meta:
         model = MenuItem
@@ -47,6 +54,8 @@ class MenuItemSerializer(serializers.ModelSerializer):
             "is_available",
             "hidden_by_admin",
             "image_url",
+            "ingredients",
+            "out_of_stock_ingredients",
             "created_at",
             "updated_at",
         )
@@ -56,6 +65,24 @@ class MenuItemSerializer(serializers.ModelSerializer):
 
     def get_image_url(self, item):
         return photo_url_for(item)
+
+    def get_out_of_stock_ingredients(self, item):
+        """Names of linked stock items with nothing on hand (the dish shows as sold out)."""
+        return [i.name for i in missing_ingredients(item)]
+
+    def validate(self, attrs):
+        category = attrs.get("category") or getattr(self.instance, "category", None)
+        if "ingredients" in attrs:
+            ingredients = attrs["ingredients"]
+        elif self.instance is not None:
+            ingredients = list(self.instance.ingredients.all())
+        else:
+            ingredients = []
+        if category and any(i.restaurant_id != category.restaurant_id for i in ingredients):
+            raise serializers.ValidationError(
+                {"ingredients": "Ingredients must be stock items of the dish's restaurant."}
+            )
+        return attrs
 
     def get_hidden_by_admin(self, item):
         return item.hidden_by_admin_at is not None
@@ -69,6 +96,8 @@ class MenuItemSerializer(serializers.ModelSerializer):
 
 class PublicMenuItemSerializer(serializers.ModelSerializer):
     image_url = serializers.SerializerMethodField()
+    # Offered by the owner and every linked stock item in stock.
+    is_available = serializers.SerializerMethodField()
 
     class Meta:
         model = MenuItem
@@ -76,6 +105,9 @@ class PublicMenuItemSerializer(serializers.ModelSerializer):
 
     def get_image_url(self, item):
         return photo_url_for(item)
+
+    def get_is_available(self, item):
+        return in_stock(item)
 
 
 class PublicMenuCategorySerializer(serializers.ModelSerializer):

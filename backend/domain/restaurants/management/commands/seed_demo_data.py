@@ -13,6 +13,8 @@ Seeded dishes without a photo get a generated placeholder (a coloured card with 
 and a food icon: a cup for drinks, a fork and knife otherwise). Photos that were uploaded
 are never replaced. Use --no-photos to skip, or --replace-photos to redraw the placeholders
 of the seeded dishes (this also replaces photos uploaded for those dishes).
+Seeded dishes are linked to the stock items they are made from (MenuItem.ingredients); a
+dish whose stock item has a photo shows that photo instead of a placeholder.
 """
 
 import os
@@ -30,7 +32,8 @@ from PIL import Image, ImageDraw
 
 from domain.inventory.models import InventoryItem, InventoryMovement
 from domain.menu.models import MenuCategory, MenuItem
-from domain.menu.photos import set_item_photo
+from domain.menu.photos import remove_item_photo, set_item_photo
+from domain.menu.stock import ingredient_with_photo
 from domain.restaurants.models import (
     OpeningHours,
     Restaurant,
@@ -98,6 +101,15 @@ RESTAURANTS = [
             ("Coffee beans", "kg", "5", "1"),
             ("Passion fruit", "kg", "10", "3"),
         ],
+        "ingredients": {
+            "Brochette y'Ihene": ["Goat meat"],
+            "Brochette y'Inka": ["Beef"],
+            "Tilapia Grillée": ["Tilapia"],
+            "Agatogo y'Inkoko": ["Plantain"],
+            "Ibitoki Byokeje": ["Plantain"],
+            "Huye Mountain Coffee": ["Coffee beans"],
+            "Inyange Passion Juice": ["Passion fruit"],
+        },
     },
     {
         "fields": {
@@ -143,6 +155,16 @@ RESTAURANTS = [
             ("Flour", "kg", "20", "5"),
             ("Mango", "kg", "8", "2"),
         ],
+        "ingredients": {
+            "Pilau ya Kuku": ["Chicken", "Basmati rice"],
+            "Biryani ya Mboga": ["Basmati rice"],
+            "Maharage ya Nazi": ["Coconut milk"],
+            "Samaki wa Kupaka": ["Coconut milk"],
+            "Chapati": ["Flour"],
+            "Garlic naan": ["Flour"],
+            "Mandazi": ["Flour"],
+            "Mango lassi": ["Mango"],
+        },
     },
     {
         "fields": {
@@ -189,6 +211,14 @@ RESTAURANTS = [
             ("Eggs", "each", "120", "30"),
             ("Bread", "each", "20", "5"),
         ],
+        "ingredients": {
+            "Espresso": ["Coffee beans"],
+            "Cappuccino": ["Coffee beans", "Milk"],
+            "Iced latte": ["Coffee beans", "Milk"],
+            "Rolex": ["Eggs"],
+            "Avocado toast": ["Bread"],
+            "Banana Pancakes": ["Eggs", "Milk"],
+        },
     },
 ]
 
@@ -483,8 +513,21 @@ class Command(BaseCommand):
                     reference="Opening stock",
                 )
 
+        # Dishes are linked to the stock they are made from; a dish that has links keeps them
+        # (one with none, even if the owner removed them, is linked again).
+        stock = {i.name: i for i in InventoryItem.objects.filter(restaurant=restaurant)}
+        for item, _ in seeded:
+            names = spec.get("ingredients", {}).get(item.name)
+            if names and not item.ingredients.exists():
+                item.ingredients.set(stock[n] for n in names)
+
         for item, category_name in seeded:
             if not add_photos:
+                continue
+            if ingredient_with_photo(item):
+                # The stock photo shows instead; --replace-photos drops an old placeholder.
+                if replace and item.photo_updated_at:
+                    remove_item_photo(item=item)
                 continue
             if replace or not item.photo_updated_at:
                 set_item_photo(item=item, upload=placeholder_photo(item.name, category_name))
