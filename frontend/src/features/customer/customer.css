@@ -448,6 +448,19 @@
   line-height: 1.3;
 }
 
+.dish-tile__from {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  color: var(--color-fg-muted);
+}
+
+.dish-tile__from:hover {
+  color: var(--color-fg);
+  text-decoration: underline;
+}
+
 .dish-tile__desc {
   display: -webkit-box;
   overflow: hidden;
