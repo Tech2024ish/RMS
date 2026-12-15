@@ -88,9 +88,11 @@ export default {
       showResults: { one: 'Erekana igisubizo {count}', other: 'Erekana ibisubizo {count}' },
     },
     favorites: {
-      description: 'Resitora wabitse.',
+      description: 'Resitora n’amafunguro wabitse.',
+      restaurants: 'Resitora',
+      dishes: 'Amafunguro',
       none: 'Nta resitora urabika',
-      noneBody: 'Kanda ku mutima kuri resitora iyo ari yo yose kugira ngo uyibike hano.',
+      noneBody: 'Kanda ku mutima kuri resitora cyangwa ifunguro kugira ngo ubibike hano.',
     },
     restaurant: {
       added: '{qty}× {name} byongeweho',

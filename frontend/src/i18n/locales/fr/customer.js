@@ -88,9 +88,11 @@ export default {
       showResults: { one: 'Afficher {count} résultat', other: 'Afficher {count} résultats' },
     },
     favorites: {
-      description: 'Les restaurants que vous avez enregistrés.',
+      description: 'Les restaurants et les plats que vous avez enregistrés.',
+      restaurants: 'Restaurants',
+      dishes: 'Plats',
       none: 'Aucun favori pour l’instant',
-      noneBody: 'Touchez le cœur d’un restaurant pour l’enregistrer ici.',
+      noneBody: 'Touchez le cœur d’un restaurant ou d’un plat pour l’enregistrer ici.',
     },
     restaurant: {
       added: '{qty}× {name} ajouté',

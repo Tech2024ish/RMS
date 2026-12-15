@@ -422,3 +422,20 @@
   font-family: var(--font-mono);
   font-size: var(--text-xs);
 }
+
+/* Dish form: the stock items a dish is made from. */
+.ingredient-list {
+  display: grid;
+  gap: 8px 16px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md, 10px);
+}
+
+@media (min-width: 560px) {
+  .ingredient-list {
+    grid-template-columns: 1fr 1fr;
+  }
+}

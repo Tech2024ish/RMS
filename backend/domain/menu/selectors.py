@@ -1,4 +1,5 @@
 from .models import MenuCategory, MenuItem
+from .stock import prefetch_ingredients
 
 
 def categories_for_owner(*, owner, restaurant_id=None, active=None, search=None):
@@ -13,8 +14,10 @@ def categories_for_owner(*, owner, restaurant_id=None, active=None, search=None)
 
 
 def items_for_owner(*, owner, category_id=None, restaurant_id=None, available=None, search=None):
-    queryset = MenuItem.objects.select_related("category", "category__restaurant").filter(
-        category__restaurant__owner=owner
+    queryset = (
+        MenuItem.objects.select_related("category", "category__restaurant")
+        .prefetch_related(prefetch_ingredients())
+        .filter(category__restaurant__owner=owner)
     )
     if category_id:
         queryset = queryset.filter(category_id=category_id)

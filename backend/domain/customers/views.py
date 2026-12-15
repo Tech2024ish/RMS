@@ -8,6 +8,7 @@ from rest_framework.views import APIView
 from .models import Review
 from .selectors import (
     availability,
+    favorite_dishes_for_customer,
     favorites_for_customer,
     orders_for_customer,
     payments_for_customer,
@@ -24,6 +25,7 @@ from .serializers import (
     CustomerOrderSerializer,
     CustomerPaymentSerializer,
     CustomerReservationSerializer,
+    FavoriteDishSerializer,
     MyReviewSerializer,
     PublicRestaurantSerializer,
     PublicReviewSerializer,
@@ -224,8 +226,14 @@ class MyFavoritesView(APIView):
         ids = list(
             favorites_for_customer(customer=request.user).values_list("restaurant_id", flat=True)
         )
-        dish_ids = list(request.user.favorite_dishes.values_list("menu_item_id", flat=True))
-        return Response({"restaurant_ids": ids, "dish_ids": dish_ids})
+        dishes = [f.menu_item for f in favorite_dishes_for_customer(customer=request.user)]
+        return Response(
+            {
+                "restaurant_ids": ids,
+                "dish_ids": [dish.pk for dish in dishes],
+                "dishes": FavoriteDishSerializer(dishes, many=True).data,
+            }
+        )
 
 
 class MyFavoriteDetailView(APIView):

@@ -8,6 +8,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 from domain.audit.models import AuditEvent
 from domain.audit.services import record_audit_event
 from domain.menu.models import MenuItem
+from domain.menu.stock import in_stock
 from domain.reservations.models import Reservation
 from domain.restaurants.models import Restaurant, RestaurantTable
 
@@ -144,10 +145,11 @@ def create_order(
 
 
 def _orderable(menu_item):
-    """A dish guests can order: on sale, not hidden by an admin, in an active category."""
+    """A dish guests can order: on sale with its linked stock in stock, not hidden by an
+    admin, in an active category."""
     return (
         menu_item is not None
-        and menu_item.is_available
+        and in_stock(menu_item)
         and menu_item.hidden_by_admin_at is None
         and menu_item.category.is_active
     )

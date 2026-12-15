@@ -3,6 +3,7 @@ import {
   Badge,
   Button,
   Card,
+  Checkbox,
   ConfirmDialog,
   DetailList,
   Drawer,
@@ -25,7 +26,7 @@ import {
 } from '../../../components/ui'
 import { useWorkspace } from '../../../context/AppContexts'
 import { attempt, useData } from '../../../data/store'
-import { itemSales, menuCategories, menuItems, ordersInRange } from '../../../data/selectors'
+import { inventoryFor, itemSales, menuCategories, menuItems, ordersInRange } from '../../../data/selectors'
 import { cx } from '../../../utils/cx'
 import { addDays, formatDate, formatMoney, toISODate, today } from '../../../utils/format'
 import { useT } from '../../../i18n/I18nProvider'
@@ -79,7 +80,36 @@ function CategoryModal({ open, onClose, category, rid }) {
   )
 }
 
-function DishEditor({ open, onClose, dish, categories, defaultCategory }) {
+/** Stock items a dish is made from: a checkbox per active stock item (and any already linked). */
+function IngredientPicker({ rid, value, onChange }) {
+  const { db } = useData()
+  const { k } = useT('business.menu')
+  const stock = inventoryFor(db, rid).filter((i) => i.is_active || value.includes(i.id))
+  const toggle = (id, on) => onChange(on ? [...value, id] : value.filter((x) => x !== id))
+  return (
+    <Field label={k('f.ingredients')} hint={k('ingredientsHint')}>
+      {stock.length ? (
+        <div className="ingredient-list">
+          {[...stock]
+            .sort((a, b) => a.name.localeCompare(b.name))
+            .map((i) => (
+              <Checkbox
+                key={i.id}
+                checked={value.includes(i.id)}
+                onChange={(e) => toggle(i.id, e.target.checked)}
+                label={i.name}
+                description={i.status === 'out' ? k('ingredientOut') : `${i.balance} ${i.unit}`}
+              />
+            ))}
+        </div>
+      ) : (
+        <p className="text-sm text-muted">{k('noStock')}</p>
+      )}
+    </Field>
+  )
+}
+
+function DishEditor({ open, onClose, dish, categories, defaultCategory, rid }) {
   const { actions } = useData()
   const { t, k } = useT('business.menu')
   const toast = useToast()
@@ -90,6 +120,7 @@ function DishEditor({ open, onClose, dish, categories, defaultCategory }) {
       price: dish?.price ?? '',
       category: dish?.category ?? defaultCategory ?? categories[0]?.id ?? '',
       is_available: dish?.is_available ?? true,
+      ingredients: dish?.ingredients ?? [],
     },
     schema({
       name: [rules.required(k('f.dishName')), maxLength(150)],
@@ -173,6 +204,8 @@ function DishEditor({ open, onClose, dish, categories, defaultCategory }) {
             <Select {...form.bind('category')} options={categories.map((c) => ({ value: c.id, label: c.name }))} />
           </Field>
         </div>
+        <IngredientPicker rid={rid} value={form.values.ingredients} onChange={(v) => form.set('ingredients', v)} />
+        {form.errors.ingredients && <p className="field__error">{form.errors.ingredients}</p>}
         <div className="card" style={{ padding: 16 }}>
           <div className="row row--between">
             <div>
@@ -187,8 +220,13 @@ function DishEditor({ open, onClose, dish, categories, defaultCategory }) {
   )
 }
 
-function DishDetails({ dish, category, sales, onClose, onEdit }) {
+function DishDetails({ dish, category, sales, onClose, onEdit, rid }) {
+  const { db } = useData()
   const { k } = useT('business.menu')
+  const names = inventoryFor(db, rid)
+    .filter((i) => dish?.ingredients?.includes(i.id))
+    .map((i) => i.name)
+    .join(', ')
   return (
     <Drawer
       open={Boolean(dish)}
@@ -209,6 +247,7 @@ function DishDetails({ dish, category, sales, onClose, onEdit }) {
             items={[
               [k('f.price'), <span key="p" className="price">{formatMoney(dish.price)}</span>],
               [k('availability'), dish.is_available ? <Badge key="a" tone="success" dot>{k('available')}</Badge> : <Badge key="a" dot>{k('unavailable')}</Badge>],
+              [k('f.ingredients'), names || k('noIngredients')],
               [k('sold30'), sales?.quantity_sold ?? 0],
               [k('revenue30'), formatMoney(sales?.gross_sales ?? 0)],
               [k('added'), formatDate(dish.created_at)],
@@ -370,6 +409,11 @@ export default function Menu() {
                         />
                       )}
                     </div>
+                    {dish.out_of_stock_ingredients?.length > 0 && (
+                      <span title={k('outOfStockHint')}>
+                        <Badge tone="danger">{k('outOfStockBadge', { names: dish.out_of_stock_ingredients.join(', ') })}</Badge>
+                      </span>
+                    )}
                     {dish.hidden_by_admin && (
                       <span title={k('hiddenByAdminHint')}>
                         <Badge tone="warning">{k('hiddenByAdmin')}</Badge>
@@ -400,10 +444,11 @@ export default function Menu() {
       </div>
 
       {editor && (
-        <DishEditor open onClose={() => setEditor(null)} dish={editor.dish} categories={categories} defaultCategory={currentCategory?.id} />
+        <DishEditor open onClose={() => setEditor(null)} dish={editor.dish} categories={categories} defaultCategory={currentCategory?.id} rid={rid} />
       )}
       {categoryModal && <CategoryModal open onClose={() => setCategoryModal(null)} category={categoryModal.id ? categoryModal : null} rid={rid} />}
       <DishDetails
+        rid={rid}
         dish={viewing}
         category={categories.find((c) => c.id === viewing?.category)}
         sales={viewing && sales.get(viewing.id)}

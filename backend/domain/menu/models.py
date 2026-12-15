@@ -38,6 +38,11 @@ class MenuItem(models.Model):
     hidden_by_admin_at = models.DateTimeField(null=True, blank=True)
     # Set while the dish has an uploaded photo (MenuItemPhoto).
     photo_updated_at = models.DateTimeField(null=True, blank=True)
+    # Stock items the dish is made from (same restaurant). While an active one is out of
+    # stock the dish shows as sold out and cannot be ordered; see menu/stock.py.
+    ingredients = models.ManyToManyField(
+        "inventory.InventoryItem", blank=True, related_name="dishes"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
