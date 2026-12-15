@@ -276,6 +276,11 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
     db().movements = replaceFor(db().movements, rid, 'restaurant_id', lists.flat())
   }
 
+  /** Stock and the menu: dishes linked to stock sell out with it and may show its photo. */
+  async function loadStock(rid) {
+    await Promise.all([loadInventory(rid), loadMenu(rid)])
+  }
+
   async function loadMembers(rid) {
     const rows = await api.get(`/restaurants/${rid}/members/`)
     const user = me()
@@ -488,7 +493,7 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
       await reload(() => loadMenu(rid))
     },
     saveItem: async (fields, id) => {
-      const body = pick(fields, ['category', 'name', 'description', 'price', 'is_available'])
+      const body = pick(fields, ['category', 'name', 'description', 'price', 'is_available', 'ingredients'])
       if (body.category !== undefined) body.category = Number(body.category)
       if (body.price !== undefined) body.price = Number(body.price).toFixed(2)
       const item = id ? await api.patch(`/menu/items/${id}/`, body) : await api.post('/menu/items/', body)
@@ -617,7 +622,7 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
       if (body.reorder_level === '') body.reorder_level = null
       else if (body.reorder_level !== undefined && body.reorder_level !== null) body.reorder_level = Number(body.reorder_level).toFixed(3)
       const item = id ? await api.patch(`/restaurants/${rid}/inventory/items/${id}/`, body) : await api.post(`/restaurants/${rid}/inventory/items/`, body)
-      await reload(() => loadInventory(rid))
+      await reload(() => loadStock(rid))
       return item
     },
     // Inventory photos: an uploaded file or a link the server downloads; served to the team only.
@@ -626,17 +631,17 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
       const form = new FormData()
       form.append('image', file)
       await api.upload(`/restaurants/${rid}/inventory/items/${itemId}/photo/`, form)
-      await reload(() => loadInventory(rid))
+      await reload(() => loadStock(rid))
     },
     linkInventoryPhoto: async (itemId, url) => {
       const rid = ridOf('inventory', itemId)
       await api.post(`/restaurants/${rid}/inventory/items/${itemId}/photo/`, { url: normalizeLink(url) })
-      await reload(() => loadInventory(rid))
+      await reload(() => loadStock(rid))
     },
     removeInventoryPhoto: async (itemId) => {
       const rid = ridOf('inventory', itemId)
       await api.delete(`/restaurants/${rid}/inventory/items/${itemId}/photo/`)
-      await reload(() => loadInventory(rid))
+      await reload(() => loadStock(rid))
     },
     recordMovement: async (itemId, { movement_type, quantity_delta, reference = '', notes = '' }) => {
       const rid = ridOf('inventory', itemId)
@@ -650,6 +655,7 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
         await loadItemMovements(rid, Number(itemId))
         const item = await api.get(`/restaurants/${rid}/inventory/items/${itemId}/`)
         db().inventory = [...db().inventory.filter((i) => i.id !== item.id), item]
+        await loadMenu(rid)
       })
       return m
     },

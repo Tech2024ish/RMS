@@ -5,6 +5,7 @@ from django.db.models import Avg, Count, DecimalField, Exists, OuterRef, Q, Sum,
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
+from domain.menu.stock import prefetch_ingredients
 from domain.orders.models import Order
 from domain.payments.models import Payment
 from domain.reservations.models import Reservation
@@ -169,6 +170,7 @@ def favorite_dishes_for_customer(*, customer):
             menu_item__category__restaurant__review_state=Restaurant.ReviewState.APPROVED,
         )
         .select_related("menu_item__category__restaurant")
+        .prefetch_related(prefetch_ingredients("menu_item__ingredients"))
         .order_by("-created_at", "-id")
     )
 
