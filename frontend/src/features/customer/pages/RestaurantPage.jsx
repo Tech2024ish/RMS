@@ -2,66 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Alert, Button, ButtonLink, Card, ConfirmDialog, DetailList, EmptyState, Icon, Modal, useToast } from '../../../components/ui'
 import { useCart } from '../../../context/AppContexts'
-import { attempt, useData } from '../../../data/store'
+import { useData } from '../../../data/store'
 import { menuCategories, menuItems, publicRestaurants } from '../../../data/selectors'
 import { formatMoney, useCurrency } from '../../../utils/format'
 import { FavoriteButton, Media, priceLevel, Rating } from '../components/RestaurantCard'
 import { Reviews } from '../components/Reviews'
 import { useT } from '../../../i18n/I18nProvider'
 import { cuisineLabel } from '../../shared/cuisines'
-import { cx } from '../../../utils/cx'
-
-/** Saves the dish to the guest's favourites; guests who are not signed in are sent to sign in. */
-function DishFavoriteButton({ dish }) {
-  const { user, session, actions } = useData()
-  const { k } = useT('customer.restaurant')
-  const toast = useToast()
-  const navigate = useNavigate()
-  const { pathname } = useLocation()
-  const active = Boolean(user?.favoriteDishes?.includes(dish.id))
-  return (
-    <button
-      type="button"
-      className={cx('dish-tile__fav', active && 'is-active')}
-      aria-pressed={active}
-      aria-label={active ? k('unsaveDish', { name: dish.name }) : k('saveDish', { name: dish.name })}
-      onClick={() => {
-        if (session?.experience !== 'customer') return navigate('/sign-in', { state: { from: `${pathname}#dish-${dish.id}` } })
-        attempt(() => actions.toggleFavoriteDish(dish.id), { toast, success: active ? k('dishUnsaved') : k('dishSaved') })
-      }}
-    >
-      <Icon name="heart" size={18} />
-    </button>
-  )
-}
-
-/** A dish on the guest menu: photo, stock badge, heart, name, description, price and add button. */
-function DishCard({ dish, count, onOpen }) {
-  const { k } = useT('customer.restaurant')
-  const available = dish.is_available
-  return (
-    <article id={`dish-${dish.id}`} className={cx('dish-tile', !available && 'is-sold-out')}>
-      <div className="dish-tile__media">
-        <button type="button" className="dish-tile__photo" onClick={onOpen} disabled={!available} tabIndex={-1} aria-hidden>
-          {dish.image ? <img src={dish.image} alt="" loading="lazy" /> : <Icon name="utensils" size={36} />}
-        </button>
-        <span className={cx('dish-tile__stock', available ? 'is-in' : 'is-out')}>{available ? k('inStock') : k('outOfStock')}</span>
-        <DishFavoriteButton dish={dish} />
-      </div>
-      <div className="dish-tile__body">
-        <h3 className="dish-tile__name">
-          {dish.name}
-          {count > 0 && <span className="in-cart">{count}</span>}
-        </h3>
-        {dish.description && <p className="dish-tile__desc">{dish.description}</p>}
-        <p className="dish-tile__price">{formatMoney(dish.price)}</p>
-        <Button block icon={available ? 'cart' : undefined} disabled={!available} onClick={onOpen}>
-          {available ? k('addToCart') : k('outOfStock')}
-        </Button>
-      </div>
-    </article>
-  )
-}
+import { DishCard } from '../components/DishCard'
 
 function DishModal({ dish, restaurant, onClose }) {
   const cart = useCart()
@@ -121,7 +69,8 @@ function DishModal({ dish, restaurant, onClose }) {
 
 export default function RestaurantPage() {
   const { restaurantId } = useParams()
-  const { hash } = useLocation()
+  const { hash, pathname, state } = useLocation()
+  const navigate = useNavigate()
   const { db, version, actions } = useData()
   const { t, k } = useT('customer.restaurant')
   const cart = useCart()
@@ -149,6 +98,14 @@ export default function RestaurantPage() {
     if (!hash) return
     document.querySelector(hash)?.scrollIntoView({ block: 'center' })
   }, [hash, data])
+
+  // "Add to Cart" on the Favourites page lands here with the dish to open, once the menu is in.
+  const wanted = state?.openDish && data?.categories.flatMap((c) => c.items).find((i) => i.id === state.openDish)
+  const shownDish = dish ?? (wanted?.is_available ? wanted : null)
+  const closeDish = () => {
+    setDish(null)
+    if (state?.openDish) navigate(`${pathname}${hash}`, { replace: true, state: null })
+  }
 
   if (!data) {
     return <EmptyState icon="store" title={t('admin.restaurants.notFound')} body={k('notFoundBody')} action={<ButtonLink to="/eat/discover" variant="secondary">{t('customer.discover.title')}</ButtonLink>} />
@@ -260,7 +217,7 @@ export default function RestaurantPage() {
         </div>
       )}
 
-      {dish && <DishModal key={dish.id} dish={dish} restaurant={restaurant} onClose={() => setDish(null)} />}
+      {shownDish && <DishModal key={shownDish.id} dish={shownDish} restaurant={restaurant} onClose={closeDish} />}
     </>
   )
 }

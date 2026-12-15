@@ -86,9 +86,11 @@ export default {
       showResults: { one: 'Show {count} result', other: 'Show {count} results' },
     },
     favorites: {
-      description: 'Restaurants you have saved.',
+      description: 'Restaurants and dishes you have saved.',
+      restaurants: 'Restaurants',
+      dishes: 'Dishes',
       none: 'No favorites yet',
-      noneBody: 'Tap the heart on any restaurant to save it here.',
+      noneBody: 'Tap the heart on any restaurant or dish to save it here.',
     },
     restaurant: {
       added: '{qty}× {name} added',

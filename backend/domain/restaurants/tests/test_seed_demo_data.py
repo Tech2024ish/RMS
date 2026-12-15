@@ -102,3 +102,53 @@ class SeedDemoDataTests(TestCase):
         stamp = MenuItem.objects.get(name="Isombe").photo_updated_at
         seed()
         self.assertEqual(MenuItem.objects.get(name="Isombe").photo_updated_at, stamp)
+
+        # --replace-photos redraws every seeded dish, the uploaded one included.
+        seed("--replace-photos")
+        self.assertNotEqual(MenuItem.objects.get(name="Isombe").photo_updated_at, stamp)
+        self.assertNotEqual(
+            bytes(MenuItemPhoto.objects.get(item=uploaded).data), bytes(uploaded_bytes)
+        )
+
+    def test_drinks_get_a_cup_and_food_a_fork_and_knife(self):
+        from PIL import Image
+
+        def centre_ink(category):
+            # Count dark pixels inside the plate: the icon, which differs by category.
+            image = Image.open(placeholder_photo("Any dish", category)).convert("L")
+            plate = image.crop((300, 200, 500, 400))
+            return sum(1 for value in plate.getdata() if value < 150)
+
+        self.assertGreater(centre_ink("Mains"), 1000)
+        self.assertGreater(centre_ink("Drinks"), 1000)
+        self.assertNotEqual(centre_ink("Mains"), centre_ink("Drinks"))
+        self.assertEqual(centre_ink("Coffee"), centre_ink("Drinks"))
+
+    def test_dishes_are_linked_to_their_stock_and_show_its_photo(self):
+        from domain.inventory.models import InventoryItem
+        from domain.inventory.photos import set_inventory_photo
+
+        seed("--password", "seed-pass-123")
+        dish = MenuItem.objects.get(name="Brochette y'Inka")
+        self.assertEqual([i.name for i in dish.ingredients.all()], ["Beef"])
+        self.assertEqual(
+            sorted(i.name for i in MenuItem.objects.get(name="Cappuccino").ingredients.all()),
+            ["Coffee beans", "Milk"],
+        )
+        self.assertFalse(MenuItem.objects.get(name="Isombe").ingredients.exists())
+
+        # Links the owner changed are kept.
+        dish.ingredients.set(InventoryItem.objects.filter(name__in=["Beef", "Plantain"]))
+        seed()
+        self.assertEqual(sorted(i.name for i in dish.ingredients.all()), ["Beef", "Plantain"])
+
+        # With a stock photo, --replace-photos drops the placeholder so the stock photo shows.
+        beef = InventoryItem.objects.get(name="Beef")
+        set_inventory_photo(
+            item=beef, upload=placeholder_photo("Beef", "Stock"), actor=beef.restaurant.owner
+        )
+        seed("--replace-photos")
+        dish.refresh_from_db()
+        self.assertIsNone(dish.photo_updated_at)
+        self.assertFalse(MenuItemPhoto.objects.filter(item=dish).exists())
+        self.assertTrue(MenuItem.objects.get(name="Isombe").photo_updated_at)

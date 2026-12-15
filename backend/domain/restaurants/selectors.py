@@ -31,12 +31,15 @@ def active_restaurant_with_menu(*, restaurant_id):
     from django.db.models import Prefetch
 
     from domain.menu.models import MenuCategory, MenuItem
+    from domain.menu.stock import prefetch_ingredients
 
     categories = MenuCategory.objects.filter(is_active=True).prefetch_related(
         Prefetch(
             # Sold-out dishes are listed (marked unavailable); dishes hidden by an admin are not.
             "items",
-            queryset=MenuItem.objects.filter(hidden_by_admin_at__isnull=True),
+            queryset=MenuItem.objects.filter(hidden_by_admin_at__isnull=True).prefetch_related(
+                prefetch_ingredients()
+            ),
             to_attr="public_items",
         )
     )

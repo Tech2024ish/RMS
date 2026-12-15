@@ -27,6 +27,8 @@ export const createCustomerDb = () => ({
   favorites: [],
   /** Menu item ids the signed-in guest saved with the heart on a menu. */
   favoriteDishes: [],
+  /** The saved dishes with their restaurant, newest first, for the Favourites page. */
+  savedDishes: [],
   /** { cuisines: [], notifications: {...} } from /auth/me/preferences/ */
   preferences: null,
   /** rid → public reviews */
@@ -97,13 +99,19 @@ export function createCustomerActions(getDb, getUser, commit) {
       api.getAll('/me/payments/'),
       api.get('/me/reviews/', { page_size: 100 }),
     ])
-    db().favorites = favorites.restaurant_ids
-    db().favoriteDishes = favorites.dish_ids ?? []
+    setFavorites(favorites)
     db().preferences = preferences
     setPayments(payments)
     db().myReviews = reviews.results
     db().reviewable = reviews.reviewable_restaurant_ids
     commit()
+  }
+
+  /** GET /me/favorites/: saved restaurant ids, saved dish ids and the saved dishes. */
+  function setFavorites(favorites) {
+    db().favorites = favorites.restaurant_ids
+    db().favoriteDishes = favorites.dish_ids ?? []
+    db().savedDishes = (favorites.dishes ?? []).map((d) => ({ ...d, image: mediaUrl(d.image_url) }))
   }
 
   /** Payment records, with refunds as rows so balances match the restaurant's. */
@@ -185,7 +193,13 @@ export function createCustomerActions(getDb, getUser, commit) {
       if (saved) await api.delete(`/me/favorite-dishes/${itemId}/`)
       else await api.put(`/me/favorite-dishes/${itemId}/`)
       db().favoriteDishes = saved ? db().favoriteDishes.filter((x) => x !== itemId) : [...db().favoriteDishes, itemId]
+      db().savedDishes = db().savedDishes.filter((d) => d.id !== itemId)
       commit()
+      // The list on the Favourites page needs the dish's restaurant, so it is read again.
+      if (!saved) {
+        setFavorites(await api.get('/me/favorites/'))
+        commit()
+      }
     },
     /** Favourite cuisines and notification choices (PATCH /auth/me/preferences/). */
     savePreferences: async ({ cuisines, notifications }) => {

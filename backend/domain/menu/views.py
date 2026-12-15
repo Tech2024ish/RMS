@@ -6,12 +6,15 @@ from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
-from .models import MenuItemPhoto
+from domain.inventory.models import InventoryItemPhoto
+
+from .models import MenuItem, MenuItemPhoto
 from .permissions import IsMenuOwner
 from .photos import remove_item_photo, set_item_photo
 from .selectors import categories_for_owner, items_for_owner
 from .serializers import MenuCategorySerializer, MenuItemSerializer
 from .services import create_category, create_menu_item
+from .stock import ingredient_with_photo
 
 
 class MenuCategoryViewSet(viewsets.ModelViewSet):
@@ -70,6 +73,11 @@ def menu_item_photo(request, item_id):
     """The dish photo. Public, like the menu it illustrates; the URL carries a version,
     so browsers may cache it for good."""
     photo = MenuItemPhoto.objects.filter(item_id=item_id).first()
+    if photo is None:
+        # No photo of its own: the photo of a linked stock item, if the owner linked one.
+        item = MenuItem.objects.filter(pk=item_id).first()
+        ingredient = item and ingredient_with_photo(item)
+        photo = ingredient and InventoryItemPhoto.objects.filter(item=ingredient).first()
     if photo is None:
         raise Http404()
     response = HttpResponse(bytes(photo.data), content_type=photo.content_type)

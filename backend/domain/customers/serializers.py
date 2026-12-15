@@ -1,5 +1,6 @@
 from rest_framework import serializers
 
+from domain.menu.serializers import PublicMenuItemSerializer
 from domain.orders.models import Order
 from domain.orders.serializers import OrderItemInputSerializer, OrderSerializer
 from domain.payments.models import Payment
@@ -180,3 +181,19 @@ class CustomerOrderSerializer(OrderSerializer):
         model = Order
         fields = CUSTOMER_ORDER_FIELDS
         read_only_fields = CUSTOMER_ORDER_FIELDS
+
+
+class FavoriteDishSerializer(PublicMenuItemSerializer):
+    """A saved dish with the restaurant it comes from, for the Favourites page."""
+
+    restaurant_id = serializers.IntegerField(source="category.restaurant_id")
+    restaurant_name = serializers.CharField(source="category.restaurant.name")
+    currency = serializers.CharField(source="category.restaurant.currency")
+
+    class Meta(PublicMenuItemSerializer.Meta):
+        fields = (
+            *PublicMenuItemSerializer.Meta.fields,
+            "restaurant_id",
+            "restaurant_name",
+            "currency",
+        )
