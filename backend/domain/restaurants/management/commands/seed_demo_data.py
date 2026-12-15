@@ -9,8 +9,10 @@ Safe to re-run: restaurants, dishes, tables and stock that already exist are
 kept as they are, and nothing is deleted. Use --reset-menus to bring the seeded
 restaurants' prices and descriptions back to the values below.
 
-Seeded dishes without a photo get a generated placeholder (a coloured card with the
-dish's initials). Photos that were uploaded are never replaced. Use --no-photos to skip.
+Seeded dishes without a photo get a generated placeholder (a coloured card with a plate
+and a food icon: a cup for drinks, a fork and knife otherwise). Photos that were uploaded
+are never replaced. Use --no-photos to skip, or --replace-photos to redraw the placeholders
+of the seeded dishes (this also replaces photos uploaded for those dishes).
 """
 
 import os
@@ -24,7 +26,7 @@ from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 from domain.inventory.models import InventoryItem, InventoryMovement
 from domain.menu.models import MenuCategory, MenuItem
@@ -204,8 +206,104 @@ PLACEHOLDER_COLOURS = [
 PLACEHOLDER_SIZE = (800, 600)
 
 
+# Categories that get a cup on their placeholder; every other dish gets a fork and knife.
+DRINK_WORDS = ("drink", "coffee", "tea", "juice", "beverage", "bar", "cocktail", "wine")
+
+
+def _is_drink(category_name: str) -> bool:
+    name = category_name.lower()
+    return any(word in name for word in DRINK_WORDS)
+
+
+def _draw_fork_and_knife(draw, cx, cy, size, colour):
+    """A fork on the left and a knife on the right, ``size`` tall, centred on (cx, cy)."""
+    top, bottom = cy - size // 2, cy + size // 2
+    gap = int(size * 0.24)
+    # Fork: three tines on a rounded base, then the handle.
+    fx = cx - gap
+    tine, spread = max(4, size // 22), int(size * 0.11)
+    tines_end = top + int(size * 0.32)
+    for dx in (-spread, 0, spread):
+        draw.rounded_rectangle(
+            (fx + dx - tine // 2, top, fx + dx + tine // 2, tines_end),
+            radius=tine // 2,
+            fill=colour,
+        )
+    neck = tines_end + int(size * 0.12)
+    draw.rounded_rectangle(
+        (fx - spread - tine // 2, tines_end - tine, fx + spread + tine // 2, neck),
+        radius=int(size * 0.07),
+        fill=colour,
+    )
+    handle = max(8, size // 12)
+    draw.rounded_rectangle(
+        (fx - handle // 2, neck - tine, fx + handle // 2, bottom), radius=handle // 2, fill=colour
+    )
+    # Knife: a blade rounded at the tip on its cutting side, then the handle.
+    kx = cx + gap
+    blade = int(size * 0.11)
+    blade_end = top + int(size * 0.55)
+    draw.polygon(
+        [
+            (kx - handle // 2, blade_end),
+            (kx - handle // 2, top + blade),
+            (kx + blade // 2, top),
+            (kx + handle // 2 + blade // 3, top + blade // 2),
+            (kx + handle // 2 + blade // 3, blade_end),
+        ],
+        fill=colour,
+    )
+    draw.rounded_rectangle(
+        (kx - handle // 2, blade_end - handle, kx + handle // 2, bottom),
+        radius=handle // 2,
+        fill=colour,
+    )
+
+
+def _draw_cup(draw, cx, cy, size, colour):
+    """A cup on a saucer with steam, ``size`` tall, centred on (cx, cy)."""
+    top, bottom = cy - size // 2, cy + size // 2
+    line = max(6, size // 20)
+    width = int(size * 0.62)
+    left = cx - width // 2 - int(size * 0.08)
+    cup_top = top + int(size * 0.36)
+    cup_bottom = bottom - int(size * 0.12)
+    # Handle first, so the cup body covers its inner half.
+    draw.ellipse(
+        (
+            left + width - int(size * 0.14),
+            cup_top + int(size * 0.06),
+            left + width + int(size * 0.2),
+            cup_top + int(size * 0.36),
+        ),
+        outline=colour,
+        width=line,
+    )
+    draw.rounded_rectangle(
+        (left, cup_top, left + width, cup_bottom), radius=int(size * 0.14), fill=colour
+    )
+    draw.rectangle((left, cup_top, left + width, cup_top + int(size * 0.1)), fill=colour)
+    draw.rounded_rectangle(
+        (cx - int(size * 0.5), cup_bottom + line // 2, cx + int(size * 0.42), bottom),
+        radius=line,
+        fill=colour,
+    )
+    # Steam: three wavy strokes above the cup.
+    for dx in (-int(size * 0.17), 0, int(size * 0.17)):
+        x = left + width // 2 + dx
+        wave = int(size * 0.06)
+        steam_top, steam_bottom = top, cup_top - int(size * 0.06)
+        mid = (steam_top + steam_bottom) // 2
+        draw.arc((x - wave, steam_top, x + wave, mid + line), 90, 270, fill=colour, width=line)
+        draw.arc((x - wave, mid - line, x + wave, steam_bottom), 270, 90, fill=colour, width=line)
+
+
 def placeholder_photo(dish_name: str, category_name: str) -> ContentFile:
-    """A PNG placeholder for a dish: a soft gradient, a plate and the dish's initials."""
+    """A PNG placeholder for a dish: a soft gradient, a plate and a food icon.
+
+    Drinks get a cup; everything else a fork and knife. ``dish_name`` is kept for callers
+    and future variations.
+    """
     width, height = PLACEHOLDER_SIZE
     base = PLACEHOLDER_COLOURS[zlib.crc32(category_name.encode()) % len(PLACEHOLDER_COLOURS)]
     dark = tuple(int(c * 0.55) for c in base)
@@ -224,10 +322,11 @@ def placeholder_photo(dish_name: str, category_name: str) -> ContentFile:
     inner = int(r * 0.78)
     draw.ellipse((cx - inner, cy - inner, cx + inner, cy + inner), outline=base, width=6)
 
-    words = [w for w in dish_name.replace("'", " ").split() if w[:1].isalpha()]
-    initials = "".join(w[0] for w in words[:2]).upper() or "?"
-    font = ImageFont.load_default(size=int(r * 0.7))
-    draw.text((cx, cy), initials, fill=dark, font=font, anchor="mm")
+    icon = int(inner * 1.15)
+    if _is_drink(category_name):
+        _draw_cup(draw, cx, cy, icon, dark)
+    else:
+        _draw_fork_and_knife(draw, cx, cy, icon, dark)
 
     out = BytesIO()
     image.save(out, "PNG")
@@ -265,9 +364,25 @@ class Command(BaseCommand):
             action="store_true",
             help="Do not add placeholder photos to seeded dishes that have none.",
         )
+        parser.add_argument(
+            "--replace-photos",
+            action="store_true",
+            help="Redraw the placeholder photo of every seeded dish, replacing the photo it has "
+            "(uploaded ones included). Other dishes are not touched.",
+        )
 
     @transaction.atomic
-    def handle(self, *args, owner_email, password, no_team, reset_menus, no_photos, **options):
+    def handle(
+        self,
+        *args,
+        owner_email,
+        password,
+        no_team,
+        reset_menus,
+        no_photos,
+        replace_photos,
+        **options,
+    ):
         owner = self._account(owner_email, password, "Grace", "Uwase")
         team = []
         if not no_team:
@@ -279,7 +394,9 @@ class Command(BaseCommand):
             self._account(email, password, first, last)
 
         for spec in RESTAURANTS:
-            self._seed_restaurant(spec, owner, team, reset_menus, add_photos=not no_photos)
+            self._seed_restaurant(
+                spec, owner, team, reset_menus, add_photos=not no_photos, replace=replace_photos
+            )
 
         self.stdout.write(self.style.SUCCESS("Done. New restaurants are owned by " + owner.email))
 
@@ -302,7 +419,7 @@ class Command(BaseCommand):
         self.stdout.write(f"  created account {email}")
         return user
 
-    def _seed_restaurant(self, spec, owner, team, reset_menus, add_photos):
+    def _seed_restaurant(self, spec, owner, team, reset_menus, add_photos, replace=False):
         fields = spec["fields"]
         # Found by name whoever owns it, so a restaurant handed to another account
         # is topped up rather than created again under the seed owner.
@@ -333,6 +450,7 @@ class Command(BaseCommand):
             )
 
         dishes = photos = 0
+        seeded = []
         for position, (category_name, items) in enumerate(spec["menu"].items()):
             category, _ = MenuCategory.objects.get_or_create(
                 restaurant=restaurant, name=category_name, defaults={"position": position}
@@ -348,9 +466,7 @@ class Command(BaseCommand):
                         category=category, name=name, defaults=values
                     )
                 dishes += 1
-                if add_photos and not item.photo_updated_at:
-                    set_item_photo(item=item, upload=placeholder_photo(name, category_name))
-                    photos += 1
+                seeded.append((item, category_name))
 
         for name, unit, opening_stock, reorder_level in spec["stock"]:
             item, item_created = InventoryItem.objects.get_or_create(
@@ -366,6 +482,13 @@ class Command(BaseCommand):
                     recorded_by=restaurant.owner,
                     reference="Opening stock",
                 )
+
+        for item, category_name in seeded:
+            if not add_photos:
+                continue
+            if replace or not item.photo_updated_at:
+                set_item_photo(item=item, upload=placeholder_photo(item.name, category_name))
+                photos += 1
 
         self.stdout.write(
             f"  {len(spec['menu'])} categories, {dishes} dishes, "
