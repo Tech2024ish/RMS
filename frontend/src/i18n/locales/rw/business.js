@@ -145,6 +145,7 @@ export default {
       filterDay: 'Hitamo umunsi',
       clearDate: 'Kuraho itariki',
       nothingHere: 'Nta kintu kirimo',
+      cancelOption: 'Hagarika komande',
       col: {
         order: 'Ibyatumijwe',
         placed: 'Byatumijwe',
