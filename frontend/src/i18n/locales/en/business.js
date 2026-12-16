@@ -146,6 +146,7 @@ export default {
       filterDay: 'Filter by day',
       clearDate: 'Clear date',
       nothingHere: 'Nothing here',
+      cancelOption: 'Cancel order',
       col: {
         order: 'Order',
         placed: 'Placed',
