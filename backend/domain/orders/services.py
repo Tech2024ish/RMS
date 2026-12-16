@@ -1,3 +1,4 @@
+from collections import defaultdict
 from decimal import Decimal
 
 from django.apps import apps
@@ -7,7 +8,9 @@ from rest_framework.exceptions import NotFound, ValidationError
 
 from domain.audit.models import AuditEvent
 from domain.audit.services import record_audit_event
-from domain.menu.models import MenuItem
+from domain.inventory.models import InventoryItem, InventoryMovement
+from domain.inventory.services import create_movement
+from domain.menu.models import MenuItem, MenuItemIngredient
 from domain.menu.stock import in_stock
 from domain.reservations.models import Reservation
 from domain.restaurants.models import Restaurant, RestaurantTable
@@ -169,6 +172,51 @@ def _create_item(*, order: Order, menu_item: MenuItem, quantity: int) -> OrderIt
     )
 
 
+def _use_stock(*, order: Order, actor) -> None:
+    """A completed order uses up the stock its dishes are made from.
+
+    Per active linked stock item: servings ordered x the amount one serving uses. Stock never
+    goes below zero: when less is on hand, what is left is used and the shortfall is noted.
+    """
+    servings = dict(
+        OrderItem.objects.filter(order=order, menu_item__isnull=False)
+        .values("menu_item_id")
+        .annotate(total=Sum("quantity"))
+        .values_list("menu_item_id", "total")
+    )
+    needed: dict[int, Decimal] = defaultdict(Decimal)
+    links = MenuItemIngredient.objects.filter(
+        menu_item_id__in=servings,
+        inventory_item__restaurant_id=order.restaurant_id,
+        inventory_item__is_active=True,
+    )
+    for menu_item_id, stock_id, amount in links.values_list(
+        "menu_item_id", "inventory_item_id", "quantity"
+    ):
+        needed[stock_id] += amount * servings[menu_item_id]
+    # Lock in id order so two orders completing at once cannot deadlock.
+    for stock_id in sorted(needed):
+        InventoryItem.objects.select_for_update().get(pk=stock_id)
+        on_hand = InventoryMovement.objects.filter(item_id=stock_id).aggregate(
+            total=Sum("quantity_delta")
+        )["total"] or Decimal("0")
+        used = min(needed[stock_id], max(on_hand, Decimal("0")))
+        if used <= 0:
+            continue
+        short = needed[stock_id] - used
+        create_movement(
+            restaurant=order.restaurant,
+            item_id=stock_id,
+            recorded_by=actor,
+            movement_type=InventoryMovement.Type.ISSUE,
+            quantity_delta=used,
+            reference=f"Order #{order.pk}",
+            notes=f"Used by a completed order; {short.normalize():f} more was needed."
+            if short
+            else "Used by a completed order.",
+        )
+
+
 @transaction.atomic
 def update_order(*, restaurant: Restaurant, order_id: int, data: dict, actor) -> Order:
     order = _locked_order(restaurant=restaurant, order_id=order_id)
@@ -193,6 +241,8 @@ def update_order(*, restaurant: Restaurant, order_id: int, data: dict, actor) ->
         fields.append("notes")
     if fields:
         order.save(update_fields=[*fields, "updated_at"])
+    if order.status == Order.Status.COMPLETED and previous_status != Order.Status.COMPLETED:
+        _use_stock(order=order, actor=actor)
     if order.status != previous_status:
         cancelled = order.status == Order.Status.CANCELLED
         record_audit_event(

@@ -12,8 +12,8 @@ from .models import MenuItem, MenuItemPhoto
 from .permissions import IsMenuOwner
 from .photos import remove_item_photo, set_item_photo
 from .selectors import categories_for_owner, items_for_owner
-from .serializers import MenuCategorySerializer, MenuItemSerializer
-from .services import create_category, create_menu_item
+from .serializers import MenuCategorySerializer, MenuItemSerializer, TrackInStockSerializer
+from .services import create_category, create_menu_item, track_in_stock
 from .stock import ingredient_with_photo
 
 
@@ -65,6 +65,18 @@ class MenuItemViewSet(viewsets.ModelViewSet):
             remove_item_photo(item=item)
         else:
             set_item_photo(item=item, upload=photo_from_request(request))
+        return Response(MenuItemSerializer(item, context={"request": request}).data)
+
+    @action(detail=True, methods=["post"], url_path="track-stock")
+    def track_stock(self, request, pk=None):
+        """Track the dish in Inventory as a stock item of the same name, linked one per serving
+        (for drinks and other products sold as they are bought). Body: ``unit``, optional
+        opening ``quantity`` and ``reorder_level``."""
+        item = self.get_object()
+        body = TrackInStockSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        track_in_stock(item=item, actor=request.user, **body.validated_data)
+        item = self.get_queryset().get(pk=item.pk)
         return Response(MenuItemSerializer(item, context={"request": request}).data)
 
 

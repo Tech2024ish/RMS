@@ -493,11 +493,26 @@ export function createRemoteActions(getDb, getMe, commit, setApiSession) {
       await reload(() => loadMenu(rid))
     },
     saveItem: async (fields, id) => {
-      const body = pick(fields, ['category', 'name', 'description', 'price', 'is_available', 'ingredients'])
+      const body = pick(fields, ['category', 'name', 'description', 'price', 'is_available', 'ingredients', 'ingredient_amounts'])
+      // Amounts per serving win over bare ids (which keep the amounts already saved).
+      if (body.ingredient_amounts) {
+        body.ingredient_amounts = body.ingredient_amounts.map(({ id, quantity }) => ({ id, quantity: String(quantity) }))
+        delete body.ingredients
+      }
       if (body.category !== undefined) body.category = Number(body.category)
       if (body.price !== undefined) body.price = Number(body.price).toFixed(2)
       const item = id ? await api.patch(`/menu/items/${id}/`, body) : await api.post('/menu/items/', body)
       await reload(() => loadMenu(ridOf('categories', item.category, 'restaurant')))
+      return item
+    },
+    /** Track a dish as a stock item of the same name (POST /menu/items/:id/track-stock/). */
+    trackItemInStock: async (id, { unit, quantity, reorder_level }) => {
+      const rid = ridOf('categories', ridOf('items', id, 'category'), 'restaurant')
+      const body = { unit }
+      if (quantity !== '' && quantity != null) body.quantity = String(quantity)
+      if (reorder_level !== '' && reorder_level != null) body.reorder_level = String(reorder_level)
+      const item = await api.post(`/menu/items/${id}/track-stock/`, body)
+      await reload(() => loadStock(rid))
       return item
     },
     uploadItemPhoto: async (id, file) => {

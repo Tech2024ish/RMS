@@ -16,7 +16,7 @@ def categories_for_owner(*, owner, restaurant_id=None, active=None, search=None)
 def items_for_owner(*, owner, category_id=None, restaurant_id=None, available=None, search=None):
     queryset = (
         MenuItem.objects.select_related("category", "category__restaurant")
-        .prefetch_related(prefetch_ingredients())
+        .prefetch_related(prefetch_ingredients(), "ingredient_links")
         .filter(category__restaurant__owner=owner)
     )
     if category_id:

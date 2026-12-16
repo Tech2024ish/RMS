@@ -13,8 +13,9 @@ Seeded dishes without a photo get a generated placeholder (a coloured card with 
 and a food icon: a cup for drinks, a fork and knife otherwise). Photos that were uploaded
 are never replaced. Use --no-photos to skip, or --replace-photos to redraw the placeholders
 of the seeded dishes (this also replaces photos uploaded for those dishes).
-Seeded dishes are linked to the stock items they are made from (MenuItem.ingredients); a
-dish whose stock item has a photo shows that photo instead of a placeholder.
+Seeded dishes are linked to the stock items they are made from (MenuItem.ingredients), with
+the amount one serving uses; completing an order uses that much stock. A dish whose stock
+item has a photo shows that photo instead of a placeholder.
 """
 
 import os
@@ -31,7 +32,7 @@ from django.utils import timezone
 from PIL import Image, ImageDraw
 
 from domain.inventory.models import InventoryItem, InventoryMovement
-from domain.menu.models import MenuCategory, MenuItem
+from domain.menu.models import MenuCategory, MenuItem, MenuItemIngredient
 from domain.menu.photos import remove_item_photo, set_item_photo
 from domain.menu.stock import ingredient_with_photo
 from domain.restaurants.models import (
@@ -102,13 +103,13 @@ RESTAURANTS = [
             ("Passion fruit", "kg", "10", "3"),
         ],
         "ingredients": {
-            "Brochette y'Ihene": ["Goat meat"],
-            "Brochette y'Inka": ["Beef"],
-            "Tilapia Grillée": ["Tilapia"],
-            "Agatogo y'Inkoko": ["Plantain"],
-            "Ibitoki Byokeje": ["Plantain"],
-            "Huye Mountain Coffee": ["Coffee beans"],
-            "Inyange Passion Juice": ["Passion fruit"],
+            "Brochette y'Ihene": [("Goat meat", "0.25")],
+            "Brochette y'Inka": [("Beef", "0.25")],
+            "Tilapia Grillée": [("Tilapia", "1")],
+            "Agatogo y'Inkoko": [("Plantain", "3")],
+            "Ibitoki Byokeje": [("Plantain", "2")],
+            "Huye Mountain Coffee": [("Coffee beans", "0.018")],
+            "Inyange Passion Juice": [("Passion fruit", "0.2")],
         },
     },
     {
@@ -156,14 +157,14 @@ RESTAURANTS = [
             ("Mango", "kg", "8", "2"),
         ],
         "ingredients": {
-            "Pilau ya Kuku": ["Chicken", "Basmati rice"],
-            "Biryani ya Mboga": ["Basmati rice"],
-            "Maharage ya Nazi": ["Coconut milk"],
-            "Samaki wa Kupaka": ["Coconut milk"],
-            "Chapati": ["Flour"],
-            "Garlic naan": ["Flour"],
-            "Mandazi": ["Flour"],
-            "Mango lassi": ["Mango"],
+            "Pilau ya Kuku": [("Chicken", "0.25"), ("Basmati rice", "0.15")],
+            "Biryani ya Mboga": [("Basmati rice", "0.15")],
+            "Maharage ya Nazi": [("Coconut milk", "0.1")],
+            "Samaki wa Kupaka": [("Coconut milk", "0.15")],
+            "Chapati": [("Flour", "0.1")],
+            "Garlic naan": [("Flour", "0.12")],
+            "Mandazi": [("Flour", "0.08")],
+            "Mango lassi": [("Mango", "0.15")],
         },
     },
     {
@@ -212,12 +213,12 @@ RESTAURANTS = [
             ("Bread", "each", "20", "5"),
         ],
         "ingredients": {
-            "Espresso": ["Coffee beans"],
-            "Cappuccino": ["Coffee beans", "Milk"],
-            "Iced latte": ["Coffee beans", "Milk"],
-            "Rolex": ["Eggs"],
-            "Avocado toast": ["Bread"],
-            "Banana Pancakes": ["Eggs", "Milk"],
+            "Espresso": [("Coffee beans", "0.018")],
+            "Cappuccino": [("Coffee beans", "0.018"), ("Milk", "0.15")],
+            "Iced latte": [("Coffee beans", "0.018"), ("Milk", "0.2")],
+            "Rolex": [("Eggs", "2")],
+            "Avocado toast": [("Bread", "1")],
+            "Banana Pancakes": [("Eggs", "2"), ("Milk", "0.1")],
         },
     },
 ]
@@ -515,11 +516,15 @@ class Command(BaseCommand):
 
         # Dishes are linked to the stock they are made from; a dish that has links keeps them
         # (one with none, even if the owner removed them, is linked again).
+        # Each link is (stock item, amount one serving uses, in the stock item's unit).
         stock = {i.name: i for i in InventoryItem.objects.filter(restaurant=restaurant)}
         for item, _ in seeded:
-            names = spec.get("ingredients", {}).get(item.name)
-            if names and not item.ingredients.exists():
-                item.ingredients.set(stock[n] for n in names)
+            links = spec.get("ingredients", {}).get(item.name)
+            if links and not item.ingredients.exists():
+                for name, amount in links:
+                    MenuItemIngredient.objects.create(
+                        menu_item=item, inventory_item=stock[name], quantity=Decimal(amount)
+                    )
 
         for item, category_name in seeded:
             if not add_photos:

@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from rest_framework import serializers
 
 from domain.inventory.models import InventoryItem
@@ -5,6 +7,7 @@ from domain.restaurants.models import Restaurant
 
 from .models import MenuCategory, MenuItem
 from .photos import photo_url_for
+from .services import apply_ingredients
 from .stock import in_stock, missing_ingredients
 
 
@@ -32,6 +35,28 @@ class MenuCategorySerializer(serializers.ModelSerializer):
         return restaurant
 
 
+class IngredientAmountSerializer(serializers.Serializer):
+    """One stock item a dish uses and how much of it one serving takes, in the item's unit."""
+
+    id = serializers.PrimaryKeyRelatedField(queryset=InventoryItem.objects.all())
+    quantity = serializers.DecimalField(
+        max_digits=14, decimal_places=3, min_value=Decimal("0.001"), default=Decimal("1")
+    )
+
+    def to_representation(self, link):
+        return {"id": link.inventory_item_id, "quantity": str(link.quantity)}
+
+
+class TrackInStockSerializer(serializers.Serializer):
+    unit = serializers.ChoiceField(choices=InventoryItem.Unit.choices, default="each")
+    quantity = serializers.DecimalField(
+        max_digits=14, decimal_places=3, min_value=Decimal("0"), required=False, allow_null=True
+    )
+    reorder_level = serializers.DecimalField(
+        max_digits=14, decimal_places=3, min_value=Decimal("0"), required=False, allow_null=True
+    )
+
+
 class MenuItemSerializer(serializers.ModelSerializer):
     category = serializers.PrimaryKeyRelatedField(
         queryset=MenuCategory.objects.select_related("restaurant")
@@ -40,6 +65,10 @@ class MenuItemSerializer(serializers.ModelSerializer):
     # Stock items the dish is made from; they must belong to the dish's restaurant.
     ingredients = serializers.PrimaryKeyRelatedField(
         many=True, queryset=InventoryItem.objects.all(), required=False
+    )
+    # The same links with the amount one serving uses; send this or ``ingredients``.
+    ingredient_amounts = IngredientAmountSerializer(
+        many=True, required=False, source="ingredient_links"
     )
     out_of_stock_ingredients = serializers.SerializerMethodField()
 
@@ -55,6 +84,7 @@ class MenuItemSerializer(serializers.ModelSerializer):
             "hidden_by_admin",
             "image_url",
             "ingredients",
+            "ingredient_amounts",
             "out_of_stock_ingredients",
             "created_at",
             "updated_at",
@@ -72,7 +102,13 @@ class MenuItemSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         category = attrs.get("category") or getattr(self.instance, "category", None)
-        if "ingredients" in attrs:
+        if "ingredient_links" in attrs:
+            ingredients = [link["id"] for link in attrs["ingredient_links"]]
+            if len({i.pk for i in ingredients}) != len(ingredients):
+                raise serializers.ValidationError(
+                    {"ingredient_amounts": "Each stock item can be listed once."}
+                )
+        elif "ingredients" in attrs:
             ingredients = attrs["ingredients"]
         elif self.instance is not None:
             ingredients = list(self.instance.ingredients.all())
@@ -83,6 +119,13 @@ class MenuItemSerializer(serializers.ModelSerializer):
                 {"ingredients": "Ingredients must be stock items of the dish's restaurant."}
             )
         return attrs
+
+    def update(self, instance, validated_data):
+        links = validated_data.pop("ingredient_links", None)
+        ingredients = validated_data.pop("ingredients", None)
+        instance = super().update(instance, validated_data)
+        apply_ingredients(instance, ingredients=ingredients, ingredient_links=links)
+        return instance
 
     def get_hidden_by_admin(self, item):
         return item.hidden_by_admin_at is not None
