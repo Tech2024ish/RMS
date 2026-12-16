@@ -1,6 +1,6 @@
 import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { Logo } from '../../components/brand/Logo'
-import { Avatar, ButtonLink, DropdownMenu, Icon, LanguageSwitcher, ThemeToggle } from '../../components/ui'
+import { Avatar, ButtonLink, DropdownMenu, Icon, LanguageSwitcher, PageLoader, ThemeToggle } from '../../components/ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { useCart } from '../../context/AppContexts'
 import { useData } from '../../data/store'
@@ -36,9 +36,12 @@ const TABS = [
 
 /** Browsing is public; anything personal asks the guest to sign in first. */
 function RequireCustomer() {
-  const { session } = useData()
+  const { session, booting } = useData()
+  const { t } = useI18n()
   const location = useLocation()
-  if (!session) return <Navigate to="/sign-in" replace state={{ from: location.pathname }} />
+  // While a stored session is being restored, wait instead of sending the guest to sign in.
+  if (booting) return <PageLoader label={t('common.restoring')} />
+  if (!session) return <Navigate to="/sign-in" replace state={{ from: `${location.pathname}${location.search}${location.hash}` }} />
   if (session.experience !== 'customer') return <Navigate to={session.experience === 'admin' ? '/admin' : '/app'} replace />
   return <Outlet />
 }
@@ -90,6 +93,8 @@ function CustomerLayout() {
                   { label: t('common.profile'), icon: 'user', onClick: () => navigate('/eat/profile') },
                   { label: t('customer.nav.orders'), icon: 'bag', onClick: () => navigate('/eat/orders') },
                   { label: t('customer.nav.reservations'), icon: 'calendar', onClick: () => navigate('/eat/reservations') },
+                  { label: t('customer.nav.favorites'), icon: 'heart', onClick: () => navigate('/eat/favorites') },
+                  { label: t('customer.nav.help'), icon: 'mail', onClick: () => navigate('/#contact') },
                   { label: t('common.website'), icon: 'home', onClick: () => navigate('/') },
                   { divider: true },
                   {
@@ -97,8 +102,10 @@ function CustomerLayout() {
                     icon: 'logout',
                     danger: true,
                     onClick: () => {
+                      // The cart (and any allergy notes in it) is not left behind on a shared device.
+                      cart.clear()
                       actions.logout()
-                      navigate('/eat')
+                      navigate('/eat', { replace: true })
                     },
                   },
                 ]}
@@ -114,6 +121,10 @@ function CustomerLayout() {
       <main id="main" className="container customer-main">
         <Outlet />
       </main>
+      <footer className="customer-footer container">
+        <span>{t('customer.footer.help')}</span>
+        <Link to="/#contact">{t('customer.footer.contact')}</Link>
+      </footer>
       <nav className="tabbar" aria-label={t('customer.mainNav')}>
         {TABS.map((tab) => (
           <NavLink key={tab.to} to={tab.to} end={tab.end}>

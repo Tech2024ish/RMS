@@ -39,10 +39,19 @@ export const createCustomerDb = () => ({
   /** `${rid}|${date}|${party}` → slots from the availability endpoint */
   availability: {},
   menusLoaded: {},
+  /** rid → true when the last menu read failed (the page offers a retry). */
+  menuErrors: {},
   restaurantsLoaded: false,
+  /** True when the last restaurant list read failed. */
+  restaurantsError: false,
   featuredDishes: [],
   featuredLoaded: false,
+  /** Menus read for the home page's dish search: { loading, ready, partial }. */
+  dishSearch: { loading: false, ready: false, partial: false },
 })
+
+/** Most restaurants whose menus the home page reads for dish search. */
+const MENU_SEARCH_LIMIT = 40
 
 const mapRestaurant = (r) => mapApiRestaurant({ ...r, is_active: true, review_state: 'approved' })
 
@@ -55,9 +64,16 @@ export function createCustomerActions(getDb, getUser, commit) {
   }
 
   async function loadRestaurants() {
-    db().restaurants = (await api.getAll('/public/restaurants/')).map(mapRestaurant)
-    db().restaurantsLoaded = true
-    commit()
+    try {
+      db().restaurants = (await api.getAll('/public/restaurants/')).map(mapRestaurant)
+      db().restaurantsLoaded = true
+      db().restaurantsError = false
+    } catch (err) {
+      db().restaurantsError = true
+      throw err
+    } finally {
+      commit()
+    }
   }
 
   /** GET /public/dishes/featured/: popular dishes from every public restaurant, for the home page. */
@@ -69,7 +85,15 @@ export function createCustomerActions(getDb, getUser, commit) {
   }
 
   async function loadMenu(rid) {
-    const menu = await api.get(`/restaurants/${rid}/menu/`)
+    let menu
+    try {
+      menu = await api.get(`/restaurants/${rid}/menu/`)
+    } catch (err) {
+      db().menuErrors[rid] = true
+      commit()
+      throw err
+    }
+    db().menuErrors[rid] = false
     const categories = menu.categories.map((c) => ({ id: c.id, restaurant: rid, name: c.name, description: c.description, position: c.position, is_active: true }))
     const ids = new Set(categories.map((c) => c.id))
     db().categories = [...db().categories.filter((c) => c.restaurant !== rid), ...categories]
@@ -83,7 +107,18 @@ export function createCustomerActions(getDb, getUser, commit) {
   /** Reads the customer's orders and bookings; returns those whose status changed since the last read. */
   async function loadMine() {
     me()
-    const [orders, reservations] = await Promise.all([api.getAll('/me/orders/'), api.getAll('/me/reservations/')])
+    let orders, reservations
+    try {
+      ;[orders, reservations] = await Promise.all([api.getAll('/me/orders/'), api.getAll('/me/reservations/')])
+    } catch (err) {
+      // Only the first read shows an error; later polls keep the last good lists.
+      if (!db().mineLoaded) {
+        db().mineError = true
+        commit()
+      }
+      throw err
+    }
+    db().mineError = false
     const before = { orders: db().orders, reservations: db().reservations }
     const changed = (prev, next) =>
       next.filter((row) => {
@@ -136,10 +171,33 @@ export function createCustomerActions(getDb, getUser, commit) {
     return db().reviews[rid]
   }
 
+  /**
+   * Dish search on the home page: there is no dish search endpoint, so the public menus of
+   * up to MENU_SEARCH_LIMIT restaurants are read (a few at a time, once per visit).
+   * `dishSearch.partial` says some restaurants were left out.
+   */
+  async function loadMenusForSearch() {
+    const state = db().dishSearch
+    if (state.loading || state.ready) return
+    state.loading = true
+    commit()
+    const ids = db().restaurants.map((r) => r.id)
+    const todo = ids.slice(0, MENU_SEARCH_LIMIT).filter((rid) => !db().menusLoaded[rid])
+    try {
+      for (let i = 0; i < todo.length; i += 4) await Promise.allSettled(todo.slice(i, i + 4).map((rid) => loadMenu(rid)))
+      state.ready = true
+      state.partial = ids.length > MENU_SEARCH_LIMIT
+    } finally {
+      state.loading = false
+      commit()
+    }
+  }
+
   return {
     loadRestaurants,
     loadFeaturedDishes,
     loadMenu,
+    loadMenusForSearch,
     loadMine,
     loadAvailability: async (rid, date, partySize) => {
       const res = await api.get(`/public/restaurants/${rid}/availability/`, { date, party_size: partySize })

@@ -12,21 +12,13 @@ import { ApiError, clearTokens, hasStoredSession, onMaintenance, onSessionExpire
 import { createRemoteActions, createRemoteDb } from './remote'
 import { createCustomerActions, createCustomerDb } from './customer'
 import { createAdminActions, createAdminDb } from './admin'
-import { setPlatformCurrency } from '../utils/format'
+import { formatDate, formatTime, setPlatformCurrency } from '../utils/format'
 import { translate } from '../i18n/runtime'
 import { useToast } from '../components/ui/Toast'
 
 const EXPERIENCE_KEY = 'rms.experience'
 
 const CUSTOMER_POLL_MS = 15000
-const ORDER_STATUS_COPY = {
-  confirmed: 'accepted by the restaurant',
-  preparing: 'being prepared',
-  ready: 'ready for pickup',
-  served: 'served',
-  completed: 'completed',
-  cancelled: 'cancelled',
-}
 
 // Keys written by the old localStorage demo; removed on load so no fake data lingers.
 const LEGACY_KEYS = ['ros.demo-db', 'ros.session']
@@ -262,13 +254,19 @@ export function CustomerDataScope({ children }) {
   useEffect(() => {
     if (!customer) return undefined
     customerActions.loadMine().catch(() => {})
-    const name = (rid) => customerDb.restaurants.find((r) => r.id === rid)?.name ?? 'the restaurant'
+    const name = (rid) => customerDb.restaurants.find((r) => r.id === rid)?.name ?? translate('customer.notify.theRestaurant')
+    // Status names come from the locale files (customer.notify.*), so updates follow the interface language.
+    const say = (group, status, vars) => {
+      const key = `customer.notify.${group}.${status}`
+      const text = translate(key, vars)
+      return text === key ? translate(`customer.notify.${group}.other`, vars) : text
+    }
     const tick = async () => {
       if (document.hidden) return
       try {
         const { orders, reservations } = await customerActions.loadMine()
-        for (const o of orders) toast.info(`Order #${o.id}: ${ORDER_STATUS_COPY[o.status] ?? o.status}`, name(o.restaurant_id))
-        for (const r of reservations) toast.info(`Booking ${r.status}`, `${name(r.restaurant_id)} · ${r.reservation_date} ${String(r.start_time).slice(0, 5)}`)
+        for (const o of orders) toast.info(say('order', o.status, { id: o.id }), name(o.restaurant_id))
+        for (const r of reservations) toast.info(say('booking', r.status), `${name(r.restaurant_id)} · ${formatDate(r.reservation_date, { weekday: 'short', month: 'short', day: 'numeric' })} ${formatTime(r.start_time)}`)
       } catch {
         /* offline: try again on the next tick */
       }

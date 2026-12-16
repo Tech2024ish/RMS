@@ -3,44 +3,119 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Alert, Button, ButtonLink, Card, ConfirmDialog, DetailList, EmptyState, Icon, PageHeader, SegmentedControl, StatusBadge, useToast } from '../../../components/ui'
 import { useCart } from '../../../context/AppContexts'
 import { attempt, useData } from '../../../data/store'
-import { paymentSummary } from '../../../data/selectors'
+import { menuItems, paymentSummary } from '../../../data/selectors'
 import { cx } from '../../../utils/cx'
-import { formatDateTime, formatMoney, formatRelative, useCurrency } from '../../../utils/format'
+import { formatDate, formatDateTime, formatMoney, formatRelative, formatTime, useCurrency } from '../../../utils/format'
 import { Media } from '../components/RestaurantCard'
+import { ListSkeleton, LoadFailed } from '../components/GuestUI'
+import { reorderable } from '../lib/cart'
 import { useT } from '../../../i18n/I18nProvider'
 
-// Order progress steps; titles and bodies are customer.orders.steps.<status>.{title,body}.
+// Order progress steps; titles and bodies are customer.orders.steps.<status>.{title,body}
+// (customer.orders.tableSteps.<status> for orders served at the guest's booked table).
 const STEPS = ['pending', 'confirmed', 'preparing', 'ready', 'completed']
+const isActive = (o) => !['completed', 'cancelled'].includes(o.status)
 
+/**
+ * "Order again": reads the restaurant's current menu, puts what is still available in the
+ * cart at today's prices and opens it. Asks first when that would replace another cart.
+ */
 function useReorder() {
-  const { db } = useData()
+  const { db, actions } = useData()
   const cart = useCart()
   const navigate = useNavigate()
   const toast = useToast()
   const { k } = useT('customer.orders')
-  return (order) => {
+  const [confirming, setConfirming] = useState(null)
+  const [busyId, setBusyId] = useState(null)
+
+  const run = async (order) => {
+    setConfirming(null)
+    setBusyId(order.id)
+    try {
+      await actions.loadMenu(order.restaurant_id)
+    } catch {
+      setBusyId(null)
+      return toast.error(k('reorderFailed'))
+    }
+    setBusyId(null)
+    const { lines, missing } = reorderable(order.items, menuItems(db, order.restaurant_id))
+    if (!lines.length) return toast.error(k('nothingAvailable'), k('nothingAvailableBody'))
     cart.clear()
-    let added = 0
-    order.items.forEach((i) => {
-      const item = db.items.find((x) => x.id === i.menu_item_id && x.is_available)
-      if (item) {
-        cart.add(order.restaurant_id, item, i.quantity)
-        added++
-      }
-    })
-    if (added < order.items.length) toast.info(k('someUnavailable'), k('someUnavailableBody'))
+    lines.forEach((l) => cart.add(order.restaurant_id, l.item, l.quantity))
+    if (missing) toast.info(k('someUnavailable'), k('someUnavailableBody'))
     navigate('/eat/cart')
   }
+
+  const start = (order) => (cart.count > 0 ? setConfirming(order) : run(order))
+  const canReorder = (order) => db.restaurants.find((r) => r.id === order.restaurant_id)?.accepts_online_orders !== false
+
+  const dialog = (
+    <ConfirmDialog
+      open={Boolean(confirming)}
+      tone="warning"
+      onClose={() => setConfirming(null)}
+      onConfirm={() => run(confirming)}
+      title={k('replaceTitle')}
+      body={k('replaceBody')}
+      confirmLabel={k('replaceConfirm')}
+    />
+  )
+  return { start, busyId, canReorder, dialog }
 }
 
 export function Orders() {
-  const { db, version, user } = useData()
+  const { db, version, user, actions } = useData()
   const { t, k } = useT('customer.orders')
   const [filter, setFilter] = useState('all')
   const reorder = useReorder()
   const orders = useMemo(() => db.orders.filter((o) => o.customer_id === user.id).sort((a, b) => b.created_at.localeCompare(a.created_at)), [db, version, user]) // eslint-disable-line react-hooks/exhaustive-deps
-  const active = (o) => !['completed', 'cancelled'].includes(o.status)
-  const visible = orders.filter((o) => filter === 'all' || (filter === 'active' ? active(o) : !active(o)))
+  const visible = orders.filter((o) => filter === 'all' || (filter === 'active' ? isActive(o) : !isActive(o)))
+
+  let body
+  if (!db.mineLoaded) body = db.mineError ? <LoadFailed onRetry={() => actions.loadMine().catch(() => {})} /> : <ListSkeleton rows={3} />
+  else if (!visible.length) body = <EmptyState icon="bag" title={k('none')} body={k('noneBody')} action={<ButtonLink to="/eat/discover">{k('findFood')}</ButtonLink>} />
+  else {
+    body = (
+      <ul className="stack" aria-label={t('customer.nav.orders')}>
+        {visible.map((o) => {
+          const r = db.restaurants.find((x) => x.id === o.restaurant_id)
+          const active = isActive(o)
+          return (
+            <li key={o.id} className="c-list-card" style={{ alignItems: 'flex-start' }}>
+              <span className="thumb">
+                <Media src={r?.listing?.image} />
+              </span>
+              <div className="spacer" style={{ minWidth: 0 }}>
+                <div className="row row--between" style={{ alignItems: 'flex-start' }}>
+                  <Link to={`/eat/orders/${o.id}`} className="strong">
+                    {r?.name ?? o.restaurant_name}
+                  </Link>
+                  <StatusBadge status={o.status} />
+                </div>
+                <p className="text-sm text-muted truncate">{o.items.map((i) => `${i.quantity}× ${i.item_name}`).join(', ')}</p>
+                <div className="row row--wrap row--between" style={{ marginTop: 8 }}>
+                  <span className="text-xs text-subtle">
+                    #{o.id} · <time dateTime={o.created_at}>{formatRelative(o.created_at)}</time> · <span className="price">{formatMoney(o.total, { currency: r?.currency })}</span>
+                  </span>
+                  <div className="row" style={{ '--gap': '6px' }}>
+                    {!active && reorder.canReorder(o) && (
+                      <Button size="sm" variant="secondary" icon="refresh" loading={reorder.busyId === o.id} onClick={() => reorder.start(o)}>
+                        {k('reorder')}
+                      </Button>
+                    )}
+                    <ButtonLink to={`/eat/orders/${o.id}`} size="sm" variant={active ? 'primary' : 'ghost'}>
+                      {active ? k('track') : k('details')}
+                    </ButtonLink>
+                  </div>
+                </div>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+    )
+  }
 
   return (
     <>
@@ -51,45 +126,12 @@ export function Orders() {
         onChange={setFilter}
         options={[
           { value: 'all', label: t('ui.all'), count: orders.length },
-          { value: 'active', label: k('inProgress'), count: orders.filter(active).length },
+          { value: 'active', label: k('inProgress'), count: orders.filter(isActive).length },
           { value: 'past', label: k('past') },
         ]}
       />
-      <div className="stack" style={{ marginTop: 20 }}>
-        {visible.length === 0 && <EmptyState icon="bag" title={k('none')} body={k('noneBody')} action={<ButtonLink to="/eat/discover">{k('findFood')}</ButtonLink>} />}
-        {visible.map((o) => {
-          const r = db.restaurants.find((x) => x.id === o.restaurant_id)
-          return (
-            <div key={o.id} className="c-list-card" style={{ alignItems: 'flex-start' }}>
-              <span className="thumb">
-                <Media src={r?.listing?.image} />
-              </span>
-              <div className="spacer" style={{ minWidth: 0 }}>
-                <div className="row row--between">
-                  <Link to={`/eat/orders/${o.id}`} className="strong">{r?.name}</Link>
-                  <StatusBadge status={o.status} />
-                </div>
-                <p className="text-sm text-muted truncate">{o.items.map((i) => `${i.quantity}× ${i.item_name}`).join(', ')}</p>
-                <div className="row row--between" style={{ marginTop: 8 }}>
-                  <span className="text-xs text-subtle">
-                    #{o.id} · {formatRelative(o.created_at)} · <span className="price">{formatMoney(o.total, { currency: r?.currency })}</span>
-                  </span>
-                  <div className="row" style={{ '--gap': '6px' }}>
-                    {!active(o) && (
-                      <Button size="sm" variant="secondary" icon="refresh" onClick={() => reorder(o)}>
-                        {k('reorder')}
-                      </Button>
-                    )}
-                    <ButtonLink to={`/eat/orders/${o.id}`} size="sm" variant={active(o) ? 'primary' : 'ghost'}>
-                      {active(o) ? k('track') : k('details')}
-                    </ButtonLink>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )
-        })}
-      </div>
+      <div style={{ marginTop: 20 }}>{body}</div>
+      {reorder.dialog}
     </>
   )
 }
@@ -101,14 +143,21 @@ export function OrderTracking() {
   const { t, k } = useT('customer.orders')
   const toast = useToast()
   const [cancelling, setCancelling] = useState(false)
+  const [busy, setBusy] = useState(false)
   const reorder = useReorder()
   const order = db.orders.find((o) => o.id === Number(orderId) && o.customer_id === user.id)
   useCurrency(db.restaurants.find((r) => r.id === order?.restaurant_id)?.currency)
-  if (!order) return <EmptyState icon="bag" title={k('notFound')} action={<ButtonLink to="/eat/orders" variant="secondary">{t('customer.nav.orders')}</ButtonLink>} />
+  if (!order) {
+    if (!db.mineLoaded) return db.mineError ? <LoadFailed onRetry={() => actions.loadMine().catch(() => {})} /> : <ListSkeleton rows={2} />
+    return <EmptyState icon="bag" title={k('notFound')} action={<ButtonLink to="/eat/orders" variant="secondary">{t('customer.nav.orders')}</ButtonLink>} />
+  }
   const restaurant = db.restaurants.find((r) => r.id === order.restaurant_id)
+  const booking = order.reservation_id ? db.reservations.find((r) => r.id === order.reservation_id) : null
+  const atTable = Boolean(order.reservation_id)
   const payment = paymentSummary(db, order)
   const status = order.status === 'served' ? 'ready' : order.status
   const index = STEPS.indexOf(status)
+  const stepText = (key, part) => (atTable && ['ready', 'completed'].includes(key) ? k(`tableSteps.${key}.${part}`) : k(`steps.${key}.${part}`))
 
   return (
     <>
@@ -118,27 +167,36 @@ export function OrderTracking() {
             <Icon name="check" size={34} />
           </span>
           <h1 className="c-greeting">{t('customer.checkout.placed')}</h1>
-          <p className="text-muted">{k('placedBody', { id: order.id, name: restaurant?.name ?? '' })}</p>
+          <p className="text-muted">{k('placedBody', { id: order.id, name: restaurant?.name ?? order.restaurant_name ?? '' })}</p>
         </div>
       )}
-      {!params.get('placed') && <PageHeader breadcrumbs={[{ label: t('customer.nav.orders'), to: '/eat/orders' }, { label: `#${order.id}` }]} title={t('business.orderNumber', { id: order.id })} description={`${restaurant?.name} · ${formatDateTime(order.created_at)}`} />}
+      {!params.get('placed') && (
+        <PageHeader
+          breadcrumbs={[{ label: t('customer.nav.orders'), to: '/eat/orders' }, { label: `#${order.id}` }]}
+          title={t('business.orderNumber', { id: order.id })}
+          description={`${restaurant?.name ?? order.restaurant_name ?? ''} · ${formatDateTime(order.created_at)}`}
+        />
+      )}
       <div className="r-layout" style={{ marginTop: 0 }}>
-        <Card title={t('business.team.col.status')}>
+        <Card title={k('progress')}>
           {order.status === 'cancelled' ? (
-            <Alert tone="danger" title={k('cancelledTitle')}>{k('cancelledBody', { name: restaurant?.name ?? '', phone: restaurant?.phone ?? '' })}</Alert>
+            <Alert tone="danger" title={k('cancelledTitle')}>
+              {restaurant?.phone ? k('cancelledBody', { name: restaurant.name, phone: restaurant.phone }) : k('cancelledBodyNoPhone')}
+            </Alert>
           ) : (
-            <ol className="tracker">
+            <ol className="tracker" aria-label={k('progress')}>
               {STEPS.map((key, i) => (
-                <li key={key} className={cx(i < index && 'is-done', i === index && 'is-current', i === index && key === 'completed' && 'is-done')}>
+                <li key={key} className={cx(i < index && 'is-done', i === index && 'is-current', i === index && key === 'completed' && 'is-done')} aria-current={i === index ? 'step' : undefined}>
                   <span className="tracker__dot">{(i < index || (i === index && key === 'completed')) && <Icon name="check" size={12} />}</span>
                   <div>
-                    <p className={cx('strong', i > index && 'text-subtle')}>{k(`steps.${key}.title`)}</p>
-                    <p className="text-sm text-muted">{k(`steps.${key}.body`)}</p>
+                    <p className={cx('strong', i > index && 'text-subtle')}>{stepText(key, 'title')}</p>
+                    <p className="text-sm text-muted">{stepText(key, 'body')}</p>
                   </div>
                 </li>
               ))}
             </ol>
           )}
+          {isActive(order) && <p className="text-xs text-subtle" style={{ marginTop: 16 }}>{k('liveHint')}</p>}
         </Card>
         <aside className="r-layout__aside stack">
           <Card title={k('items')}>
@@ -157,18 +215,29 @@ export function OrderTracking() {
               <span className="price">{formatMoney(order.total)}</span>
             </div>
           </Card>
-          <Card title={k('pickup')}>
+          <Card title={atTable ? k('atTable') : k('pickup')}>
             <DetailList
               items={[
-                [t('admin.restaurants.col.restaurant'), restaurant?.name],
-                [k('address'), restaurant?.address],
-                [t('auth.fields.phone'), restaurant?.phone],
+                [t('admin.restaurants.col.restaurant'), restaurant ? <Link key="r" to={`/eat/r/${restaurant.id}`}>{restaurant.name}</Link> : order.restaurant_name],
+                restaurant?.address && [k('address'), restaurant.address],
+                restaurant?.phone && [t('auth.fields.phone'), <a key="p" href={`tel:${restaurant.phone}`}>{restaurant.phone}</a>],
+                atTable && [
+                  k('booking'),
+                  booking ? (
+                    <Link key="b" to={`/eat/reservations/${booking.id}`}>
+                      {formatDate(booking.reservation_date, { weekday: 'short', month: 'short', day: 'numeric' })} · {formatTime(booking.start_time)}
+                    </Link>
+                  ) : (
+                    `RES-${order.reservation_id}`
+                  ),
+                ],
                 [t('customer.checkout.payment'), <StatusBadge key="p" status={payment.payment_status} />],
-              ]}
+                order.notes && [k('notes'), order.notes],
+              ].filter(Boolean)}
             />
           </Card>
-          {['completed', 'cancelled'].includes(order.status) && (
-            <Button variant="secondary" icon="refresh" block onClick={() => reorder(order)}>
+          {!isActive(order) && reorder.canReorder(order) && (
+            <Button variant="secondary" icon="refresh" block loading={reorder.busyId === order.id} onClick={() => reorder.start(order)}>
               {k('again')}
             </Button>
           )}
@@ -181,15 +250,19 @@ export function OrderTracking() {
       </div>
       <ConfirmDialog
         open={cancelling}
+        loading={busy}
         onClose={() => setCancelling(false)}
         onConfirm={async () => {
+          setBusy(true)
           await attempt(() => actions.cancelMyOrder(order.id), { toast, success: k('cancelled') })
+          setBusy(false)
           setCancelling(false)
         }}
         title={k('cancelTitle', { id: order.id })}
-        body={k('cancelBody', { name: restaurant?.name ?? '' })}
+        body={k('cancelBody', { name: restaurant?.name ?? order.restaurant_name ?? '' })}
         confirmLabel={k('cancel')}
       />
+      {reorder.dialog}
     </>
   )
 }

@@ -195,6 +195,19 @@ export function CartProvider({ children }) {
     [setCart],
   )
 
+  /** Brings names and prices up to date with the live menu: items are { id, name, price }. */
+  const sync = useCallback(
+    (items) =>
+      setCart((c) => ({
+        ...c,
+        lines: c.lines.map((l) => {
+          const item = items.find((i) => i.id === l.id)
+          return item ? { ...l, name: item.name, price: Number(item.price) } : l
+        }),
+      })),
+    [setCart],
+  )
+
   const value = useMemo(() => {
     const count = cart.lines.reduce((s, l) => s + l.quantity, 0)
     const subtotal = cart.lines.reduce((s, l) => s + l.quantity * l.price, 0)
@@ -204,10 +217,11 @@ export function CartProvider({ children }) {
       subtotal,
       add,
       setQuantity,
+      sync,
       setNotes: (notes) => setCart((c) => ({ ...c, notes })),
       clear: () => setCart({ restaurantId: null, lines: [], notes: '' }),
     }
-  }, [cart, add, setQuantity, setCart])
+  }, [cart, add, setQuantity, sync, setCart])
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>
 }
