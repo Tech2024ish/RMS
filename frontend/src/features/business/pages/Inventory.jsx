@@ -22,11 +22,12 @@ import {
 } from '../../../components/ui'
 import { useWorkspace } from '../../../context/AppContexts'
 import { attempt, useData } from '../../../data/store'
-import { INVENTORY_UNITS, inventoryFor, menuItems } from '../../../data/selectors'
+import { INVENTORY_UNITS, inventoryFor, menuCategories, menuItems } from '../../../data/selectors'
 import { downloadCsv } from '../../../utils/csv'
-import { formatNumber, formatRelative } from '../../../utils/format'
+import { formatMoney, formatNumber, formatRelative } from '../../../utils/format'
 import { DAY_MS, useNow } from '../../../utils/useNow'
 import { StockMovementModal } from '../components/StockMovementModal'
+import { TrackStockModal } from '../components/TrackStockModal'
 import { PhotoPicker, PrivateImage } from '../components/PhotoPicker'
 import { NO_PHOTO_CHANGE, savePhotoChange } from '../components/photoChange'
 import { useT } from '../../../i18n/I18nProvider'
@@ -99,6 +100,7 @@ export default function Inventory() {
   const [query, setQuery] = useState('')
   const [creating, setCreating] = useState(false)
   const [adjusting, setAdjusting] = useState(null)
+  const [tracking, setTracking] = useState(null)
   const now = useNow()
 
   const items = useMemo(() => inventoryFor(db, rid).sort((a, b) => a.ratio - b.ratio), [db, version, rid]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -117,6 +119,15 @@ export default function Inventory() {
       for (const id of dish.ingredients ?? []) map.set(id, [...(map.get(id) ?? []), dish.name])
     }
     return map
+  }, [db, version, rid]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Dishes on the menu that no stock item covers (only the owner's menu carries the links).
+  const canLinkDishes = allowed('manageMenu')
+  const untracked = useMemo(() => {
+    const names = new Map(menuCategories(db, rid).map((c) => [c.id, c.name]))
+    return menuItems(db, rid)
+      .filter((d) => !(d.ingredients ?? []).length)
+      .map((d) => ({ ...d, categoryName: names.get(d.category) }))
+      .sort((a, b) => (a.categoryName ?? '').localeCompare(b.categoryName ?? '') || a.name.localeCompare(b.name))
   }, [db, version, rid]) // eslint-disable-line react-hooks/exhaustive-deps
   const lastMovement = (id) => db.movements.filter((m) => m.item_id === id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
   const movementsThisWeek = db.movements.filter((m) => m.restaurant_id === rid && now - new Date(m.created_at) < 7 * DAY_MS).length
@@ -240,6 +251,47 @@ export default function Inventory() {
         />
       </Card>
 
+      {canLinkDishes && untracked.length > 0 && (
+        <div style={{ marginTop: 24 }}>
+          <Card flush title={k('untrackedTitle', { count: untracked.length })} subtitle={k('untrackedSubtitle')}>
+            <DataTable
+              caption={k('untrackedTitle', { count: untracked.length })}
+              rows={untracked}
+              columns={[
+                {
+                  key: 'name',
+                  header: k('col.dish'),
+                  primary: true,
+                  render: (d) => (
+                    <span>
+                      <span className="strong">{d.name}</span>
+                      <span className="text-xs text-muted" style={{ display: 'block' }}>{d.categoryName}</span>
+                    </span>
+                  ),
+                },
+                { key: 'price', header: k('col.price'), align: 'right', mobile: false, render: (d) => <span className="price">{formatMoney(d.price)}</span> },
+                {
+                  key: 'actions',
+                  header: <span className="sr-only">{k('col.actions')}</span>,
+                  align: 'right',
+                  render: (d) => (
+                    <span className="row" style={{ '--gap': '8px', justifyContent: 'flex-end' }}>
+                      <Button size="sm" variant="secondary" icon="package" onClick={() => setTracking(d)}>
+                        {k('trackProduct')}
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => navigate(`/app/menu?edit=${d.id}`)}>
+                        {k('linkIngredients')}
+                      </Button>
+                    </span>
+                  ),
+                },
+              ]}
+            />
+          </Card>
+        </div>
+      )}
+
+      {tracking && <TrackStockModal dish={tracking} onClose={() => setTracking(null)} />}
       {creating && <ItemForm open onClose={() => setCreating(false)} rid={rid} />}
       {adjusting && <StockMovementModal open onClose={() => setAdjusting(null)} item={adjusting} />}
     </>

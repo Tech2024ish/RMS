@@ -98,9 +98,9 @@ class PublicFeaturedDishesView(APIView):
 
     def get(self, request):
         try:
-            limit = int(request.query_params.get("limit", 8))
+            limit = int(request.query_params.get("limit", 12))
         except ValueError:
-            limit = 8
+            limit = 12
         limit = max(1, min(limit, self.MAX_LIMIT))
         return Response(FavoriteDishSerializer(featured_dishes(limit=limit), many=True).data)
 
