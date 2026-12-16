@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   Alert,
   Button,
@@ -22,7 +22,7 @@ import {
 } from '../../../components/ui'
 import { useWorkspace } from '../../../context/AppContexts'
 import { attempt, useData } from '../../../data/store'
-import { INVENTORY_UNITS, inventoryFor } from '../../../data/selectors'
+import { INVENTORY_UNITS, inventoryFor, menuItems } from '../../../data/selectors'
 import { downloadCsv } from '../../../utils/csv'
 import { formatNumber, formatRelative } from '../../../utils/format'
 import { DAY_MS, useNow } from '../../../utils/useNow'
@@ -110,6 +110,14 @@ export default function Inventory() {
       (filter === 'active' ? i.is_active : filter === 'alerts' ? ['low', 'out'].includes(i.status) : filter === 'archived' ? !i.is_active : true) &&
       i.name.toLowerCase().includes(query.toLowerCase()),
   )
+  // Dishes on the menu made from each stock item (the owner's menu carries the links).
+  const usedIn = useMemo(() => {
+    const map = new Map()
+    for (const dish of menuItems(db, rid)) {
+      for (const id of dish.ingredients ?? []) map.set(id, [...(map.get(id) ?? []), dish.name])
+    }
+    return map
+  }, [db, version, rid]) // eslint-disable-line react-hooks/exhaustive-deps
   const lastMovement = (id) => db.movements.filter((m) => m.item_id === id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
   const movementsThisWeek = db.movements.filter((m) => m.restaurant_id === rid && now - new Date(m.created_at) < 7 * DAY_MS).length
 
@@ -127,6 +135,12 @@ export default function Inventory() {
           </>
         }
       />
+
+      <div style={{ marginBottom: 20 }}>
+        <Alert tone="info" title={k('menuNoteTitle')}>
+          {k('menuNote')} <Link to="/app/menu">{k('openMenu')}</Link>
+        </Alert>
+      </div>
 
       {(low.length > 0 || out.length > 0) && (
         <div style={{ marginBottom: 20 }}>
@@ -193,6 +207,12 @@ export default function Inventory() {
                   <ProgressBar value={Math.min(1, i.ratio) * 100} label={k('levelOf', { name: i.name })} tone={i.status === 'out' ? 'danger' : i.status === 'low' ? 'warning' : 'success'} />
                 </div>
               ),
+            },
+            {
+              key: 'usedIn',
+              header: k('col.usedIn'),
+              mobile: false,
+              render: (i) => <span className="used-in text-sm truncate" style={{ display: 'block' }} title={(usedIn.get(i.id) ?? []).join(', ')}>{(usedIn.get(i.id) ?? []).join(', ') || k('notUsed')}</span>,
             },
             { key: 'status', header: k('col.status'), render: (i) => <StatusBadge status={i.status} /> },
             { key: 'last', header: k('col.lastMovement'), render: (i) => (lastMovement(i.id) ? formatRelative(lastMovement(i.id).created_at) : k('never')) },

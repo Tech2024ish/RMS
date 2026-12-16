@@ -60,6 +60,8 @@ export default {
       waitingBody: { one: 'Ikintu {count} · {amount} kuri {name}', other: 'Ibintu {count} · {amount} kuri {name}' },
       featured: 'Ibyatoranyijwe uyu mugoroba',
       seeAll: 'Reba byose',
+      noDishes: 'Nta funguro riraboneka ubu',
+      noDishesBody: 'Amafunguro azagaragara hano restaurant zimaze kuyashyira ku rutonde rwazo.',
       dishes: 'Amafunguro tugusaba',
       popular: 'Izikunzwe hafi yawe',
       recent: 'Ibyo uheruka gutumiza',

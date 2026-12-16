@@ -152,6 +152,13 @@
   font-weight: 600;
 }
 
+.dish-card__stock {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--color-fg-muted);
+}
+
 .dish-card__desc {
   display: -webkit-box;
   min-height: 2.6em;
@@ -438,4 +445,28 @@
   .ingredient-list {
     grid-template-columns: 1fr 1fr;
   }
+}
+
+/* A linked stock item and the amount one serving uses */
+.ingredient-row {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+
+.ingredient-row__amount {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding-left: 28px;
+}
+
+.ingredient-row__amount input {
+  width: 110px;
+}
+
+/* Inventory: which dishes use a stock item */
+.used-in {
+  max-width: 260px;
+  color: var(--color-fg-muted);
 }

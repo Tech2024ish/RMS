@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, ButtonLink, Icon, SegmentedControl, StatusBadge } from '../../components/ui'
+import { Button, ButtonLink, Icon, StatusBadge } from '../../components/ui'
 import { LogoMark } from '../../components/brand/Logo'
 import { SiteFooter, SiteHeader } from '../../components/layout/SiteChrome'
 import { cx } from '../../utils/cx'
@@ -96,119 +96,47 @@ function RotatingWord() {
   )
 }
 
-/* Illustrative numbers for the marketing preview only; the real dashboard reads every figure from the API. */
-const SAMPLE = {
-  today: {
-    stats: [
-      ['cart', '124', 'totalOrders'],
-      ['calendar', '68', 'reservations'],
-      ['table', '18 / 24', 'tablesOccupied'],
-    ],
-    change: '+12%',
-    bars: [['10', 22], ['11', 35], ['12', 68], ['13', 82], ['14', 54], ['15', 30], ['16', 26], ['17', 44], ['18', 70], ['19', 96], ['20', 88], ['21', 58]],
-    unit: 'h',
-  },
-  week: {
-    stats: [
-      ['cart', '812', 'totalOrders'],
-      ['calendar', '403', 'reservations'],
-      ['table', '74%', 'avgOccupancy'],
-    ],
-    change: '+8%',
-    bars: [[0, 48], [1, 52], [2, 61], [3, 70], [4, 94], [5, 100], [6, 77]], // day index → landing.dash.days
-    unit: '',
-    days: true,
-  },
-}
-
-// Icon and tone per live event; the text is landing.dash.live[i].
-const LIVE_EVENTS = [
-  ['calendar', 'info'],
-  ['receipt', 'success'],
-  ['package', 'warning'],
-  ['card', 'success'],
+// Food photos for the hero slideshow (Unsplash).
+const HERO_DISHES = [
+  'photo-1504674900247-0877df9cc836',
+  'photo-1555939594-58d7cb561ad1',
+  'photo-1565299624946-b28f40a0ae38',
+  'photo-1546069901-ba9599a7e63c',
+  'photo-1568901346375-23c9450c58cd',
+  'photo-1540189549336-e6e99c3679fe',
 ]
+const SLIDE_MS = 5000
 
-function HeroDashboard() {
-  const [period, setPeriod] = useState('today')
-  const [event, setEvent] = useState(0)
+/** Food photos that crossfade with a slow zoom. Shows only the first photo when motion is reduced. */
+function HeroSlideshow() {
   const reduced = usePrefersReducedMotion()
-  const { t } = useI18n()
-  const data = SAMPLE[period]
-  const days = t('landing.dash.days')
+  const [active, setActive] = useState(0)
   useEffect(() => {
     if (reduced) return undefined
-    const timer = setInterval(() => setEvent((n) => (n + 1) % LIVE_EVENTS.length), 3800)
+    const timer = setInterval(() => setActive((n) => (n + 1) % HERO_DISHES.length), SLIDE_MS)
     return () => clearInterval(timer)
   }, [reduced])
-  const [icon, tone] = LIVE_EVENTS[event]
-  const [title, body] = t('landing.dash.live')[event]
+  return (
+    <div className="hero__slides" aria-hidden="true">
+      {HERO_DISHES.map((id, i) => (
+        <div key={id} className={cx('hero__slide', i === active && 'is-active')}>
+          <Photo id={id} w={1200} className="hero__photo" />
+        </div>
+      ))}
+      <div className="hero__dots">
+        {HERO_DISHES.map((id, i) => (
+          <span key={id} className={cx('hero__dot', i === active && 'is-active')} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function HeroMedia() {
   return (
     <div className="hero__media">
-      <Photo id="photo-1517248135467-4c7edcad34c4" w={1200} className="hero__photo" fallbackIcon="store" />
+      <HeroSlideshow />
       <div className="hero__photo-shade" aria-hidden="true" />
-
-      <div className="live-chip" aria-hidden="true" key={event}>
-        <span className="live-chip__icon" style={{ background: `var(--color-${tone}-soft)`, color: `var(--color-${tone})` }}>
-          <Icon name={icon} size={16} />
-        </span>
-        <span>
-          <strong>{title}</strong>
-          <span>{body}</span>
-        </span>
-      </div>
-
-      <section className="dash-card" aria-label="RMS dashboard preview with sample data">
-        <header className="dash-card__head">
-          <div className="row" style={{ '--gap': '8px' }}>
-            <LogoMark size={22} />
-            <h2>{t('landing.dash.title')}</h2>
-          </div>
-          <SegmentedControl
-            label={t('landing.dash.period')}
-            value={period}
-            onChange={setPeriod}
-            className="dash-card__period"
-            options={[
-              { value: 'today', label: t('landing.dash.today') },
-              { value: 'week', label: t('landing.dash.week') },
-            ]}
-          />
-        </header>
-        <div className="dash-card__stats">
-          {data.stats.map(([ic, value, label]) => (
-            <div key={label} className="dash-stat">
-              <span className="dash-stat__icon">
-                <Icon name={ic} size={15} />
-              </span>
-              <strong className="tabular" key={value}>
-                {value}
-              </strong>
-              <span>{t(`landing.dash.${label}`)}</span>
-            </div>
-          ))}
-        </div>
-        <div className="dash-card__chart">
-          <div className="row row--between">
-            <p className="strong text-sm">{t('landing.dash.sales')}</p>
-            <span className="dash-card__delta">
-              <Icon name="trend" size={14} /> {data.change}
-            </span>
-          </div>
-          <div className="bars" role="img" aria-label={`Sample sales by ${period === 'today' ? 'hour' : 'day'}`}>
-            {data.bars.map(([raw, v], i) => {
-              const label = data.days ? days[raw] : raw
-              return (
-                <span key={`${period}-${label}`} className="bars__col" style={{ '--h': `${v}%`, '--i': i }}>
-                  <span className="bars__bar" data-tip={`${label}${data.unit}: ${v}%`} />
-                  <span className="bars__label">{label}</span>
-                </span>
-              )
-            })}
-          </div>
-        </div>
-        <p className="dash-card__note">{t('landing.dash.sample')}</p>
-      </section>
     </div>
   )
 }
@@ -259,7 +187,7 @@ function Hero() {
             </Link>
           </div>
         </div>
-        <HeroDashboard />
+        <HeroMedia />
       </div>
     </section>
   )
