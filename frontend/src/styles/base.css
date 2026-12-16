@@ -24,11 +24,23 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   font-feature-settings: 'cv11', 'ss01';
+  /* Long words, emails and links wrap instead of pushing the page sideways */
+  overflow-wrap: break-word;
 }
 
 img,
-svg {
+svg,
+video,
+canvas,
+iframe {
   display: block;
+  max-width: 100%;
+}
+
+/* Fixed-width controls never grow wider than the space they sit in */
+input,
+select,
+textarea {
   max-width: 100%;
 }
 
@@ -215,6 +227,8 @@ p {
 
 .spacer {
   flex: 1;
+  /* Let the flexible part of a row shrink so long words or emails wrap inside it */
+  min-width: 0;
 }
 
 .grid {

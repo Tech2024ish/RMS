@@ -769,6 +769,7 @@
 
 .modal__footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-3);
   padding: var(--space-4) var(--space-6);
@@ -1281,6 +1282,20 @@
 
 .list-row:last-child {
   border-bottom: 0;
+}
+
+/* Settings rows (text + control): the control drops below the text on phones */
+.list-row--setting {
+  align-items: flex-start;
+}
+
+@media (max-width: 639px) {
+  .list-row--setting {
+    flex-wrap: wrap;
+  }
+  .list-row--setting > .spacer {
+    flex-basis: 100%;
+  }
 }
 
 a.list-row:hover .list-row__title {

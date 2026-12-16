@@ -6,7 +6,7 @@ import { useT } from '../../../i18n/I18nProvider'
 
 function Row({ title, body, children }) {
   return (
-    <div className="list-row" style={{ alignItems: 'flex-start' }}>
+    <div className="list-row list-row--setting">
       <div className="spacer">
         <p className="list-row__title">{title}</p>
         <p className="text-sm text-muted">{body}</p>
