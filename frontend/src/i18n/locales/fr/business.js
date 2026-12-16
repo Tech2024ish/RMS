@@ -142,6 +142,7 @@ export default {
       filterDay: 'Filtrer par jour',
       clearDate: 'Effacer la date',
       nothingHere: 'Rien ici',
+      cancelOption: 'Annuler la commande',
       col: {
         order: 'Commande',
         placed: 'Passée',
