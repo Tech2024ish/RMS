@@ -1,5 +1,7 @@
 # mypy: ignore-errors
 
+from decimal import Decimal
+
 from django.core.validators import MinValueValidator
 from django.db import models
 
@@ -38,10 +40,14 @@ class MenuItem(models.Model):
     hidden_by_admin_at = models.DateTimeField(null=True, blank=True)
     # Set while the dish has an uploaded photo (MenuItemPhoto).
     photo_updated_at = models.DateTimeField(null=True, blank=True)
-    # Stock items the dish is made from (same restaurant). While an active one is out of
-    # stock the dish shows as sold out and cannot be ordered; see menu/stock.py.
+    # Stock items the dish is made from (same restaurant), with the amount one serving uses.
+    # While an active one is out of stock the dish shows as sold out and cannot be ordered
+    # (menu/stock.py); completing an order uses up that amount (orders/services.py).
     ingredients = models.ManyToManyField(
-        "inventory.InventoryItem", blank=True, related_name="dishes"
+        "inventory.InventoryItem",
+        blank=True,
+        related_name="dishes",
+        through="MenuItemIngredient",
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -57,6 +63,39 @@ class MenuItem(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class MenuItemIngredient(models.Model):
+    """How much of one stock item, in that item's unit, one serving of a dish uses."""
+
+    # Columns keep the names of the table Django first created for MenuItem.ingredients.
+    menu_item = models.ForeignKey(
+        MenuItem, on_delete=models.CASCADE, db_column="menuitem_id", related_name="ingredient_links"
+    )
+    inventory_item = models.ForeignKey(
+        "inventory.InventoryItem",
+        on_delete=models.CASCADE,
+        db_column="inventoryitem_id",
+        related_name="dish_links",
+    )
+    quantity = models.DecimalField(
+        max_digits=14,
+        decimal_places=3,
+        default=Decimal("1"),
+        validators=[MinValueValidator(Decimal("0.001"))],
+    )
+
+    class Meta:
+        db_table = "menu_menuitem_ingredients"
+        unique_together = [("menu_item", "inventory_item")]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(quantity__gt=0), name="menu_ingredient_quantity_positive"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.quantity} of {self.inventory_item_id} in dish {self.menu_item_id}"
 
 
 class MenuItemPhoto(models.Model):

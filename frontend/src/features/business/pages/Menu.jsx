@@ -10,6 +10,7 @@ import {
   DropdownMenu,
   EmptyState,
   Field,
+  Icon,
   Input,
   Modal,
   PageHeader,
@@ -26,9 +27,9 @@ import {
 } from '../../../components/ui'
 import { useWorkspace } from '../../../context/AppContexts'
 import { attempt, useData } from '../../../data/store'
-import { inventoryFor, itemSales, menuCategories, menuItems, ordersInRange } from '../../../data/selectors'
+import { INVENTORY_UNITS, inventoryFor, itemSales, menuCategories, menuItems, ordersInRange } from '../../../data/selectors'
 import { cx } from '../../../utils/cx'
-import { addDays, formatDate, formatMoney, toISODate, today } from '../../../utils/format'
+import { addDays, formatDate, formatMoney, formatNumber, toISODate, today } from '../../../utils/format'
 import { useT } from '../../../i18n/I18nProvider'
 import { PhotoPicker } from '../components/PhotoPicker'
 import { NO_PHOTO_CHANGE, savePhotoChange } from '../components/photoChange'
@@ -80,32 +81,118 @@ function CategoryModal({ open, onClose, category, rid }) {
   )
 }
 
-/** Stock items a dish is made from: a checkbox per active stock item (and any already linked). */
-function IngredientPicker({ rid, value, onChange }) {
+/** The dish's stock links as [{ id, quantity }]; older responses only carry ids. */
+const dishAmounts = (dish) => dish?.ingredient_amounts ?? (dish?.ingredients ?? []).map((id) => ({ id, quantity: '1' }))
+
+/** "Beef 0.25 kg · Plantain 2 each" for the stock a dish uses per serving. */
+function useStockSummary(rid) {
+  const { db } = useData()
+  const stock = new Map(inventoryFor(db, rid).map((i) => [i.id, i]))
+  return (dish) =>
+    dishAmounts(dish)
+      .map(({ id, quantity }) => stock.get(id) && `${stock.get(id).name} ${formatNumber(Number(quantity), 3)} ${stock.get(id).unit}`)
+      .filter(Boolean)
+      .join(' · ')
+}
+
+/** Stock items a dish is made from, each with the amount one serving uses. */
+function IngredientPicker({ rid, value, onChange, errors }) {
   const { db } = useData()
   const { k } = useT('business.menu')
-  const stock = inventoryFor(db, rid).filter((i) => i.is_active || value.includes(i.id))
-  const toggle = (id, on) => onChange(on ? [...value, id] : value.filter((x) => x !== id))
+  const linked = new Map(value.map((a) => [a.id, a.quantity]))
+  const stock = inventoryFor(db, rid).filter((i) => i.is_active || linked.has(i.id))
+  const toggle = (id, on) => onChange(on ? [...value, { id, quantity: '1' }] : value.filter((a) => a.id !== id))
+  const setAmount = (id, quantity) => onChange(value.map((a) => (a.id === id ? { ...a, quantity } : a)))
   return (
-    <Field label={k('f.ingredients')} hint={k('ingredientsHint')}>
+    <Field label={k('f.ingredients')} hint={k('ingredientsHint')} error={errors}>
       {stock.length ? (
         <div className="ingredient-list">
           {[...stock]
             .sort((a, b) => a.name.localeCompare(b.name))
             .map((i) => (
-              <Checkbox
-                key={i.id}
-                checked={value.includes(i.id)}
-                onChange={(e) => toggle(i.id, e.target.checked)}
-                label={i.name}
-                description={i.status === 'out' ? k('ingredientOut') : `${i.balance} ${i.unit}`}
-              />
+              <div key={i.id} className="ingredient-row">
+                <Checkbox
+                  checked={linked.has(i.id)}
+                  onChange={(e) => toggle(i.id, e.target.checked)}
+                  label={i.name}
+                  description={i.status === 'out' ? k('ingredientOut') : `${formatNumber(i.balance, 3)} ${i.unit}`}
+                />
+                {linked.has(i.id) && (
+                  <label className="ingredient-row__amount">
+                    <Input
+                      type="number"
+                      inputMode="decimal"
+                      min="0.001"
+                      step="0.001"
+                      value={linked.get(i.id)}
+                      onChange={(e) => setAmount(i.id, e.target.value)}
+                      aria-label={k('amountFor', { name: i.name })}
+                    />
+                    <span className="text-xs text-muted">{k('perServing', { unit: i.unit })}</span>
+                  </label>
+                )}
+              </div>
             ))}
         </div>
       ) : (
         <p className="text-sm text-muted">{k('noStock')}</p>
       )}
     </Field>
+  )
+}
+
+/** Track a product sold as it is bought (a bottle, a can) as a stock item of the same name. */
+function TrackStockModal({ dish, onClose }) {
+  const { actions } = useData()
+  const { t, k } = useT('business.menu')
+  const toast = useToast()
+  const form = useForm(
+    { unit: 'each', quantity: '', reorder_level: '' },
+    schema({
+      quantity: (v) => (v !== '' && !(Number(v) >= 0) ? k('zeroOrMore') : ''),
+      reorder_level: (v) => (v !== '' && !(Number(v) >= 0) ? k('zeroOrMore') : ''),
+    }),
+  )
+  const submit = form.handleSubmit(async (values) => {
+    const ok = await attempt(() => actions.trackItemInStock(dish.id, values), {
+      toast,
+      setErrors: form.setErrors,
+      success: [k('trackedTitle', { name: dish.name }), k('trackedBody')],
+    })
+    if (ok) onClose()
+  })
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={k('trackTitle', { name: dish.name })}
+      description={k('trackDescription')}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            {t('ui.cancel')}
+          </Button>
+          <Button type="submit" form="track-form" icon="package">
+            {k('track')}
+          </Button>
+        </>
+      }
+    >
+      <form id="track-form" className="form-grid" onSubmit={submit} noValidate>
+        <Field label={k('f.unit')} error={form.errors.unit}>
+          <Select {...form.bind('unit')} options={INVENTORY_UNITS} />
+        </Field>
+        <div className="form-grid form-grid--2">
+          <Field label={k('f.openingStock')} hint={k('openingHint')} error={form.errors.quantity}>
+            <Input type="number" inputMode="decimal" min="0" step="0.001" {...form.bind('quantity')} placeholder="0" data-autofocus />
+          </Field>
+          <Field label={k('f.reorder')} hint={k('reorderHint')} error={form.errors.reorder_level}>
+            <Input type="number" inputMode="decimal" min="0" step="0.001" {...form.bind('reorder_level')} />
+          </Field>
+        </div>
+        {form.errors.name && <p className="field__error">{form.errors.name}</p>}
+      </form>
+    </Modal>
   )
 }
 
@@ -120,11 +207,12 @@ function DishEditor({ open, onClose, dish, categories, defaultCategory, rid }) {
       price: dish?.price ?? '',
       category: dish?.category ?? defaultCategory ?? categories[0]?.id ?? '',
       is_available: dish?.is_available ?? true,
-      ingredients: dish?.ingredients ?? [],
+      ingredient_amounts: dishAmounts(dish),
     },
     schema({
       name: [rules.required(k('f.dishName')), maxLength(150)],
       category: rules.required(k('f.category')),
+      ingredient_amounts: (v) => (v.some((a) => !(Number(a.quantity) > 0)) ? k('amountPositive') : ''),
       price: [
         rules.required(k('f.price')),
         (v) => (Number(v) < 0 || Number.isNaN(Number(v)) ? k('priceMin') : Number(v) > MAX_PRICE ? k('priceMax') : ''),
@@ -204,8 +292,12 @@ function DishEditor({ open, onClose, dish, categories, defaultCategory, rid }) {
             <Select {...form.bind('category')} options={categories.map((c) => ({ value: c.id, label: c.name }))} />
           </Field>
         </div>
-        <IngredientPicker rid={rid} value={form.values.ingredients} onChange={(v) => form.set('ingredients', v)} />
-        {form.errors.ingredients && <p className="field__error">{form.errors.ingredients}</p>}
+        <IngredientPicker
+          rid={rid}
+          value={form.values.ingredient_amounts}
+          onChange={(v) => form.set('ingredient_amounts', v)}
+          errors={form.errors.ingredient_amounts || form.errors.ingredients}
+        />
         <div className="card" style={{ padding: 16 }}>
           <div className="row row--between">
             <div>
@@ -221,12 +313,8 @@ function DishEditor({ open, onClose, dish, categories, defaultCategory, rid }) {
 }
 
 function DishDetails({ dish, category, sales, onClose, onEdit, rid }) {
-  const { db } = useData()
   const { k } = useT('business.menu')
-  const names = inventoryFor(db, rid)
-    .filter((i) => dish?.ingredients?.includes(i.id))
-    .map((i) => i.name)
-    .join(', ')
+  const names = useStockSummary(rid)(dish)
   return (
     <Drawer
       open={Boolean(dish)}
@@ -272,6 +360,10 @@ export default function Menu() {
   const [categoryModal, setCategoryModal] = useState(null)
   const [viewing, setViewing] = useState(null)
   const [deleting, setDeleting] = useState(null)
+  const [stockFilter, setStockFilter] = useState('all')
+  const [tracking, setTracking] = useState(null)
+  const stockSummary = useStockSummary(rid)
+  const tracked = (dish) => dishAmounts(dish).length > 0
 
   const { categories, items, sales } = useMemo(() => {
     const orders = ordersInRange(db, rid, toISODate(addDays(new Date(), -29)), today())
@@ -286,9 +378,11 @@ export default function Menu() {
     (i) =>
       (activeCategory === 'all' || i.category === activeCategory) &&
       (availability === 'all' || (availability === 'available') === i.is_available) &&
+      (stockFilter === 'all' || (stockFilter === 'tracked') === tracked(i)) &&
       `${i.name} ${i.description}`.toLowerCase().includes(query.toLowerCase()),
   )
   const unavailable = items.filter((i) => !i.is_available).length
+  const untracked = items.filter((i) => !tracked(i)).length
   const avgPrice = items.length ? items.reduce((s, i) => s + Number(i.price), 0) / items.length : 0
   const currentCategory = categories.find((c) => c.id === activeCategory)
 
@@ -362,6 +456,18 @@ export default function Menu() {
                 { value: 'unavailable', label: k('unavailable') },
               ]}
             />
+            {editable && (
+              <SegmentedControl
+                label={k('stockFilter')}
+                value={stockFilter}
+                onChange={setStockFilter}
+                options={[
+                  { value: 'all', label: k('stockAll') },
+                  { value: 'tracked', label: k('stockTracked') },
+                  { value: 'untracked', label: k('stockUntracked'), count: untracked },
+                ]}
+              />
+            )}
             {currentCategory && editable && (
               <>
                 <span className="spacer" />
@@ -403,6 +509,7 @@ export default function Menu() {
                           items={[
                             { label: k('viewDetails'), icon: 'eye', onClick: () => setViewing(dish) },
                             { label: k('editDish'), icon: 'edit', onClick: () => setEditor({ dish }) },
+                            ...(tracked(dish) ? [] : [{ label: k('trackInStock'), icon: 'package', onClick: () => setTracking(dish) }]),
                             { divider: true },
                             { label: k('deleteDish'), icon: 'trash', danger: true, onClick: () => setDeleting({ type: 'dish', item: dish }) },
                           ]}
@@ -419,6 +526,16 @@ export default function Menu() {
                         <Badge tone="warning">{k('hiddenByAdmin')}</Badge>
                       </span>
                     )}
+                    {editable &&
+                      (tracked(dish) ? (
+                        <p className="dish-card__stock text-xs">
+                          <Icon name="package" size={12} /> {stockSummary(dish)}
+                        </p>
+                      ) : (
+                        <span title={k('untrackedHint')}>
+                          <Badge>{k('notTracked')}</Badge>
+                        </span>
+                      ))}
                     <p className="dish-card__desc">{dish.description}</p>
                     <p className="text-xs text-subtle">{categories.find((c) => c.id === dish.category)?.name} · {k('soldIn30', { count: sales.get(dish.id)?.quantity_sold ?? 0 })}</p>
                     <div className="dish-card__foot">
@@ -446,6 +563,7 @@ export default function Menu() {
       {editor && (
         <DishEditor open onClose={() => setEditor(null)} dish={editor.dish} categories={categories} defaultCategory={currentCategory?.id} rid={rid} />
       )}
+      {tracking && <TrackStockModal dish={tracking} onClose={() => setTracking(null)} />}
       {categoryModal && <CategoryModal open onClose={() => setCategoryModal(null)} category={categoryModal.id ? categoryModal : null} rid={rid} />}
       <DishDetails
         rid={rid}
