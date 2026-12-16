@@ -9,6 +9,8 @@
 set -euo pipefail
 
 IMAGE="${1:?usage: smoke-test-image.sh <image>}"
+# CI sets POSTGRES_IMAGE to a Docker Hub mirror; locally the plain image is fine.
+POSTGRES_IMAGE="${POSTGRES_IMAGE:-postgres:16-alpine}"
 RUN="rms-smoke-$$"
 NETWORK="$RUN-net"
 DB="$RUN-db"
@@ -24,7 +26,7 @@ trap cleanup EXIT
 docker network create "$NETWORK" >/dev/null
 docker run -d --name "$DB" --network "$NETWORK" --network-alias database \
   -e POSTGRES_DB=rms_smoke -e POSTGRES_USER=rms_smoke -e POSTGRES_PASSWORD="$DB_PASSWORD" \
-  postgres:16-alpine >/dev/null
+  "$POSTGRES_IMAGE" >/dev/null
 
 echo "Waiting for Postgres..."
 for _ in $(seq 1 30); do
