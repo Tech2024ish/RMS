@@ -40,6 +40,8 @@ export const createCustomerDb = () => ({
   availability: {},
   menusLoaded: {},
   restaurantsLoaded: false,
+  featuredDishes: [],
+  featuredLoaded: false,
 })
 
 const mapRestaurant = (r) => mapApiRestaurant({ ...r, is_active: true, review_state: 'approved' })
@@ -55,6 +57,14 @@ export function createCustomerActions(getDb, getUser, commit) {
   async function loadRestaurants() {
     db().restaurants = (await api.getAll('/public/restaurants/')).map(mapRestaurant)
     db().restaurantsLoaded = true
+    commit()
+  }
+
+  /** GET /public/dishes/featured/: popular dishes from every public restaurant, for the home page. */
+  async function loadFeaturedDishes() {
+    const dishes = await api.get('/public/dishes/featured/', { limit: 8 })
+    db().featuredDishes = dishes.map((d) => ({ ...d, image: mediaUrl(d.image_url) }))
+    db().featuredLoaded = true
     commit()
   }
 
@@ -128,6 +138,7 @@ export function createCustomerActions(getDb, getUser, commit) {
 
   return {
     loadRestaurants,
+    loadFeaturedDishes,
     loadMenu,
     loadMine,
     loadAvailability: async (rid, date, partySize) => {

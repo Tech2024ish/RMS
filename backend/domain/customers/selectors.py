@@ -1,11 +1,12 @@
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
-from django.db.models import Avg, Count, DecimalField, Exists, OuterRef, Q, Sum, Value
+from django.db.models import Avg, Count, DecimalField, Exists, F, OuterRef, Q, Sum, Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from domain.menu.stock import prefetch_ingredients
+from domain.menu.models import MenuItem
+from domain.menu.stock import in_stock, prefetch_ingredients
 from domain.orders.models import Order
 from domain.payments.models import Payment
 from domain.reservations.models import Reservation
@@ -173,6 +174,49 @@ def favorite_dishes_for_customer(*, customer):
         .prefetch_related(prefetch_ingredients("menu_item__ingredients"))
         .order_by("-created_at", "-id")
     )
+
+
+# Featured dishes: at most this many from one restaurant, so one menu cannot fill the list.
+FEATURED_PER_RESTAURANT = 2
+
+
+def featured_dishes(*, limit=8):
+    """Dishes guests can order now, from every public restaurant: most ordered first.
+
+    Ties go to dishes with their own photo, then by name. Cancelled orders do not count, and
+    sold-out dishes (including those with a linked stock item at zero) are left out.
+    """
+    candidates = (
+        MenuItem.objects.filter(
+            is_available=True,
+            hidden_by_admin_at__isnull=True,
+            category__is_active=True,
+            category__restaurant__is_active=True,
+            category__restaurant__review_state=Restaurant.ReviewState.APPROVED,
+        )
+        .annotate(
+            times_ordered=Coalesce(
+                Sum(
+                    "order_items__quantity",
+                    filter=~Q(order_items__order__status=Order.Status.CANCELLED),
+                ),
+                Value(0),
+            )
+        )
+        .select_related("category__restaurant")
+        .prefetch_related(prefetch_ingredients())
+        .order_by("-times_ordered", F("photo_updated_at").desc(nulls_last=True), "name", "pk")
+    )
+    dishes, per_restaurant = [], {}
+    for dish in candidates[: limit * 6]:
+        rid = dish.category.restaurant_id
+        if per_restaurant.get(rid, 0) >= FEATURED_PER_RESTAURANT or not in_stock(dish):
+            continue
+        per_restaurant[rid] = per_restaurant.get(rid, 0) + 1
+        dishes.append(dish)
+        if len(dishes) == limit:
+            break
+    return dishes
 
 
 def reviews_for_restaurant(*, restaurant):
