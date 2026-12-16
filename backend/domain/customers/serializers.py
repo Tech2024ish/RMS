@@ -184,7 +184,7 @@ class CustomerOrderSerializer(OrderSerializer):
 
 
 class FavoriteDishSerializer(PublicMenuItemSerializer):
-    """A saved dish with the restaurant it comes from, for the Favourites page."""
+    """A dish with the restaurant it comes from: saved dishes and featured dishes."""
 
     restaurant_id = serializers.IntegerField(source="category.restaurant_id")
     restaurant_name = serializers.CharField(source="category.restaurant.name")

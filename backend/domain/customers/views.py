@@ -10,6 +10,7 @@ from .selectors import (
     availability,
     favorite_dishes_for_customer,
     favorites_for_customer,
+    featured_dishes,
     orders_for_customer,
     payments_for_customer,
     public_restaurant,
@@ -86,6 +87,22 @@ class PublicRestaurantDetailView(APIView):
         if restaurant is None:
             raise NotFound()
         return Response(PublicRestaurantSerializer(restaurant).data)
+
+
+class PublicFeaturedDishesView(APIView):
+    """Popular dishes across all public restaurants, for the guest home page."""
+
+    permission_classes = [AllowAny]
+    authentication_classes: list = []
+    MAX_LIMIT = 24
+
+    def get(self, request):
+        try:
+            limit = int(request.query_params.get("limit", 8))
+        except ValueError:
+            limit = 8
+        limit = max(1, min(limit, self.MAX_LIMIT))
+        return Response(FavoriteDishSerializer(featured_dishes(limit=limit), many=True).data)
 
 
 class PublicAvailabilityView(APIView):

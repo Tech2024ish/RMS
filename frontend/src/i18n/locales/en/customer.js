@@ -58,6 +58,8 @@ export default {
       waitingBody: { one: '{count} item · {amount} from {name}', other: '{count} items · {amount} from {name}' },
       featured: 'Featured tonight',
       seeAll: 'See all',
+      noDishes: 'No dishes to show yet',
+      noDishesBody: 'Dishes appear here as soon as restaurants add them to their menus.',
       dishes: 'Recommended dishes',
       popular: 'Popular near you',
       recent: 'Your recent orders',
