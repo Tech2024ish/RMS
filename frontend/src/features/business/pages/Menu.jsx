@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   Badge,
   Button,
@@ -27,11 +28,12 @@ import {
 } from '../../../components/ui'
 import { useWorkspace } from '../../../context/AppContexts'
 import { attempt, useData } from '../../../data/store'
-import { INVENTORY_UNITS, inventoryFor, itemSales, menuCategories, menuItems, ordersInRange } from '../../../data/selectors'
+import { inventoryFor, itemSales, menuCategories, menuItems, ordersInRange } from '../../../data/selectors'
 import { cx } from '../../../utils/cx'
 import { addDays, formatDate, formatMoney, formatNumber, toISODate, today } from '../../../utils/format'
 import { useT } from '../../../i18n/I18nProvider'
 import { PhotoPicker } from '../components/PhotoPicker'
+import { TrackStockModal } from '../components/TrackStockModal'
 import { NO_PHOTO_CHANGE, savePhotoChange } from '../components/photoChange'
 import { translate } from '../../../i18n/runtime'
 
@@ -138,61 +140,6 @@ function IngredientPicker({ rid, value, onChange, errors }) {
         <p className="text-sm text-muted">{k('noStock')}</p>
       )}
     </Field>
-  )
-}
-
-/** Track a product sold as it is bought (a bottle, a can) as a stock item of the same name. */
-function TrackStockModal({ dish, onClose }) {
-  const { actions } = useData()
-  const { t, k } = useT('business.menu')
-  const toast = useToast()
-  const form = useForm(
-    { unit: 'each', quantity: '', reorder_level: '' },
-    schema({
-      quantity: (v) => (v !== '' && !(Number(v) >= 0) ? k('zeroOrMore') : ''),
-      reorder_level: (v) => (v !== '' && !(Number(v) >= 0) ? k('zeroOrMore') : ''),
-    }),
-  )
-  const submit = form.handleSubmit(async (values) => {
-    const ok = await attempt(() => actions.trackItemInStock(dish.id, values), {
-      toast,
-      setErrors: form.setErrors,
-      success: [k('trackedTitle', { name: dish.name }), k('trackedBody')],
-    })
-    if (ok) onClose()
-  })
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title={k('trackTitle', { name: dish.name })}
-      description={k('trackDescription')}
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose}>
-            {t('ui.cancel')}
-          </Button>
-          <Button type="submit" form="track-form" icon="package">
-            {k('track')}
-          </Button>
-        </>
-      }
-    >
-      <form id="track-form" className="form-grid" onSubmit={submit} noValidate>
-        <Field label={k('f.unit')} error={form.errors.unit}>
-          <Select {...form.bind('unit')} options={INVENTORY_UNITS} />
-        </Field>
-        <div className="form-grid form-grid--2">
-          <Field label={k('f.openingStock')} hint={k('openingHint')} error={form.errors.quantity}>
-            <Input type="number" inputMode="decimal" min="0" step="0.001" {...form.bind('quantity')} placeholder="0" data-autofocus />
-          </Field>
-          <Field label={k('f.reorder')} hint={k('reorderHint')} error={form.errors.reorder_level}>
-            <Input type="number" inputMode="decimal" min="0" step="0.001" {...form.bind('reorder_level')} />
-          </Field>
-        </div>
-        {form.errors.name && <p className="field__error">{form.errors.name}</p>}
-      </form>
-    </Modal>
   )
 }
 
@@ -363,6 +310,8 @@ export default function Menu() {
   const [stockFilter, setStockFilter] = useState('all')
   const [tracking, setTracking] = useState(null)
   const stockSummary = useStockSummary(rid)
+  // /app/menu?edit=<id> (from Inventory) opens that dish's editor once the menu has loaded.
+  const [params, setParams] = useSearchParams()
   const tracked = (dish) => dishAmounts(dish).length > 0
 
   const { categories, items, sales } = useMemo(() => {
@@ -381,6 +330,17 @@ export default function Menu() {
       (stockFilter === 'all' || (stockFilter === 'tracked') === tracked(i)) &&
       `${i.name} ${i.description}`.toLowerCase().includes(query.toLowerCase()),
   )
+  const linkedDish = params.get('edit') ? items.find((i) => i.id === Number(params.get('edit'))) : null
+  const shownEditor = editor ?? (linkedDish ? { dish: linkedDish } : null)
+  const closeEditor = () => {
+    setEditor(null)
+    if (params.has('edit')) {
+      setParams((p) => {
+        p.delete('edit')
+        return p
+      }, { replace: true })
+    }
+  }
   const unavailable = items.filter((i) => !i.is_available).length
   const untracked = items.filter((i) => !tracked(i)).length
   const avgPrice = items.length ? items.reduce((s, i) => s + Number(i.price), 0) / items.length : 0
@@ -560,8 +520,8 @@ export default function Menu() {
         </Card>
       </div>
 
-      {editor && (
-        <DishEditor open onClose={() => setEditor(null)} dish={editor.dish} categories={categories} defaultCategory={currentCategory?.id} rid={rid} />
+      {shownEditor && (
+        <DishEditor key={shownEditor.dish?.id ?? 'new'} open onClose={closeEditor} dish={shownEditor.dish} categories={categories} defaultCategory={currentCategory?.id} rid={rid} />
       )}
       {tracking && <TrackStockModal dish={tracking} onClose={() => setTracking(null)} />}
       {categoryModal && <CategoryModal open onClose={() => setCategoryModal(null)} category={categoryModal.id ? categoryModal : null} rid={rid} />}

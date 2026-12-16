@@ -76,11 +76,13 @@ class FeaturedDishesTests(TestCase):
         )
         self.assertEqual(self.names(), ["Isombe"])
 
-    def test_at_most_two_dishes_per_restaurant(self):
+    def test_spreads_across_restaurants_before_repeating_one(self):
         for name in ("A", "B", "C"):
             self.order(self.dish(name), 5)
         self.order(self.dish("Brochette", self.grill_mains), 1, self.grill)
-        self.assertEqual(self.names(), ["A", "B", "Brochette"])
+        # Two per restaurant first, then the rest fills the room left.
+        self.assertEqual(self.names(), ["A", "B", "Brochette", "C"])
+        self.assertEqual(self.names(limit=3), ["A", "B", "Brochette"])
 
     def test_limit_is_clamped(self):
         for i in range(3):
