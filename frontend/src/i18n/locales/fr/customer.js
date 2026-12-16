@@ -60,6 +60,8 @@ export default {
       waitingBody: { one: '{count} article · {amount} chez {name}', other: '{count} articles · {amount} chez {name}' },
       featured: 'À l’affiche ce soir',
       seeAll: 'Tout voir',
+      noDishes: 'Aucun plat à afficher pour le moment',
+      noDishesBody: 'Les plats apparaîtront ici dès que les restaurants les ajouteront à leur menu.',
       dishes: 'Plats recommandés',
       popular: 'Populaires près de chez vous',
       recent: 'Vos commandes récentes',

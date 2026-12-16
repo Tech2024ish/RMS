@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ButtonLink, EmptyState, Icon, Input, StatusBadge } from '../../../components/ui'
 import { useCart } from '../../../context/AppContexts'
@@ -6,6 +6,7 @@ import { useData } from '../../../data/store'
 import { categoryRestaurant, itemSales, publicRestaurants } from '../../../data/selectors'
 import { formatMoney, formatRelative } from '../../../utils/format'
 import { Media, RestaurantCard } from '../components/RestaurantCard'
+import { DishCard } from '../components/DishCard'
 import { useT } from '../../../i18n/I18nProvider'
 import { cuisineLabel } from '../../shared/cuisines'
 
@@ -27,16 +28,21 @@ function dayPart() {
 }
 
 export default function Home() {
-  const { db, version, user, session } = useData()
+  const { db, version, user, session, actions } = useData()
   const { k } = useT('customer.home')
   const cart = useCart()
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
   const isCustomer = session?.experience === 'customer'
+  const loadFeatured = actions.loadFeaturedDishes
+  useEffect(() => {
+    loadFeatured?.().catch(() => {})
+  }, [loadFeatured])
+  // Dishes are added to the cart on their restaurant's page, in that restaurant's currency.
+  const openDish = (dish) => navigate(`/eat/r/${dish.restaurant_id}#dish-${dish.id}`, { state: { openDish: dish.id } })
 
   const data = useMemo(() => {
     const restaurants = publicRestaurants(db)
-    const likes = user?.preferences?.cuisines ?? []
     const recentOrders = isCustomer ? db.orders.filter((o) => o.customer_id === user.id).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 3) : []
     const sales = itemSales(db.orders.slice(-600)).slice(0, 8)
     const dishes = sales
@@ -49,7 +55,6 @@ export default function Home() {
       .filter(Boolean)
       .slice(0, 6)
     return {
-      featured: [...restaurants].sort((a, b) => (likes.includes(b.cuisine) - likes.includes(a.cuisine)) || b.rating - a.rating).slice(0, 4),
       popular: [...restaurants].sort((a, b) => b.review_count - a.review_count),
       dishes,
       recentOrders,
@@ -106,11 +111,15 @@ export default function Home() {
             {k('seeAll')}
           </Link>
         </div>
-        <div className="r-grid">
-          {data.featured.map((r) => (
-            <RestaurantCard key={r.id} restaurant={r} />
-          ))}
-        </div>
+        {db.featuredDishes?.length ? (
+          <div className="dish-list">
+            {db.featuredDishes.map((d) => (
+              <DishCard key={d.id} dish={d} restaurant={{ id: d.restaurant_id, name: d.restaurant_name }} currency={d.currency} onOpen={() => openDish(d)} />
+            ))}
+          </div>
+        ) : db.featuredLoaded ? (
+          <EmptyState icon="utensils" title={k('noDishes')} body={k('noDishesBody')} />
+        ) : null}
       </section>
 
       <section className="c-section">

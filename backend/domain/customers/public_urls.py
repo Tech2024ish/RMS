@@ -5,6 +5,7 @@ from domain.restaurants.views import restaurant_cover_image
 
 from .views import (
     PublicAvailabilityView,
+    PublicFeaturedDishesView,
     PublicRestaurantDetailView,
     PublicRestaurantsView,
     PublicReviewsView,
@@ -12,6 +13,7 @@ from .views import (
 
 urlpatterns = [
     path("menu-items/<int:item_id>/photo/", menu_item_photo, name="public-menu-item-photo"),
+    path("dishes/featured/", PublicFeaturedDishesView.as_view(), name="public-featured-dishes"),
     path("restaurants/", PublicRestaurantsView.as_view(), name="public-restaurants"),
     path(
         "restaurants/<int:restaurant_id>/",
