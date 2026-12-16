@@ -112,7 +112,7 @@ export default function Home() {
           </Link>
         </div>
         {db.featuredDishes?.length ? (
-          <div className="dish-list">
+          <div className="dish-list featured-dishes">
             {db.featuredDishes.map((d) => (
               <DishCard key={d.id} dish={d} restaurant={{ id: d.restaurant_id, name: d.restaurant_name }} currency={d.currency} onOpen={() => openDish(d)} />
             ))}

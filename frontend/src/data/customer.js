@@ -62,7 +62,7 @@ export function createCustomerActions(getDb, getUser, commit) {
 
   /** GET /public/dishes/featured/: popular dishes from every public restaurant, for the home page. */
   async function loadFeaturedDishes() {
-    const dishes = await api.get('/public/dishes/featured/', { limit: 8 })
+    const dishes = await api.get('/public/dishes/featured/', { limit: 12 })
     db().featuredDishes = dishes.map((d) => ({ ...d, image: mediaUrl(d.image_url) }))
     db().featuredLoaded = true
     commit()
