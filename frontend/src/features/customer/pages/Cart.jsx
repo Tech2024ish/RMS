@@ -80,7 +80,7 @@ export default function Cart() {
                     <p className="text-sm text-muted">{k('each', { price: formatMoney(l.price) })}</p>
                   </div>
                   <QtyControl value={l.quantity} onChange={(q) => cart.setQuantity(l.id, q)} label={l.name} />
-                  <span className="price" style={{ width: 80, textAlign: 'right' }}>{formatMoney(l.price * l.quantity)}</span>
+                  <span className="price" style={{ minWidth: 80, flexShrink: 0, textAlign: 'right', whiteSpace: 'nowrap' }}>{formatMoney(l.price * l.quantity)}</span>
                 </li>
               ))}
             </ul>

@@ -35,6 +35,12 @@
   margin-bottom: var(--space-4);
 }
 
+/* Keep the "See all" link on one line next to long translated headings */
+.c-section__head > a {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .c-section__title {
   font-size: var(--text-xl);
 }

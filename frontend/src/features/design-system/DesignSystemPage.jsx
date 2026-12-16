@@ -177,7 +177,7 @@ export default function DesignSystemPage() {
               ['Small / 14', { fontSize: 14, color: 'var(--color-fg-muted)' }, 'Last updated 4 minutes ago'],
               ['Data / 30 tabular', { fontSize: 30, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }, '$12,480.50'],
             ].map(([label, style, sample]) => (
-              <div key={label} className="row" style={{ alignItems: 'baseline', '--gap': '24px', borderBottom: '1px solid var(--color-line)', paddingBottom: 12 }}>
+              <div key={label} className="row row--wrap" style={{ alignItems: 'baseline', '--gap': '8px 24px', borderBottom: '1px solid var(--color-line)', paddingBottom: 12 }}>
                 <span className="text-xs text-subtle mono" style={{ width: 170, flexShrink: 0 }}>{label}</span>
                 <span style={style}>{sample}</span>
               </div>

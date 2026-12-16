@@ -664,7 +664,7 @@
 
 .hours-row {
   display: grid;
-  grid-template-columns: 96px 48px 1fr;
+  grid-template-columns: 96px 48px minmax(0, 1fr);
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-2) 0;
@@ -682,7 +682,23 @@
 }
 
 .hours-row__times .input {
+  flex: 1 1 0;
+  min-width: 0;
   max-width: 120px;
+}
+
+/* Phones: day and switch on one line, opening times on the line below */
+@media (max-width: 479px) {
+  .hours-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: var(--space-2);
+  }
+  .hours-row > :nth-child(3) {
+    grid-column: 1 / -1;
+  }
+  .hours-row__times .input {
+    max-width: none;
+  }
 }
 
 /* ======================================================== Marketing */
