@@ -13,6 +13,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # Same Docker Hub mirror as ci.yml, to avoid Docker Hub's pull limit on shared runners.
+  PYTHON_IMAGE: mirror.gcr.io/library/python:3.12-slim
+  POSTGRES_IMAGE: mirror.gcr.io/library/postgres:16-alpine
+
 concurrency:
   # Publish merges one after another, never cancelling a publish halfway.
   group: cd-main
@@ -35,6 +40,9 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: docker/setup-buildx-action@v3
+        with:
+          # BuildKit from Google's Docker Hub mirror: same image, no Docker Hub pull limit.
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
 
       - name: Image name and tags
         id: meta
@@ -51,6 +59,7 @@ jobs:
           context: .
           load: true
           tags: rms-web:release
+          build-args: PYTHON_IMAGE=${{ env.PYTHON_IMAGE }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -70,6 +79,7 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: PYTHON_IMAGE=${{ env.PYTHON_IMAGE }}
           cache-from: type=gha
 
       - name: Summary
