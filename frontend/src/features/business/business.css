@@ -338,6 +338,13 @@
   color: var(--color-fg-muted);
 }
 
+.ticket-grid {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  align-items: start;
+}
+
 .ticket__age--late {
   color: var(--color-danger);
   font-weight: 600;
