@@ -697,6 +697,63 @@
   background: radial-gradient(80% 120% at 0% 0%, var(--ember-100), transparent 70%), var(--ink-900);
 }
 
+/* Home "Featured tonight": exactly two full rows at every width (up to 12 dishes are loaded). */
+.dish-list.featured-dishes {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.featured-dishes > :nth-child(n + 5) {
+  display: none;
+}
+
+@media (min-width: 760px) {
+  .dish-list.featured-dishes {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .featured-dishes > :nth-child(n + 5) {
+    display: flex;
+  }
+  .featured-dishes > :nth-child(n + 7) {
+    display: none;
+  }
+}
+
+@media (min-width: 1100px) {
+  .dish-list.featured-dishes {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .featured-dishes > :nth-child(n + 7) {
+    display: flex;
+  }
+  .featured-dishes > :nth-child(n + 9) {
+    display: none;
+  }
+}
+
+@media (min-width: 1500px) {
+  .dish-list.featured-dishes {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .featured-dishes > :nth-child(n + 9) {
+    display: flex;
+  }
+  .featured-dishes > :nth-child(n + 11) {
+    display: none;
+  }
+}
+
+@media (min-width: 1800px) {
+  .dish-list.featured-dishes {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .featured-dishes > :nth-child(n + 11) {
+    display: flex;
+  }
+}
+
+/* -- Frontend-branch customer screens ------------------------------------------------
+   Styles for the discovery, recommendations, opening hours, cart and checkout screens
+   added on the frontend branch. Only classes this file does not style above. */
+
 /* -- Open / closed status and weekly hours ------------------------------------------ */
 
 .open-status {
@@ -781,23 +838,6 @@
 }
 
 /* -- Discovery: toolbar, filters, results ------------------------------------------- */
-
-.chips--scroll {
-  margin: 0 calc(var(--space-4) * -1);
-  padding: 0 var(--space-4) 4px;
-  scroll-padding-inline: var(--space-4);
-}
-
-.chip__count {
-  color: var(--color-fg-subtle);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-}
-
-.chip[aria-pressed='true'] .chip__count {
-  color: inherit;
-  opacity: 0.75;
-}
 
 .count-pill {
   display: inline-grid;
@@ -1130,7 +1170,8 @@
   }
 }
 
-.menu-nav {
+/* Space between the menu search tools and the section chips. */
+.menu-tools ~ .menu-nav {
   margin-top: var(--space-4);
 }
 
@@ -1186,7 +1227,8 @@
   }
 }
 
-.stepper {
+/* Checkout steps: scoped to the customer layout, so the business order stepper keeps its own look. */
+.customer .stepper {
   display: flex;
   gap: var(--space-2);
   margin: 0 0 var(--space-2);
@@ -1194,13 +1236,13 @@
   list-style: none;
 }
 
-.stepper__step {
+.customer .stepper__step {
   flex: 1;
   min-width: 0;
 }
 
-.stepper__step > span,
-.stepper__step > button {
+.customer .stepper__step > span,
+.customer .stepper__step > button {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -1212,11 +1254,11 @@
   text-align: left;
 }
 
-.stepper__step > button:hover .stepper__label {
+.customer .stepper__step > button:hover .stepper__label {
   text-decoration: underline;
 }
 
-.stepper__dot {
+.customer .stepper__dot {
   display: inline-grid;
   flex-shrink: 0;
   place-items: center;
@@ -1228,30 +1270,30 @@
   font-weight: 700;
 }
 
-.stepper__label {
+.customer .stepper__label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.stepper__step.is-done > * {
+.customer .stepper__step.is-done > * {
   border-top-color: var(--color-success);
   color: var(--color-fg);
 }
 
-.stepper__step.is-done .stepper__dot {
+.customer .stepper__step.is-done .stepper__dot {
   border-color: var(--color-success);
   background: var(--color-success);
   color: #fff;
 }
 
-.stepper__step.is-current > * {
+.customer .stepper__step.is-current > * {
   border-top-color: var(--color-primary);
   color: var(--color-fg);
   font-weight: 600;
 }
 
-.stepper__step.is-current .stepper__dot {
+.customer .stepper__step.is-current .stepper__dot {
   border-color: var(--color-primary);
   background: var(--color-primary);
   color: var(--color-primary-fg);
@@ -1259,7 +1301,7 @@
 
 @media (max-width: 479px) {
   /* Only the current step keeps its name on small phones (the others stay readable to screen readers). */
-  .stepper__step:not(.is-current) .stepper__label {
+  .customer .stepper__step:not(.is-current) .stepper__label {
     position: absolute;
     width: 1px;
     height: 1px;

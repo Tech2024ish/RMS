@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Button,
   Card,
+  ConfirmDialog,
   DataTable,
   Input,
   PageHeader,
@@ -18,7 +19,7 @@ import {
 } from '../../../components/ui'
 import { useWorkspace } from '../../../context/AppContexts'
 import { attempt, useData } from '../../../data/store'
-import { NEXT_STEP, ordersFor, paymentSummary } from '../../../data/selectors'
+import { NEXT_STEP, ORDER_TRANSITIONS, ordersFor, paymentSummary } from '../../../data/selectors'
 import { cx } from '../../../utils/cx'
 import { formatDateTime, formatMoney, formatRelative, today } from '../../../utils/format'
 import { NewOrderModal } from '../components/NewOrderModal'
@@ -26,7 +27,8 @@ import { useNow } from '../../../utils/useNow'
 import { useI18n } from '../../../i18n/I18nProvider'
 
 // Column and tab names: business.orders.board.<status> and business.orders.tabs.<value>.
-const BOARD = ['pending', 'confirmed', 'preparing', 'ready', 'served'].map((status) => ({ status }))
+// Board order: what needs action first (new orders), then the kitchen flow.
+const FLOW = ['pending', 'confirmed', 'preparing', 'ready', 'served']
 
 const TABS = [
   { value: 'active', statuses: ['pending', 'confirmed', 'preparing', 'ready', 'served'] },
@@ -36,10 +38,13 @@ const TABS = [
   { value: 'all', statuses: null },
 ]
 
-function Ticket({ order, tableNumber, onAdvance, now }) {
+function Ticket({ order, tableNumber, onChangeStatus, canCancel, now }) {
   const { t } = useI18n()
   const minutes = Math.round((now - new Date(order.created_at)) / 60000)
+  const k = (key, vars) => t(`business.orders.${key}`, vars)
+  // One button for the next step the backend allows, plus Cancel when the order can be cancelled.
   const step = NEXT_STEP[order.status]
+  const cancellable = canCancel && ORDER_TRANSITIONS[order.status].includes('cancelled')
   return (
     <article className="ticket">
       <div className="ticket__head">
@@ -60,8 +65,16 @@ function Ticket({ order, tableNumber, onAdvance, now }) {
       {order.notes && <p className="text-xs" style={{ color: 'var(--color-warning)' }}>{t('business.orders.note', { note: order.notes })}</p>}
       <div className="row row--between">
         <span className="price text-sm">{formatMoney(order.total)}</span>
+        <StatusBadge status={order.status} label={k(`board.${order.status}`)} />
+      </div>
+      <div className="row" style={{ '--gap': '8px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+        {cancellable && (
+          <Button size="sm" variant="ghost" onClick={() => onChangeStatus(order, 'cancelled')}>
+            {k('cancelOption')}
+          </Button>
+        )}
         {step && (
-          <Button size="sm" variant={order.status === 'pending' ? 'primary' : 'secondary'} onClick={() => onAdvance(order, step.next)}>
+          <Button size="sm" variant={order.status === 'pending' ? 'primary' : 'secondary'} onClick={() => onChangeStatus(order, step.next)}>
             {step.label}
           </Button>
         )}
@@ -98,7 +111,14 @@ export default function Orders() {
   const active = orders.filter((o) => TABS[0].statuses.includes(o.status))
   const showBoard = tab === 'active' && view === 'board'
 
+  const [cancelling, setCancelling] = useState(null)
   const advance = (order, next) => attempt(() => actions.transitionOrder(order.id, next), { toast, success: k('advanced', { id: order.id, status: statusLabel(next) }) })
+  // Moving forward saves at once; cancelling cannot be undone, so it asks first.
+  const changeStatus = (order, next) => (next === 'cancelled' ? setCancelling(order) : advance(order, next))
+  const boardOrders = [...filtered].sort((a, b) => FLOW.indexOf(a.status) - FLOW.indexOf(b.status) || a.created_at.localeCompare(b.created_at))
+  // Same rule as the backend: owners and managers only, and never while the order holds money
+  // (payments less refunds). Those orders are refunded from the order page first.
+  const canCancel = (order) => allowed('manageOrders') && !(paymentSummary(db, order).paid_total > 0)
 
   return (
     <>
@@ -148,22 +168,16 @@ export default function Orders() {
           )}
         </div>
         {showBoard ? (
-          <div className="board" style={{ padding: 16 }}>
-            {BOARD.map((col) => {
-              const rows = filtered.filter((o) => o.status === col.status).reverse()
-              return (
-                <section key={col.status} className="board__column" aria-label={k(`board.${col.status}`)}>
-                  <div className="board__head">
-                    <span>{k(`board.${col.status}`)}</span>
-                    <StatusBadge status={col.status} label={String(rows.length)} />
-                  </div>
-                  {rows.map((o) => (
-                    <Ticket key={o.id} order={o} tableNumber={tableNo(o.table_id)} onAdvance={advance} now={now} />
-                  ))}
-                  {!rows.length && <p className="text-xs text-subtle" style={{ padding: 8 }}>{k('nothingHere')}</p>}
-                </section>
-              )
-            })}
+          <div style={{ padding: 16 }}>
+            {boardOrders.length ? (
+              <div className="ticket-grid">
+                {boardOrders.map((o) => (
+                  <Ticket key={o.id} order={o} tableNumber={tableNo(o.table_id)} onChangeStatus={changeStatus} canCancel={canCancel(o)} now={now} />
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-subtle">{k('nothingHere')}</p>
+            )}
           </div>
         ) : (
           <>
@@ -186,6 +200,17 @@ export default function Orders() {
         )}
       </Card>
 
+      <ConfirmDialog
+        open={!!cancelling}
+        onClose={() => setCancelling(null)}
+        onConfirm={() => {
+          attempt(() => actions.transitionOrder(cancelling.id, 'cancelled'), { toast, success: t('business.orderDetail.cancelledToast', { id: cancelling.id }) })
+          setCancelling(null)
+        }}
+        title={t('business.orderDetail.cancelTitle', { id: cancelling?.id })}
+        body={t('business.orderDetail.cancelBody')}
+        confirmLabel={t('business.orderDetail.cancel')}
+      />
       {params.get('new') && (
         <NewOrderModal
           open
