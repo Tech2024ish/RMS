@@ -184,6 +184,21 @@ export function createCustomerActions(getDb, getUser, commit) {
       await api.delete(`/me/reviews/${review.id}/`)
       await Promise.all([loadAccount(), loadReviews(review.restaurant_id), loadRestaurants()])
     },
+    /** Pay my order with MTN MoMo: MTN sends an approval prompt to `phone`. */
+    startMomoPayment: async (orderId, phone) => {
+      me()
+      return api.post(`/me/orders/${orderId}/momo/`, { phone })
+    },
+    /** This order's MoMo requests, newest first. A successful one is now a payment record. */
+    loadMomoPayments: async (orderId) => {
+      me()
+      const requests = await api.get(`/me/orders/${orderId}/momo/`)
+      if (requests.some((r) => r.status === 'successful')) {
+        setPayments(await api.getAll('/me/payments/'))
+        commit()
+      }
+      return requests
+    },
     placeOrder: async (rid, { notes = '', items, reservation_id = null }) => {
       me()
       const order = await api.post('/me/orders/', { restaurant_id: rid, notes, reservation_id, items })
