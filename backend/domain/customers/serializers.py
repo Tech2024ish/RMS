@@ -3,7 +3,7 @@ from rest_framework import serializers
 from domain.menu.serializers import PublicMenuItemSerializer
 from domain.orders.models import Order
 from domain.orders.serializers import OrderItemInputSerializer, OrderSerializer
-from domain.payments.models import Payment
+from domain.payments.models import MobileMoneyRequest, Payment
 from domain.reservations.models import Reservation
 from domain.restaurants.models import Restaurant
 from domain.restaurants.serializers import CoverImageMixin, OpeningHoursSerializer
@@ -101,6 +101,31 @@ class RescheduleSerializer(serializers.Serializer):
     start_time = serializers.TimeField(required=False)
     party_size = serializers.IntegerField(required=False, min_value=1, max_value=50)
     notes = serializers.CharField(required=False, allow_blank=True, max_length=500)
+
+
+class MomoPaymentStartSerializer(serializers.Serializer):
+    phone = serializers.CharField(max_length=32)
+
+
+class MomoRequestSerializer(serializers.ModelSerializer):
+    order_id = serializers.IntegerField(read_only=True)
+    payment_id = serializers.IntegerField(read_only=True, allow_null=True)
+
+    class Meta:
+        model = MobileMoneyRequest
+        fields = [
+            "reference_id",
+            "order_id",
+            "status",
+            "phone",
+            "amount",
+            "currency",
+            "reason",
+            "payment_id",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
 
 
 class CustomerPaymentSerializer(serializers.ModelSerializer):

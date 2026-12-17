@@ -5,6 +5,7 @@ from .views import (
     MyFavoriteDishView,
     MyFavoritesView,
     MyOrderDetailView,
+    MyOrderMomoView,
     MyOrdersView,
     MyPaymentsView,
     MyReservationAvailabilityView,
@@ -28,6 +29,7 @@ urlpatterns = [
     ),
     path("orders/", MyOrdersView.as_view(), name="my-orders"),
     path("orders/<int:order_id>/", MyOrderDetailView.as_view(), name="my-order-detail"),
+    path("orders/<int:order_id>/momo/", MyOrderMomoView.as_view(), name="my-order-momo"),
     path("payments/", MyPaymentsView.as_view(), name="my-payments"),
     path("favorites/", MyFavoritesView.as_view(), name="my-favorites"),
     path(
