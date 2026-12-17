@@ -127,3 +127,56 @@ class Refund(models.Model):
 
     def __str__(self):
         return f"Refund {self.pk} of payment {self.payment_id}: {self.amount}"
+
+
+class MobileMoneyRequest(models.Model):
+    """One "Pay with MoMo" attempt: MTN asks the guest's phone to approve the amount.
+
+    MTN works in the background, so the request starts PENDING. When MTN reports SUCCESSFUL
+    the money is recorded as an ordinary mobile-money Payment (linked here), using this
+    request's reference as its idempotency key, so it can never be recorded twice.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        SUCCESSFUL = "successful", "Successful"
+        FAILED = "failed", "Failed"
+
+    order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name="momo_requests")
+    restaurant = models.ForeignKey(
+        Restaurant, on_delete=models.PROTECT, related_name="momo_requests"
+    )
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="momo_requests"
+    )
+    # Sent to MTN as X-Reference-Id; MTN's status endpoint is keyed by it.
+    reference_id = models.UUIDField(unique=True)
+    phone = models.CharField(max_length=20)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    currency = models.CharField(max_length=3)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
+    reason = models.CharField(max_length=200, blank=True)
+    financial_transaction_id = models.CharField(max_length=64, blank=True)
+    payment = models.OneToOneField(
+        Payment,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="momo_request",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(amount__gt=0), name="momo_amount_positive"),
+            models.CheckConstraint(
+                condition=models.Q(status__in=["pending", "successful", "failed"]),
+                name="momo_status_valid",
+            ),
+        ]
+        indexes = [models.Index(fields=["order", "created_at"])]
+
+    def __str__(self):
+        return f"MoMo request {self.reference_id} for order {self.order_id}: {self.status}"
