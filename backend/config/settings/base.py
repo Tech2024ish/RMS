@@ -113,6 +113,8 @@ REST_FRAMEWORK = {
         # and sending them (each address also waits a minute between codes).
         "email_code": "20/minute",
         "email_send": "10/minute",
+        # "Pay with MoMo": each request sends a prompt to a phone.
+        "momo_request": "10/minute",
     },
 }
 
@@ -134,6 +136,16 @@ EMAIL_CODE_RESEND_SECONDS = 60
 GOOGLE_OAUTH_CLIENT_IDS = [
     cid.strip() for cid in os.environ.get("GOOGLE_OAUTH_CLIENT_IDS", "").split(",") if cid.strip()
 ]
+# MTN Mobile Money (MoMo) Collections, for "Pay with MoMo" at checkout. Create the API user
+# and key on https://momodeveloper.mtn.com (see .env.example). Leave the keys empty to hide
+# the MoMo option. MOMO_CURRENCY overrides the restaurant currency: the sandbox only accepts EUR.
+MOMO_BASE_URL = os.environ.get("MOMO_BASE_URL", "https://sandbox.momodeveloper.mtn.com")
+MOMO_TARGET_ENVIRONMENT = os.environ.get("MOMO_TARGET_ENVIRONMENT", "sandbox")
+MOMO_SUBSCRIPTION_KEY = os.environ.get("MOMO_SUBSCRIPTION_KEY", "")
+MOMO_API_USER = os.environ.get("MOMO_API_USER", "")
+MOMO_API_KEY = os.environ.get("MOMO_API_KEY", "")
+MOMO_CURRENCY = os.environ.get("MOMO_CURRENCY", "")
+
 # Browser clients on other origins (the Vite frontend) may call only the API. Origins are an
 # explicit allow-list from the environment; JWTs travel in the Authorization header, so no
 # credentialed (cookie) CORS is enabled.
