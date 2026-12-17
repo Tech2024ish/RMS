@@ -1,4 +1,5 @@
 from infrastructure.authentication import google
+from infrastructure.payments import momo
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -25,6 +26,8 @@ class PlatformStatusView(APIView):
                 "default_currency": current.default_currency,
                 # Public by design: Google client IDs are visible in every sign-in page.
                 "google_client_id": google.client_ids()[0] if google.is_enabled() else "",
+                # Whether guests may pay with MTN MoMo at checkout.
+                "momo_enabled": momo.is_enabled(),
             }
         )
 
