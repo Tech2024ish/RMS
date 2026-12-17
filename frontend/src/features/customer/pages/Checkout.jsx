@@ -9,12 +9,14 @@ import { useT } from '../../../i18n/I18nProvider'
 
 export default function Checkout() {
   const cart = useCart()
-  const { db, user, actions } = useData()
+  const { db, user, actions, platform } = useData()
   const { t, k } = useT('customer.checkout')
   const navigate = useNavigate()
   const toast = useToast()
   const [placing, setPlacing] = useState(false)
   const [when, setWhen] = useState('asap')
+  const [payWith, setPayWith] = useState('restaurant')
+  const momo = platform.momoEnabled && payWith === 'momo'
   const [error, setError] = useState('')
   const form = useForm(
     { name: `${user.first_name} ${user.last_name}`.trim(), phone: user.phone ?? '', time: '' },
@@ -47,6 +49,8 @@ export default function Checkout() {
       if (order) {
         cart.clear()
         toast.success(k('placed'), k('placedBody', { name: restaurant.name }))
+        // The order stands even if MoMo fails; the guest can retry from the order page.
+        if (momo) await attempt(() => actions.startMomoPayment(order.id, values.phone), { toast })
         navigate(`/eat/orders/${order.id}?placed=1`, { replace: true })
       }
     }
@@ -86,16 +90,35 @@ export default function Checkout() {
             </div>
           </Card>
           <Card title={k('payment')}>
-            <Alert tone="info" title={k('payAtRestaurant')}>
-              {k('payBody')}
-            </Alert>
+            <div className="stack">
+              {platform.momoEnabled && (
+                <SegmentedControl
+                  label={k('payment')}
+                  value={payWith}
+                  onChange={setPayWith}
+                  options={[
+                    { value: 'restaurant', label: k('payAtRestaurant') },
+                    { value: 'momo', label: k('payMomo') },
+                  ]}
+                />
+              )}
+              {momo ? (
+                <Alert tone="info" title={k('payMomo')}>
+                  {k('payMomoBody')}
+                </Alert>
+              ) : (
+                <Alert tone="info" title={k('payAtRestaurant')}>
+                  {k('payBody')}
+                </Alert>
+              )}
+            </div>
           </Card>
           {error && <Alert tone="danger" title={k('failed')}>{error}</Alert>}
         </div>
         <aside className="r-layout__aside">
           <OrderSummary cart={cart}>
             <Button type="submit" block size="lg" loading={placing}>
-              {placing ? k('placing') : k('place')}
+              {placing ? k('placing') : momo ? k('placeAndPay') : k('place')}
             </Button>
             <p className="text-xs text-subtle" style={{ marginTop: 12 }}>{k('agree')}</p>
           </OrderSummary>
