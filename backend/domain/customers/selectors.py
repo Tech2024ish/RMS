@@ -176,11 +176,12 @@ def favorite_dishes_for_customer(*, customer):
     )
 
 
-# Featured dishes: at most this many from one restaurant, so one menu cannot fill the list.
+# Featured dishes: first at most this many from one restaurant, so one menu cannot fill the
+# list; when that leaves room, the most-ordered remaining dishes fill it.
 FEATURED_PER_RESTAURANT = 2
 
 
-def featured_dishes(*, limit=8):
+def featured_dishes(*, limit=12):
     """Dishes guests can order now, from every public restaurant: most ordered first.
 
     Ties go to dishes with their own photo, then by name. Cancelled orders do not count, and
@@ -207,16 +208,17 @@ def featured_dishes(*, limit=8):
         .prefetch_related(prefetch_ingredients())
         .order_by("-times_ordered", F("photo_updated_at").desc(nulls_last=True), "name", "pk")
     )
-    dishes, per_restaurant = [], {}
-    for dish in candidates[: limit * 6]:
+    orderable = [dish for dish in candidates[: limit * 8] if in_stock(dish)]
+    # Spread across restaurants first, then fill any room left with the next most-ordered.
+    spread, rest, per_restaurant = [], [], {}
+    for dish in orderable:
         rid = dish.category.restaurant_id
-        if per_restaurant.get(rid, 0) >= FEATURED_PER_RESTAURANT or not in_stock(dish):
-            continue
-        per_restaurant[rid] = per_restaurant.get(rid, 0) + 1
-        dishes.append(dish)
-        if len(dishes) == limit:
-            break
-    return dishes
+        if per_restaurant.get(rid, 0) < FEATURED_PER_RESTAURANT:
+            per_restaurant[rid] = per_restaurant.get(rid, 0) + 1
+            spread.append(dish)
+        else:
+            rest.append(dish)
+    return (spread + rest)[:limit]
 
 
 def reviews_for_restaurant(*, restaurant):
