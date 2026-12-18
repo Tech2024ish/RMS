@@ -1,4 +1,6 @@
 import re
+from types import SimpleNamespace
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
 from django.core import mail
@@ -125,10 +127,18 @@ class EmailVerificationTests(TestCase):
 
 
 class TwoFactorTests(TestCase):
+    # The start of a 30-second TOTP step. The TOTP module reads this clock instead of the real
+    # one, so a step boundary can never fall in the middle of a test.
+    START = 60_000_000 * totp.STEP_SECONDS
+
     def setUp(self):
         self.user = User.objects.create_user(
             "person@example.com", PASSWORD, email_verified_at=timezone.now()
         )
+        self.now = self.START
+        clock = patch.object(totp, "time", SimpleNamespace(time=lambda: self.now))
+        clock.start()
+        self.addCleanup(clock.stop)
 
     def post(self, path, body=None):
         return self.client.post(
@@ -161,13 +171,14 @@ class TwoFactorTests(TestCase):
         missing = self.login()
         self.assertEqual(missing.status_code, 400)
         self.assertIn("otp", missing.json())
-        # The code used to enable it cannot be replayed.
+        # The code used to enable it (same step: the clock has not moved) cannot be replayed.
+        self.assertEqual(self.user.totp_last_step, totp.current_step(self.START))
         self.assertEqual(self.login(otp=totp.code_for(secret)).status_code, 400)
-        later = totp.code_for(secret, now=(self.user.totp_last_step + 1) * totp.STEP_SECONDS)
-        with self.settings():
-            self.user.totp_last_step -= 1
-            self.user.save()
-        self.assertEqual(self.login(otp=later).status_code, 200)
+        # The next step's code is fresh and signs in, once.
+        self.now += totp.STEP_SECONDS
+        fresh = totp.code_for(secret)
+        self.assertEqual(self.login(otp=fresh).status_code, 200)
+        self.assertEqual(self.login(otp=fresh).status_code, 400)
 
     def test_wrong_password_is_reported_before_the_code(self):
         self.enable()

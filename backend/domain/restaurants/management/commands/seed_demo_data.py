@@ -11,36 +11,85 @@ restaurants' prices and descriptions back to the values below.
 
 Seeded dishes without a photo get a generated placeholder (a coloured card with a plate
 and a food icon: a cup for drinks, a fork and knife otherwise). Photos that were uploaded
-are never replaced. Use --no-photos to skip, or --replace-photos to redraw the placeholders
-of the seeded dishes (this also replaces photos uploaded for those dishes).
+are never replaced. Use --no-photos to skip photos, or --replace-photos to replace the
+seeded items' own photos too (see its help for exactly what changes).
 Seeded dishes are linked to the stock items they are made from (MenuItem.ingredients), with
 the amount one serving uses; completing an order uses that much stock. A dish whose stock
 item has a photo shows that photo instead of a placeholder.
+
+Approved demo photos shared through Git (seed_photos/, see its README) are attached to the
+seeded restaurants, dishes and stock items they are named after. They go through the same
+checks and re-encoding as uploads, never replace a photo of the item's own (an upload or a
+linked image; a generated placeholder does not count), and are not written again when they
+are already in place. The command refuses to run against production (see production_reasons).
 """
 
 import os
 import zlib
 from datetime import time
 from decimal import Decimal
+from functools import partial
 from io import BytesIO
+from pathlib import Path
 
+from common.images import prepare_photo
+from config.settings.production_validation import validate_production_environment
+from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ImproperlyConfigured
 from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
+from django.utils.text import slugify
 from PIL import Image, ImageDraw
+from rest_framework.exceptions import ValidationError
 
-from domain.inventory.models import InventoryItem, InventoryMovement
-from domain.menu.models import MenuCategory, MenuItem, MenuItemIngredient
+from domain.inventory.models import InventoryItem, InventoryItemPhoto, InventoryMovement
+from domain.inventory.photos import MAX_SIDE as STOCK_MAX_SIDE
+from domain.inventory.photos import set_inventory_photo
+from domain.menu.models import MenuCategory, MenuItem, MenuItemIngredient, MenuItemPhoto
+from domain.menu.photos import MAX_SIDE as DISH_MAX_SIDE
 from domain.menu.photos import remove_item_photo, set_item_photo
 from domain.menu.stock import ingredient_with_photo
+from domain.restaurants.covers import MAX_SIDE as COVER_MAX_SIDE
+from domain.restaurants.covers import set_cover
 from domain.restaurants.models import (
     OpeningHours,
     Restaurant,
+    RestaurantCover,
     RestaurantMembership,
     RestaurantTable,
 )
+
+# Approved demo photos, named after what they show (see seed_photos/README.md):
+#   restaurants/<restaurant>.jpg, dishes/<restaurant>/<dish>.jpg, inventory/<restaurant>/<item>.jpg
+SEED_PHOTOS_DIR = Path(__file__).resolve().parents[1] / "seed_photos"
+PHOTO_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp")
+
+# The only settings modules the command runs with; any other (production, base, a future
+# staging module) is refused.
+DEVELOPMENT_SETTINGS = ("config.settings.development", "config.settings.test")
+
+
+def production_reasons(settings_module: str, environment) -> list[str]:
+    """Why this run may be against production; empty for a development or test configuration.
+
+    The environment is checked as well as the settings module: manage.py falls back to the
+    development settings when DJANGO_SETTINGS_MODULE is unset, so a release container started
+    without it would otherwise seed its production database.
+    """
+    reasons = []
+    if settings_module not in DEVELOPMENT_SETTINGS:
+        reasons.append(f"the settings module is {settings_module}, not development or test")
+    try:
+        validate_production_environment(environment)
+    except ImproperlyConfigured:
+        pass  # Not a complete production environment.
+    else:
+        reasons.append("the environment holds a complete production configuration")
+    return reasons
+
 
 DEMO_OWNER_EMAIL = "owner@rms.demo"
 DEMO_TEAM = [
@@ -364,8 +413,25 @@ def placeholder_photo(dish_name: str, category_name: str) -> ContentFile:
     return ContentFile(out.getvalue(), name="placeholder.png")
 
 
+def _stored_photo(model, **lookup) -> bytes | None:
+    """The JPEG bytes stored for one photo row, or None without one."""
+    data = model.objects.filter(**lookup).values_list("data", flat=True).first()
+    return None if data is None else bytes(data)
+
+
+def _reason(error: ValidationError) -> str:
+    detail = (
+        error.detail.get("image", error.detail) if isinstance(error.detail, dict) else error.detail
+    )
+    return str(detail[0] if isinstance(detail, list) else detail)
+
+
 class Command(BaseCommand):
-    help = "Seed restaurants, menus, tables, opening hours and stock for local use."
+    help = (
+        "Seed restaurants, menus, tables, opening hours, stock and approved demo photos "
+        "for local use. Runs only with the development or test settings, and not in an "
+        "environment that holds a production configuration."
+    )
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -393,27 +459,66 @@ class Command(BaseCommand):
         parser.add_argument(
             "--no-photos",
             action="store_true",
-            help="Do not add placeholder photos to seeded dishes that have none.",
+            help="Add no photos: neither approved demo photos nor dish placeholders.",
         )
         parser.add_argument(
             "--replace-photos",
             action="store_true",
-            help="Redraw the placeholder photo of every seeded dish, replacing the photo it has "
-            "(uploaded ones included). Other dishes are not touched.",
+            help="Also replace photos of their own (uploads and linked cover images) on the "
+            "seeded restaurants, dishes and stock items. A cover or stock photo is replaced "
+            "only by its approved photo; without one it is left alone. A dish gets its "
+            "approved photo; without a usable one, it loses its own photo when a linked stock "
+            "item has one (that photo shows instead), and otherwise gets a new placeholder. "
+            "A photo identical to the approved one is not rewritten, and nothing outside the "
+            "seeded restaurants is touched.",
+        )
+        parser.add_argument(
+            "--photos-dir",
+            type=Path,
+            default=SEED_PHOTOS_DIR,
+            help="Folder of approved demo photos (default: the seed_photos folder in the repo).",
+        )
+        parser.add_argument(
+            "--allow-production",
+            action="store_true",
+            help="Run even though the settings module is not the development or test one, or "
+            "the environment holds a production configuration (only for a controlled demo "
+            "server).",
         )
 
+    def handle(self, *args, allow_production, **options):
+        # Checked before the transaction opens, so a refused run never touches the database.
+        reasons = production_reasons(str(settings.SETTINGS_MODULE), os.environ)
+        if reasons and not allow_production:
+            raise CommandError(
+                "seed_demo_data adds demo accounts, restaurants and photos, so it does not run "
+                f"against production: {'; '.join(reasons)}. "
+                "Pass --allow-production only for a controlled demo server."
+            )
+        self._seed(**options)
+
     @transaction.atomic
-    def handle(
+    def _seed(
         self,
-        *args,
+        *,
         owner_email,
         password,
         no_team,
         reset_menus,
         no_photos,
         replace_photos,
+        photos_dir,
         **options,
     ):
+        self.photos_dir = photos_dir
+        self.claimed: set[Path] = set()
+        self.report: dict[str, list[str]] = {
+            "imported": [],
+            "unchanged": [],
+            "kept": [],
+            "failed": [],
+        }
+
         owner = self._account(owner_email, password, "Grace", "Uwase")
         team = []
         if not no_team:
@@ -429,6 +534,8 @@ class Command(BaseCommand):
                 spec, owner, team, reset_menus, add_photos=not no_photos, replace=replace_photos
             )
 
+        if not no_photos:
+            self._photo_summary()
         self.stdout.write(self.style.SUCCESS("Done. New restaurants are owned by " + owner.email))
 
     def _account(self, email, password, first_name, last_name):
@@ -526,12 +633,17 @@ class Command(BaseCommand):
                         menu_item=item, inventory_item=stock[name], quantity=Decimal(amount)
                     )
 
+        approved = set()
+        if add_photos:
+            approved = self._approved_photos(restaurant, spec, seeded, replace)
+
         for item, category_name in seeded:
-            if not add_photos:
+            if not add_photos or item.pk in approved:
                 continue
             if ingredient_with_photo(item):
-                # The stock photo shows instead; --replace-photos drops an old placeholder.
-                if replace and item.photo_updated_at:
+                # The stock photo shows instead: an old placeholder (or, with --replace-photos,
+                # any photo of the dish's own) is dropped.
+                if item.photo_updated_at and (replace or self._is_placeholder(item, category_name)):
                     remove_item_photo(item=item)
                 continue
             if replace or not item.photo_updated_at:
@@ -543,3 +655,130 @@ class Command(BaseCommand):
             f"{len(spec['tables'])} tables, {len(spec['stock'])} stock items, "
             f"{photos} placeholder photos added"
         )
+
+    def _approved_photos(self, restaurant, spec, seeded, replace):
+        """Attach the approved photos named after this restaurant and its seeded stock items
+        and dishes. Returns the ids of the dishes that have an approved photo."""
+        owner = restaurant.owner
+        folder = slugify(restaurant.name)
+
+        path = self._photo_file(Path("restaurants"), restaurant.name)
+        if path:
+            self._import_photo(
+                path,
+                max_side=COVER_MAX_SIDE,
+                stored=_stored_photo(RestaurantCover, restaurant=restaurant),
+                # An uploaded cover or a linked image is the restaurant's own.
+                has_own=bool(restaurant.cover_updated_at or restaurant.image_url),
+                replace=replace,
+                save=partial(set_cover, restaurant=restaurant, actor=owner),
+            )
+
+        stock_names = [name for name, *_ in spec["stock"]]
+        for item in InventoryItem.objects.filter(restaurant=restaurant, name__in=stock_names):
+            path = self._photo_file(Path("inventory", folder), item.name)
+            if path:
+                self._import_photo(
+                    path,
+                    max_side=STOCK_MAX_SIDE,
+                    stored=_stored_photo(InventoryItemPhoto, item=item),
+                    has_own=bool(item.photo_updated_at),
+                    replace=replace,
+                    save=partial(set_inventory_photo, item=item, actor=owner),
+                )
+
+        approved = set()
+        for item, category_name in seeded:
+            path = self._photo_file(Path("dishes", folder), item.name)
+            if path is None:
+                continue
+            stored = _stored_photo(MenuItemPhoto, item=item)
+            status = self._import_photo(
+                path,
+                max_side=DISH_MAX_SIDE,
+                stored=stored,
+                # A placeholder this command drew is not a photo of the dish's own.
+                has_own=partial(self._has_own_photo, item, category_name, stored),
+                replace=replace,
+                save=partial(set_item_photo, item=item),
+            )
+            if status != "failed":
+                approved.add(item.pk)
+        return approved
+
+    def _photo_file(self, folder: Path, name: str) -> Path | None:
+        """The approved photo for ``name`` in ``folder`` (``<slug>.jpg`` and so on), if any."""
+        for suffix in PHOTO_SUFFIXES:
+            path = self.photos_dir / folder / f"{slugify(name)}{suffix}"
+            if path.is_file():
+                self.claimed.add(path.resolve())
+                return path
+        return None
+
+    def _import_photo(self, path, *, max_side, stored, has_own, replace, save):
+        """Store the approved photo at ``path`` with ``save`` (the upload service), unless the
+        same photo is stored already or the item has a photo of its own (and not ``replace``).
+
+        Returns "imported", "unchanged", "kept" or "failed", noted for the report.
+        """
+        label = path.relative_to(self.photos_dir).as_posix()
+        try:
+            raw = path.read_bytes()
+            data, _, _ = prepare_photo(ContentFile(raw, name=path.name), max_side=max_side)
+        except ValidationError as error:
+            return self._note("failed", f"{label}: {_reason(error)}")
+        except OSError as error:
+            return self._note("failed", f"{label}: {error.strerror or error}")
+        if stored == data:
+            return self._note("unchanged", label)
+        if not replace and (has_own() if callable(has_own) else has_own):
+            return self._note("kept", f"{label} (the item has a photo of its own)")
+        save(upload=ContentFile(raw, name=path.name))
+        return self._note("imported", label)
+
+    def _note(self, status, line):
+        self.report[status].append(line)
+        return status
+
+    def _has_own_photo(self, item, category_name, stored):
+        return stored is not None and not self._is_placeholder(item, category_name, stored)
+
+    def _is_placeholder(self, item, category_name, stored=None) -> bool:
+        """True when the dish's stored photo is the placeholder this command draws for it."""
+        if stored is None:
+            stored = _stored_photo(MenuItemPhoto, item=item)
+        if stored is None:
+            return False
+        drawn, _, _ = prepare_photo(
+            placeholder_photo(item.name, category_name), max_side=DISH_MAX_SIDE
+        )
+        return stored == drawn
+
+    def _photo_summary(self):
+        if not self.photos_dir.is_dir():
+            self.stdout.write(f"No approved photos folder at {self.photos_dir}.")
+            return
+        unmatched = sorted(
+            path.relative_to(self.photos_dir).as_posix()
+            for path in self.photos_dir.rglob("*")
+            if path.suffix.lower() in PHOTO_SUFFIXES and path.resolve() not in self.claimed
+        )
+        titles = {
+            "imported": "imported",
+            "unchanged": "already in place",
+            "kept": "kept",
+            "failed": "failed",
+        }
+        for status, title in titles.items():
+            style = self.style.ERROR if status == "failed" else str
+            for line in self.report[status]:
+                self.stdout.write(style(f"  photo {title}: {line}"))
+        for name in unmatched:
+            self.stdout.write(
+                self.style.WARNING(
+                    f"  photo unmatched: {name} (no seeded restaurant, dish or stock item "
+                    "has this name)"
+                )
+            )
+        counts = ", ".join(f"{len(self.report[s])} {t}" for s, t in titles.items())
+        self.stdout.write(f"Approved photos: {counts}, {len(unmatched)} unmatched")
