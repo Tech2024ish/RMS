@@ -3,7 +3,11 @@ from rest_framework.exceptions import NotFound
 from rest_framework.generics import ListAPIView
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
+
+from domain.payments.models import MobileMoneyRequest
+from domain.payments.momo import refresh_momo_request, start_momo_payment
 
 from .models import Review
 from .selectors import (
@@ -27,6 +31,8 @@ from .serializers import (
     CustomerPaymentSerializer,
     CustomerReservationSerializer,
     FavoriteDishSerializer,
+    MomoPaymentStartSerializer,
+    MomoRequestSerializer,
     MyReviewSerializer,
     PublicRestaurantSerializer,
     PublicReviewSerializer,
@@ -224,6 +230,39 @@ class MyOrderDetailView(APIView):
         """Withdraw an order the restaurant has not accepted yet."""
         cancel_customer_order(customer=request.user, order_id=order_id)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class MyOrderMomoView(APIView):
+    """Pay my order with MTN MoMo.
+
+    POST {phone} sends an approval prompt to that phone for what is still owed.
+    GET lists this order's MoMo requests, newest first; pending ones are checked with MTN
+    first, and a successful one is recorded as a mobile-money payment.
+    """
+
+    permission_classes = [IsAuthenticated]
+    throttle_scope = "momo_request"
+    http_method_names = ["get", "post", "head", "options"]
+
+    def get_throttles(self):
+        return [ScopedRateThrottle()] if self.request.method == "POST" else []
+
+    def get(self, request, order_id):
+        if not orders_for_customer(customer=request.user).filter(pk=order_id).exists():
+            raise NotFound()
+        requests = list(
+            MobileMoneyRequest.objects.filter(order_id=order_id, requested_by=request.user)[:10]
+        )
+        requests = [refresh_momo_request(r) for r in requests]
+        return Response(MomoRequestSerializer(requests, many=True).data)
+
+    def post(self, request, order_id):
+        serializer = MomoPaymentStartSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        momo_request = start_momo_payment(
+            customer=request.user, order_id=order_id, phone=serializer.validated_data["phone"]
+        )
+        return Response(MomoRequestSerializer(momo_request).data, status=status.HTTP_201_CREATED)
 
 
 class MyPaymentsView(ListAPIView):

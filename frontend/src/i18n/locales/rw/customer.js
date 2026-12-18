@@ -259,6 +259,9 @@ export default {
       payment: 'Kwishyura',
       payAtRestaurant: 'Wishyurira kuri resitora',
       payBody: 'Wishyura resitora ubwayo. Nta mafaranga akurwa kuri interineti. Resitora yandika ubwishyu bwawe, ukabubona muri Umwirondoro › Inyandiko z’ubwishyu.',
+      payMomo: 'Ishyura ubu na MTN MoMo',
+      payMomoBody: 'Numara gutanga komande, MTN yohereza ubusabe bwo kwishyura kuri {phone}. Bwemeze muri MTN MoMo kugira ngo wishyure.',
+      placeAndPay: 'Tanga komande wishyure · {amount}',
       failed: 'Ntitwabashije kohereza ibyo watumije',
       placing: 'Biroherezwa…',
       place: 'Ohereza ibyo watumije · {amount}',
@@ -292,6 +295,18 @@ export default {
       stepHint: { one: 'Hasigaye intambwe {count} mbere yo kohereza.', other: 'Hasigaye intambwe {count} mbere yo kohereza.' },
     },
     orders: {
+      momo: {
+        title: 'Ishyura na MTN MoMo',
+        phone: 'Nimero ya MoMo',
+        phoneHint: 'MTN yohereza ubusabe bwo kwishyura kuri iyi nimero.',
+        pay: 'Ishyura {amount} na MoMo',
+        pendingTitle: 'Emeza ubwishyu kuri telefoni yawe',
+        pendingBody: 'Twohereje ubusabe bwa {amount} kuri {phone}. Bwemeze muri MTN MoMo; iyi paji irihindura ubwayo.',
+        paidTitle: 'Wishyuye na MTN MoMo',
+        paidBody: '{amount} byakiriwe. Resitora ibona ko komande yawe yishyuwe.',
+        failedTitle: 'Ubwishyu ntibwarangiye',
+        failedBody: 'Ubwishyu bwanzwe cyangwa igihe cyarenze. Ushobora kongera kugerageza.',
+      },
       steps: {
         pending: { title: 'Byoherejwe', body: 'Dutegereje ko resitora ibyemera' },
         confirmed: { title: 'Byemewe', body: 'Resitora yakiriye ibyo watumije' },

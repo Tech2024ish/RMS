@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Alert, Button, ButtonLink, Card, ConfirmDialog, DetailList, EmptyState, Icon, PageHeader, SegmentedControl, StatusBadge, useToast } from '../../../components/ui'
+import { Alert, Button, ButtonLink, Card, ConfirmDialog, DetailList, EmptyState, Field, Icon, Input, PageHeader, SegmentedControl, StatusBadge, useToast } from '../../../components/ui'
 import { useCart } from '../../../context/AppContexts'
 import { attempt, useData } from '../../../data/store'
 import { menuItems, paymentSummary } from '../../../data/selectors'
@@ -136,6 +136,86 @@ export function Orders() {
   )
 }
 
+const MOMO_POLL_MS = 3000
+
+/** "Pay with MTN MoMo": send the prompt, then follow it until the guest approves or declines. */
+function MomoPayment({ order, outstanding }) {
+  const { user, actions, platform } = useData()
+  const { k } = useT('customer.orders')
+  const toast = useToast()
+  const [requests, setRequests] = useState([])
+  const [phone, setPhone] = useState(user.phone ?? '')
+  const [sending, setSending] = useState(false)
+  const latest = requests[0]
+  const pending = latest?.status === 'pending'
+  const enabled = platform.momoEnabled
+
+  useEffect(() => {
+    if (!enabled) return undefined
+    let stopped = false
+    let timer
+    const check = async () => {
+      try {
+        const list = await actions.loadMomoPayments(order.id)
+        if (stopped) return
+        setRequests((before) => {
+          if (before[0]?.status === 'pending' && list[0]?.status === 'successful') toast.success(k('momo.paidTitle'))
+          return list
+        })
+        if (list[0]?.status === 'pending') timer = setTimeout(check, MOMO_POLL_MS)
+      } catch {
+        // Offline or signed out: the page still works without MoMo status.
+      }
+    }
+    check()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [enabled, order.id, actions, toast, k, pending])
+
+  if (!enabled || order.status === 'cancelled' || (!latest && outstanding <= 0)) return null
+
+  const send = async () => {
+    setSending(true)
+    const request = await attempt(() => actions.startMomoPayment(order.id, phone), { toast })
+    setSending(false)
+    if (request) setRequests((list) => [request, ...list])
+  }
+
+  return (
+    <Card title={k('momo.title')}>
+      {pending ? (
+        <Alert tone="info" title={k('momo.pendingTitle')}>
+          {k('momo.pendingBody', { amount: formatMoney(latest.amount), phone: latest.phone })}
+        </Alert>
+      ) : latest?.status === 'successful' ? (
+        <Alert tone={latest.payment_id ? 'success' : 'warning'} title={k('momo.paidTitle')}>
+          {latest.payment_id ? k('momo.paidBody', { amount: formatMoney(latest.amount) }) : latest.reason}
+        </Alert>
+      ) : (
+        <div className="stack">
+          {latest?.status === 'failed' && (
+            <Alert tone="danger" title={k('momo.failedTitle')}>
+              {latest.reason || k('momo.failedBody')}
+            </Alert>
+          )}
+          {outstanding > 0 && (
+            <>
+              <Field label={k('momo.phone')} hint={k('momo.phoneHint')}>
+                <Input type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+              </Field>
+              <Button block loading={sending} disabled={!phone.trim()} onClick={send}>
+                {k('momo.pay', { amount: formatMoney(outstanding) })}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+    </Card>
+  )
+}
+
 export function OrderTracking() {
   const { orderId } = useParams()
   const [params] = useSearchParams()
@@ -215,6 +295,7 @@ export function OrderTracking() {
               <span className="price">{formatMoney(order.total)}</span>
             </div>
           </Card>
+          <MomoPayment order={order} outstanding={payment.outstanding_total} />
           <Card title={atTable ? k('atTable') : k('pickup')}>
             <DetailList
               items={[
