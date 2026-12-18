@@ -7,7 +7,7 @@ from the API instead of an in-browser demo.
 
 Safe to re-run: restaurants, dishes, tables and stock that already exist are
 kept as they are, and nothing is deleted. Use --reset-menus to bring the seeded
-restaurants' prices and descriptions back to the values below.
+restaurants' prices (in RWF), currency and descriptions back to the values below.
 
 Seeded dishes without a photo get a generated placeholder (a coloured card with a plate
 and a food icon: a cup for drinks, a fork and knife otherwise). Photos that were uploaded
@@ -119,28 +119,28 @@ RESTAURANTS = [
         "hours": LATE_WEEKENDS,
         "menu": {
             "Starters": [
-                ("Sambusa Trio", "Beef and vegetable sambusa with Akabanga chili", "4.50"),
-                ("Avocat Vinaigrette", "Avocado, tomato, red onion and lime", "5.00"),
-                ("Imyumbati Ikaranze", "Crispy fried cassava with pili-pili mayo", "3.50"),
+                ("Sambusa Trio", "Beef and vegetable sambusa with Akabanga chili", "2500"),
+                ("Avocat Vinaigrette", "Avocado, tomato, red onion and lime", "3000"),
+                ("Imyumbati Ikaranze", "Crispy fried cassava with pili-pili mayo", "2000"),
             ],
             "Mains": [
-                ("Brochette y'Ihene", "Three goat skewers with grilled plantain", "12.00"),
-                ("Brochette y'Inka", "Three beef skewers with frites and salad", "11.00"),
-                ("Isombe", "Pounded cassava leaves with peanut and palm oil", "9.50"),
-                ("Tilapia Grillée", "Whole Lake Kivu tilapia with frites", "15.00"),
-                ("Sambaza", "Crispy fried Lake Kivu sardines with lemon", "8.00"),
-                ("Agatogo y'Inkoko", "Green plantain stewed with free-range chicken", "11.50"),
+                ("Brochette y'Ihene", "Three goat skewers with grilled plantain", "5500"),
+                ("Brochette y'Inka", "Three beef skewers with frites and salad", "6000"),
+                ("Isombe", "Pounded cassava leaves with peanut and palm oil", "4000"),
+                ("Tilapia Grillée", "Whole Lake Kivu tilapia with frites", "10000"),
+                ("Sambaza", "Crispy fried Lake Kivu sardines with lemon", "5000"),
+                ("Agatogo y'Inkoko", "Green plantain stewed with free-range chicken", "6000"),
             ],
             "Sides": [
-                ("Ibitoki Byokeje", "Grilled plantain", "3.00"),
-                ("Frites", "Hand-cut chips", "2.50"),
-                ("Ubugali", "Maize meal", "2.00"),
+                ("Ibitoki Byokeje", "Grilled plantain", "1500"),
+                ("Frites", "Hand-cut chips", "1500"),
+                ("Ubugali", "Maize meal", "1000"),
             ],
             "Drinks": [
-                ("Huye Mountain Coffee", "Single-origin, from Huye", "3.00"),
-                ("Icyayi", "Spiced African milk tea", "2.50"),
-                ("Inyange Passion Juice", "500 ml", "2.50"),
-                ("Inyange Water", "500 ml", "1.00"),
+                ("Huye Mountain Coffee", "Single-origin, from Huye", "2000"),
+                ("Icyayi", "Spiced African milk tea", "1500"),
+                ("Inyange Passion Juice", "500 ml", "1500"),
+                ("Inyange Water", "500 ml", "500"),
             ],
         },
         "stock": [
@@ -176,26 +176,26 @@ RESTAURANTS = [
         "hours": EVERY_DAY,
         "menu": {
             "Small plates": [
-                ("Bhajia", "Spiced potato fritters with tamarind", "3.00"),
-                ("Mshikaki", "Marinated beef skewers, Zanzibar style", "4.50"),
+                ("Bhajia", "Spiced potato fritters with tamarind", "1500"),
+                ("Mshikaki", "Marinated beef skewers, Zanzibar style", "2000"),
             ],
             "Curries": [
-                ("Pilau ya Kuku", "Spiced rice with chicken and kachumbari", "8.50"),
-                ("Maharage ya Nazi", "Red beans in coconut curry, with chapati", "6.00"),
-                ("Samaki wa Kupaka", "Grilled tilapia in coconut and tamarind sauce", "10.00"),
-                ("Biryani ya Mboga", "Basmati, seasonal vegetables, raita", "7.50"),
+                ("Pilau ya Kuku", "Spiced rice with chicken and kachumbari", "4500"),
+                ("Maharage ya Nazi", "Red beans in coconut curry, with chapati", "3000"),
+                ("Samaki wa Kupaka", "Grilled tilapia in coconut and tamarind sauce", "7500"),
+                ("Biryani ya Mboga", "Basmati, seasonal vegetables, raita", "4000"),
             ],
             "Breads": [
-                ("Chapati", "", "1.00"),
-                ("Garlic naan", "", "1.50"),
+                ("Chapati", "", "500"),
+                ("Garlic naan", "", "1000"),
             ],
             "Drinks": [
-                ("Mango lassi", "", "2.50"),
-                ("Juisi ya Ukwaju", "Chilled tamarind juice", "2.00"),
-                ("Chai Masala", "Spiced milk tea", "1.50"),
+                ("Mango lassi", "", "2000"),
+                ("Juisi ya Ukwaju", "Chilled tamarind juice", "1500"),
+                ("Chai Masala", "Spiced milk tea", "1000"),
             ],
             "Desserts": [
-                ("Mandazi", "Cardamom doughnuts, four pieces", "2.00"),
+                ("Mandazi", "Cardamom doughnuts, four pieces", "1000"),
             ],
         },
         "stock": [
@@ -232,27 +232,27 @@ RESTAURANTS = [
         "hours": CAFE_HOURS,
         "menu": {
             "Coffee": [
-                ("Espresso", "", "2.00"),
-                ("Cappuccino", "", "3.00"),
-                ("Iced latte", "", "3.50"),
+                ("Espresso", "", "1500"),
+                ("Cappuccino", "", "2500"),
+                ("Iced latte", "", "3000"),
                 (
                     "Kivu Single-Origin Pour-over",
                     "Rotating beans from Lake Kivu washing stations",
-                    "4.00",
+                    "3500",
                 ),
             ],
             "Breakfast": [
-                ("Rolex", "Chapati rolled with egg and vegetables", "3.50"),
-                ("Avocado toast", "Sourdough, avocado, poached egg", "6.00"),
-                ("Banana Pancakes", "With Rwandan honey", "5.50"),
+                ("Rolex", "Chapati rolled with egg and vegetables", "2000"),
+                ("Avocado toast", "Sourdough, avocado, poached egg", "4000"),
+                ("Banana Pancakes", "With Rwandan honey", "4000"),
             ],
             "Lunch": [
-                ("Chicken Shawarma Wrap", "Grilled chicken, salad, garlic sauce", "7.00"),
-                ("Lentil soup", "With bread", "5.00"),
+                ("Chicken Shawarma Wrap", "Grilled chicken, salad, garlic sauce", "5000"),
+                ("Lentil soup", "With bread", "3000"),
             ],
             "Pastries": [
-                ("Banana bread", "", "2.50"),
-                ("Butter Croissant", "", "2.00"),
+                ("Banana bread", "", "1500"),
+                ("Butter Croissant", "", "1500"),
             ],
         },
         "stock": [
@@ -454,7 +454,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--reset-menus",
             action="store_true",
-            help="Set seeded dishes back to the prices and descriptions in this command.",
+            help="Set seeded dishes back to the RWF prices and descriptions in this command.",
         )
         parser.add_argument(
             "--no-photos",
@@ -570,6 +570,11 @@ class Command(BaseCommand):
         self.stdout.write(
             f"{'Created' if created else 'Found  '} {restaurant.name} (owner {restaurant.owner.email})"
         )
+
+        # The prices above are in Rwandan francs, so the currency is reset with them.
+        if reset_menus and restaurant.currency != "RWF":
+            restaurant.currency = "RWF"
+            restaurant.save(update_fields=["currency"])
 
         for user, role in team:
             RestaurantMembership.objects.get_or_create(
