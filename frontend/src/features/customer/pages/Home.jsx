@@ -1,38 +1,42 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ButtonLink, EmptyState, Icon, Input, StatusBadge } from '../../../components/ui'
+import { ButtonLink, EmptyState, Icon, StatusBadge } from '../../../components/ui'
 import { useCart } from '../../../context/AppContexts'
 import { useData } from '../../../data/store'
-import { categoryRestaurant, itemSales, publicRestaurants } from '../../../data/selectors'
-import { formatMoney, formatRelative } from '../../../utils/format'
+import { publicRestaurants } from '../../../data/selectors'
+import { formatDate, formatMoney, formatRelative, formatTime, today } from '../../../utils/format'
 import { Media, RestaurantCard } from '../components/RestaurantCard'
 import { DishCard } from '../components/DishCard'
+import { DishGridSkeleton, LoadFailed, RestaurantGridSkeleton } from '../components/GuestUI'
+import { sortRestaurants } from '../lib/discovery'
+import { DiscoverySection } from '../components/DiscoverySection'
+import { Recommendations } from '../components/Recommendations'
+import { upcomingBookings } from '../lib/cart'
 import { useT } from '../../../i18n/I18nProvider'
-import { cuisineLabel } from '../../shared/cuisines'
-
-// Values match restaurant.cuisine (stored in English); labels come from cuisineLabel().
-export const CUISINE_CHIPS = [
-  ['Mediterranean', 'leaf'],
-  ['Asian', 'fish'],
-  ['Indian', 'flame'],
-  ['Pizza', 'utensils'],
-  ['Japanese', 'fish'],
-  ['Steakhouse', 'flame'],
-  ['Burgers', 'utensils'],
-  ['Healthy', 'leaf'],
-]
 
 function dayPart() {
   const h = new Date().getHours()
   return h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening'
 }
 
+function SectionHead({ title, link, linkLabel }) {
+  return (
+    <div className="c-section__head">
+      <h2 className="c-section__title">{title}</h2>
+      {link && (
+        <Link to={link} className="text-sm strong" style={{ color: 'var(--color-primary)' }}>
+          {linkLabel}
+        </Link>
+      )}
+    </div>
+  )
+}
+
 export default function Home() {
   const { db, version, user, session, actions } = useData()
-  const { k } = useT('customer.home')
+  const { t, k } = useT('customer.home')
   const cart = useCart()
   const navigate = useNavigate()
-  const [query, setQuery] = useState('')
   const isCustomer = session?.experience === 'customer'
   const loadFeatured = actions.loadFeaturedDishes
   useEffect(() => {
@@ -43,74 +47,62 @@ export default function Home() {
 
   const data = useMemo(() => {
     const restaurants = publicRestaurants(db)
-    const recentOrders = isCustomer ? db.orders.filter((o) => o.customer_id === user.id).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 3) : []
-    const sales = itemSales(db.orders.slice(-600)).slice(0, 8)
-    const dishes = sales
-      .map((s) => {
-        const item = db.items.find((i) => i.id === s.menu_item_id)
-        const rid = item && categoryRestaurant(db, item.category)
-        const restaurant = restaurants.find((r) => r.id === rid)
-        return item && restaurant && item.is_available ? { item, restaurant } : null
-      })
-      .filter(Boolean)
-      .slice(0, 6)
+    const mine = isCustomer ? db.orders.filter((o) => o.customer_id === user.id) : []
     return {
-      popular: [...restaurants].sort((a, b) => b.review_count - a.review_count),
-      dishes,
-      recentOrders,
       restaurants,
+      popular: sortRestaurants(restaurants, 'recommended').slice(0, 10),
+      recentOrders: [...mine].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 3),
+      nextBooking: isCustomer ? upcomingBookings(db.reservations, null, today())[0] : null,
     }
   }, [db, version, user, isCustomer]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const search = (e) => {
-    e.preventDefault()
-    navigate(`/eat/discover${query ? `?q=${encodeURIComponent(query)}` : ''}`)
-  }
+  const cartRestaurant = data.restaurants.find((r) => r.id === cart.restaurantId)
+  const bookingRestaurant = data.nextBooking && data.restaurants.find((r) => r.id === data.nextBooking.restaurant_id)
+  const retry = () => actions.loadRestaurants().catch(() => {})
 
   return (
     <>
-      <section>
+      <section className="c-hero">
         <p className="text-muted">{isCustomer && user.first_name ? k(`greetingName.${dayPart()}`, { name: user.first_name }) : k(`greeting.${dayPart()}`)}</p>
         <h1 className="c-greeting">{k('mood')}</h1>
-        <form className="c-search" onSubmit={search} role="search">
-          <Input icon="search" type="search" aria-label={k('searchLabel')} placeholder={k('searchPlaceholder')} value={query} onChange={(e) => setQuery(e.target.value)} />
-        </form>
       </section>
 
-      <section className="c-section" aria-label={k('categories')}>
-        <div className="chips">
-          {CUISINE_CHIPS.map(([c, icon]) => (
-            <Link key={c} to={`/eat/discover?cuisine=${encodeURIComponent(c)}`} className="chip">
-              <Icon name={icon} size={16} /> {cuisineLabel(c)}
-            </Link>
-          ))}
-        </div>
-      </section>
+      <DiscoverySection />
+      <Recommendations />
 
-      {cart.count > 0 && (
-        <section className="c-section">
-          <Link to="/eat/cart" className="c-list-card" style={{ borderColor: 'var(--color-primary)' }}>
-            <span className="stat__icon" style={{ background: 'var(--color-primary-soft)', color: 'var(--color-primary)' }}>
-              <Icon name="bag" />
-            </span>
-            <span className="spacer">
-              <span className="strong" style={{ display: 'block' }}>{k('waiting')}</span>
-              <span className="text-sm text-muted">
-                {k('waitingBody', { count: cart.count, amount: formatMoney(cart.subtotal, { currency: db.restaurants.find((r) => r.id === cart.restaurantId)?.currency }), name: db.restaurants.find((r) => r.id === cart.restaurantId)?.name })}
+      {(cart.count > 0 || bookingRestaurant) && (
+        <section className="c-section grid grid--2" aria-label={k('shortcuts')}>
+          {cart.count > 0 && (
+            <Link to="/eat/cart" className="c-list-card c-list-card--accent">
+              <span className="stat__icon" style={{ background: 'var(--color-primary-soft)', color: 'var(--color-primary)' }}>
+                <Icon name="bag" />
               </span>
-            </span>
-            <Icon name="chevronRight" />
-          </Link>
+              <span className="spacer" style={{ minWidth: 0 }}>
+                <span className="strong" style={{ display: 'block' }}>{k('waiting')}</span>
+                <span className="text-sm text-muted">{k('waitingBody', { count: cart.count, amount: formatMoney(cart.subtotal, { currency: cartRestaurant?.currency }), name: cartRestaurant?.name ?? '' })}</span>
+              </span>
+              <Icon name="chevronRight" />
+            </Link>
+          )}
+          {bookingRestaurant && (
+            <Link to={`/eat/reservations/${data.nextBooking.id}`} className="c-list-card">
+              <span className="stat__icon" style={{ background: 'var(--color-success-soft)', color: 'var(--color-success)' }}>
+                <Icon name="calendar" />
+              </span>
+              <span className="spacer" style={{ minWidth: 0 }}>
+                <span className="strong truncate" style={{ display: 'block' }}>{k('nextBooking', { name: bookingRestaurant.name })}</span>
+                <span className="text-sm text-muted">
+                  {formatDate(data.nextBooking.reservation_date, { weekday: 'short', month: 'short', day: 'numeric' })} · {formatTime(data.nextBooking.start_time)} · {t('business.guests', { count: data.nextBooking.party_size })}
+                </span>
+              </span>
+              <StatusBadge status={data.nextBooking.status} />
+            </Link>
+          )}
         </section>
       )}
 
       <section className="c-section">
-        <div className="c-section__head">
-          <h2 className="c-section__title">{k('featured')}</h2>
-          <Link to="/eat/discover" className="text-sm strong" style={{ color: 'var(--color-primary)' }}>
-            {k('seeAll')}
-          </Link>
-        </div>
+        <SectionHead title={k('featured')} />
         {db.featuredDishes?.length ? (
           <div className="dish-list featured-dishes">
             {db.featuredDishes.map((d) => (
@@ -119,49 +111,32 @@ export default function Home() {
           </div>
         ) : db.featuredLoaded ? (
           <EmptyState icon="utensils" title={k('noDishes')} body={k('noDishesBody')} />
-        ) : null}
+        ) : (
+          <DishGridSkeleton count={4} />
+        )}
       </section>
 
       <section className="c-section">
-        <div className="c-section__head">
-          <h2 className="c-section__title">{k('dishes')}</h2>
-        </div>
-        <div className="r-scroll">
-          {data.dishes.map(({ item, restaurant }) => (
-            <Link key={item.id} to={`/eat/r/${restaurant.id}#dish-${item.id}`} className="c-list-card">
-              <span className="thumb">
-                <Media src={restaurant.image} />
-              </span>
-              <span style={{ minWidth: 0 }}>
-                <span className="strong truncate" style={{ display: 'block' }}>{item.name}</span>
-                <span className="text-sm text-muted truncate" style={{ display: 'block' }}>{restaurant.name}</span>
-                <span className="price text-sm">{formatMoney(item.price, { currency: restaurant.currency })}</span>
-              </span>
-            </Link>
-          ))}
-        </div>
+        <SectionHead title={k('popular')} link="/eat/discover" linkLabel={k('seeAll')} />
+        {db.restaurantsLoaded ? (
+          data.popular.length ? (
+            <div className="r-scroll">
+              {data.popular.map((r) => (
+                <RestaurantCard key={r.id} restaurant={r} />
+              ))}
+            </div>
+          ) : (
+            <EmptyState icon="store" title={t('customer.discover.noneYet')} body={t('customer.discover.noneYetBody')} />
+          )
+        ) : db.restaurantsError ? (
+          <LoadFailed onRetry={retry} />
+        ) : (
+          <RestaurantGridSkeleton count={4} scroll />
+        )}
       </section>
 
       <section className="c-section">
-        <div className="c-section__head">
-          <h2 className="c-section__title">{k('popular')}</h2>
-        </div>
-        <div className="r-scroll">
-          {data.popular.map((r) => (
-            <RestaurantCard key={r.id} restaurant={r} />
-          ))}
-        </div>
-      </section>
-
-      <section className="c-section">
-        <div className="c-section__head">
-          <h2 className="c-section__title">{k('recent')}</h2>
-          {isCustomer && data.recentOrders.length > 0 && (
-            <Link to="/eat/orders" className="text-sm strong" style={{ color: 'var(--color-primary)' }}>
-              {k('history')}
-            </Link>
-          )}
-        </div>
+        <SectionHead title={k('recent')} link={isCustomer && data.recentOrders.length > 0 ? '/eat/orders' : null} linkLabel={k('history')} />
         {isCustomer ? (
           data.recentOrders.length ? (
             <div className="grid grid--3">
@@ -173,7 +148,7 @@ export default function Home() {
                       <Media src={r?.image} />
                     </span>
                     <span className="spacer" style={{ minWidth: 0 }}>
-                      <span className="strong truncate" style={{ display: 'block' }}>{r?.name}</span>
+                      <span className="strong truncate" style={{ display: 'block' }}>{r?.name ?? o.restaurant_name}</span>
                       <span className="text-xs text-muted">{formatRelative(o.created_at)} · {formatMoney(o.total, { currency: r?.currency })}</span>
                     </span>
                     <StatusBadge status={o.status} />

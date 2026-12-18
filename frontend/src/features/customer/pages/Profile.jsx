@@ -20,10 +20,12 @@ import {
   useToast,
 } from '../../../components/ui'
 import { attempt, useData } from '../../../data/store'
+import { useCart } from '../../../context/AppContexts'
 import { paymentMethodLabel } from '../../../data/selectors'
 import { useT } from '../../../i18n/I18nProvider'
 import { formatDate, formatDateTime, formatMoney, fullName } from '../../../utils/format'
 import { CUISINES, cuisineLabel } from '../../shared/cuisines'
+import { PHONE_PATTERN } from '../lib/cart'
 import { EmailSetting, NotificationSettings, SignOutOthers, TwoFactorSettings } from '../../shared/AccountSecurity'
 
 // Labels: account.guestNotify.<name> and <name>Hint.
@@ -34,11 +36,16 @@ export default function Profile() {
   const { t, k } = useT('customer.profile')
   const navigate = useNavigate()
   const toast = useToast()
+  const cart = useCart()
   const [tab, setTab] = useState('personal')
+  const [saving, setSaving] = useState(false)
   const notifications = GUEST_NOTIFICATIONS.map((name) => ({ key: name, label: t(`account.guestNotify.${name}`), description: t(`account.guestNotify.${name}Hint`) }))
   const form = useForm(
     { first_name: user.first_name, last_name: user.last_name, phone: user.phone ?? '' },
-    schema({ first_name: rules.required(t('auth.fields.firstName')) }),
+    schema({
+      first_name: rules.required(t('auth.fields.firstName')),
+      phone: (v) => (v.trim() && !PHONE_PATTERN.test(v.trim()) ? t('validation.phoneInvalid') : ''),
+    }),
   )
   const pw = useForm(
     { current_password: '', new_password: '', confirm: '' },
@@ -80,6 +87,7 @@ export default function Profile() {
         <Link to="/eat/orders" className="chip">{t('customer.nav.orders')}</Link>
         <Link to="/eat/reservations" className="chip">{t('customer.nav.reservations')}</Link>
         <Link to="/eat/favorites" className="chip">{t('customer.nav.favorites')}</Link>
+        <Link to="/#contact" className="chip">{t('customer.nav.help')}</Link>
       </div>
 
       <Card flush>
@@ -98,7 +106,17 @@ export default function Profile() {
         </div>
         <div style={{ padding: 20 }}>
           {tab === 'personal' && (
-            <form className="form-grid form-grid--2" style={{ maxWidth: 640 }} noValidate onSubmit={form.handleSubmit((v) => attempt(() => actions.updateProfile(v), { toast, setErrors: form.setErrors, success: k('saved') }))}>
+            <form
+              className="form-grid form-grid--2"
+              style={{ maxWidth: 640 }}
+              noValidate
+              onSubmit={form.handleSubmit(async (v) => {
+                if (saving) return
+                setSaving(true)
+                await attempt(() => actions.updateProfile({ ...v, phone: v.phone.trim() }), { toast, setErrors: form.setErrors, success: k('saved') })
+                setSaving(false)
+              })}
+            >
               <Field label={t('auth.fields.firstName')} required error={form.errors.first_name}>
                 <Input autoComplete="given-name" {...form.bind('first_name')} />
               </Field>
@@ -110,7 +128,7 @@ export default function Profile() {
                 <Input type="tel" autoComplete="tel" {...form.bind('phone')} />
               </Field>
               <div className="span-2">
-                <Button type="submit">{t('ui.saveChanges')}</Button>
+                <Button type="submit" loading={saving}>{t('ui.saveChanges')}</Button>
               </div>
             </form>
           )}
@@ -188,8 +206,9 @@ export default function Profile() {
                   variant="secondary"
                   icon="logout"
                   onClick={() => {
+                    cart.clear()
                     actions.logout()
-                    navigate('/eat')
+                    navigate('/eat', { replace: true })
                   }}
                 >
                   {t('common.signOut')}

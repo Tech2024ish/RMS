@@ -42,7 +42,7 @@ function Ticket({ order, tableNumber, onChangeStatus, canCancel, now }) {
   const { t } = useI18n()
   const minutes = Math.round((now - new Date(order.created_at)) / 60000)
   const k = (key, vars) => t(`business.orders.${key}`, vars)
-  // One button for the next step the backend allows, plus Cancel for owners and managers.
+  // One button for the next step the backend allows, plus Cancel when the order can be cancelled.
   const step = NEXT_STEP[order.status]
   const cancellable = canCancel && ORDER_TRANSITIONS[order.status].includes('cancelled')
   return (
@@ -116,7 +116,9 @@ export default function Orders() {
   // Moving forward saves at once; cancelling cannot be undone, so it asks first.
   const changeStatus = (order, next) => (next === 'cancelled' ? setCancelling(order) : advance(order, next))
   const boardOrders = [...filtered].sort((a, b) => FLOW.indexOf(a.status) - FLOW.indexOf(b.status) || a.created_at.localeCompare(b.created_at))
-  const cancellingPaid = cancelling ? Number(paymentSummary(db, cancelling).paid_total) : 0
+  // Same rule as the backend: owners and managers only, and never while the order holds money
+  // (payments less refunds). Those orders are refunded from the order page first.
+  const canCancel = (order) => allowed('manageOrders') && !(paymentSummary(db, order).paid_total > 0)
 
   return (
     <>
@@ -170,7 +172,7 @@ export default function Orders() {
             {boardOrders.length ? (
               <div className="ticket-grid">
                 {boardOrders.map((o) => (
-                  <Ticket key={o.id} order={o} tableNumber={tableNo(o.table_id)} onChangeStatus={changeStatus} canCancel={allowed('manageOrders')} now={now} />
+                  <Ticket key={o.id} order={o} tableNumber={tableNo(o.table_id)} onChangeStatus={changeStatus} canCancel={canCancel(o)} now={now} />
                 ))}
               </div>
             ) : (
@@ -206,7 +208,7 @@ export default function Orders() {
           setCancelling(null)
         }}
         title={t('business.orderDetail.cancelTitle', { id: cancelling?.id })}
-        body={cancellingPaid > 0 ? t('business.orderDetail.cancelPaid', { amount: formatMoney(cancellingPaid) }) : t('business.orderDetail.cancelBody')}
+        body={t('business.orderDetail.cancelBody')}
         confirmLabel={t('business.orderDetail.cancel')}
       />
       {params.get('new') && (
