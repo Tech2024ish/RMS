@@ -4,6 +4,7 @@ import { Alert, Button, ButtonLink, ConfirmDialog, DetailList, EmptyState, Field
 import { attempt, useData } from '../../../data/store'
 import { formatDate, formatTime, today } from '../../../utils/format'
 import { Media } from '../components/RestaurantCard'
+import { ListSkeleton, LoadFailed } from '../components/GuestUI'
 import { useT } from '../../../i18n/I18nProvider'
 
 // Confirmation-page headings: customer.reservations.hero.<status>.{title,body}; any other state uses 'other'.
@@ -15,6 +16,7 @@ export function Reservations() {
   const toast = useToast()
   const [filter, setFilter] = useState('upcoming')
   const [cancelling, setCancelling] = useState(null)
+  const [busy, setBusy] = useState(false)
   const [moving, setMoving] = useState(null)
   const mine = useMemo(() => db.reservations.filter((r) => r.customer_id === user.id), [db, version, user]) // eslint-disable-line react-hooks/exhaustive-deps
   const upcoming = mine.filter((r) => r.reservation_date >= today() && ['pending', 'confirmed'].includes(r.status)).sort((a, b) => `${a.reservation_date}${a.start_time}`.localeCompare(`${b.reservation_date}${b.start_time}`))
@@ -33,6 +35,9 @@ export function Reservations() {
           { value: 'past', label: k('past'), count: past.length },
         ]}
       />
+      {!db.mineLoaded && (
+        <div style={{ marginTop: 20 }}>{db.mineError ? <LoadFailed onRetry={() => actions.loadMine().catch(() => {})} /> : <ListSkeleton rows={2} />}</div>
+      )}
       <div className="grid grid--2" style={{ marginTop: 20 }}>
         {list.map((r) => {
           const restaurant = db.restaurants.find((x) => x.id === r.restaurant_id)
@@ -70,15 +75,18 @@ export function Reservations() {
           )
         })}
       </div>
-      {list.length === 0 && (
+      {db.mineLoaded && list.length === 0 && (
         <EmptyState icon="calendar" title={filter === 'upcoming' ? k('noUpcoming') : k('noPast')} action={<ButtonLink to="/eat/discover?bookable=1">{t('customer.restaurant.findTable')}</ButtonLink>} />
       )}
       {moving && <RescheduleModal key={moving.id} reservation={moving} onClose={() => setMoving(null)} />}
       <ConfirmDialog
         open={Boolean(cancelling)}
+        loading={busy}
         onClose={() => setCancelling(null)}
-        onConfirm={() => {
-          attempt(() => actions.cancelMyReservation(cancelling.id), { toast, success: k('cancelled') })
+        onConfirm={async () => {
+          setBusy(true)
+          await attempt(() => actions.cancelMyReservation(cancelling.id), { toast, success: k('cancelled') })
+          setBusy(false)
           setCancelling(null)
         }}
         title={k('cancelTitle')}
@@ -186,9 +194,10 @@ function RescheduleModal({ reservation, onClose }) {
 
 export function ReservationConfirmation() {
   const { reservationId } = useParams()
-  const { db, user } = useData()
+  const { db, user, actions } = useData()
   const { t, k } = useT('customer.reservations')
   const r = db.reservations.find((x) => x.id === Number(reservationId) && x.customer_id === user.id)
+  if (!r && !db.mineLoaded) return db.mineError ? <LoadFailed onRetry={() => actions.loadMine().catch(() => {})} /> : <ListSkeleton rows={1} />
   if (!r) return <EmptyState icon="calendar" title={k('notFound')} action={<ButtonLink to="/eat/reservations" variant="secondary">{k('title')}</ButtonLink>} />
   const restaurant = db.restaurants.find((x) => x.id === r.restaurant_id)
   return (
@@ -211,7 +220,8 @@ export function ReservationConfirmation() {
               [t('customer.book.date'), formatDate(r.reservation_date, { weekday: 'long', month: 'long', day: 'numeric' })],
               [t('customer.book.time'), `${formatTime(r.start_time)} – ${formatTime(r.end_time)}`],
               [t('customer.book.guests'), r.party_size],
-              [t('customer.orders.address'), restaurant?.address],
+              ...(restaurant?.address ? [[t('customer.orders.address'), restaurant.address]] : []),
+              ...(restaurant?.phone ? [[t('auth.fields.phone'), <a key="p" href={`tel:${restaurant.phone}`}>{restaurant.phone}</a>]] : []),
               [k('notes'), r.notes || '—'],
             ]}
           />
@@ -230,7 +240,7 @@ export function ReservationConfirmation() {
         <ButtonLink to="/eat/reservations" variant="secondary">
           {k('title')}
         </ButtonLink>
-        <ButtonLink to={`/eat/r/${r.restaurant_id}`}>{k('viewMenu')}</ButtonLink>
+        <ButtonLink to={`/eat/r/${r.restaurant_id}`}>{['pending', 'confirmed'].includes(r.status) && restaurant?.accepts_online_orders !== false ? k('preOrder') : k('viewMenu')}</ButtonLink>
       </div>
     </div>
   )

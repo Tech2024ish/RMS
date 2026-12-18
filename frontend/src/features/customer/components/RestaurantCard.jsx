@@ -6,6 +6,7 @@ import { formatNumber } from '../../../utils/format'
 import { useT } from '../../../i18n/I18nProvider'
 import { translate } from '../../../i18n/runtime'
 import { cuisineLabel } from '../../shared/cuisines'
+import { OpenStatus } from './GuestUI'
 
 /** Restaurant photo with a branded fallback when the image is missing or fails. */
 export function Media({ src, alt = '', icon = 'utensils' }) {
@@ -59,6 +60,7 @@ export function FavoriteButton({ restaurant }) {
 
 export function RestaurantCard({ restaurant }) {
   const { k } = useT('customer.card')
+  const meta = [cuisineLabel(restaurant.cuisine), priceLevel(restaurant.price_level), restaurant.neighborhood].filter(Boolean)
   return (
     <Link to={`/eat/r/${restaurant.id}`} className="r-card">
       <div className="r-card__media">
@@ -66,20 +68,25 @@ export function RestaurantCard({ restaurant }) {
         <FavoriteButton restaurant={restaurant} />
       </div>
       <div className="r-card__body">
-        <div className="row row--between">
+        <div className="row row--between" style={{ alignItems: 'flex-start' }}>
           <h3 className="r-card__title truncate">{restaurant.name}</h3>
-          <Rating value={restaurant.rating} />
+          <Rating value={restaurant.rating} count={restaurant.review_count || undefined} />
         </div>
         <p className="r-card__meta">
-          <span>{cuisineLabel(restaurant.cuisine)}</span>
-          <span className="dot-sep">{priceLevel(restaurant.price_level)}</span>
-          <span className="dot-sep">{restaurant.neighborhood}</span>
+          {meta.map((m, i) => (
+            <span key={i} className={i ? 'dot-sep' : undefined}>{m}</span>
+          ))}
         </p>
-        <p className="r-card__meta">
-          <Icon name="clock" size={14} /> {restaurant.opening_hours}
+        <OpenStatus hours={restaurant.settings?.hours} className="r-card__status" />
+        <p className="r-card__services">
+          {restaurant.accepts_online_orders !== false && (
+            <span>
+              <Icon name="bag" size={14} /> {k('ordersOnline')}
+            </span>
+          )}
           {restaurant.accepts_reservations && (
-            <span className="dot-sep" style={{ color: 'var(--color-success)' }}>
-              {k('takesBookings')}
+            <span>
+              <Icon name="calendar" size={14} /> {k('takesBookings')}
             </span>
           )}
         </p>

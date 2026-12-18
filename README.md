@@ -24,6 +24,8 @@ docker compose exec web python backend/manage.py seed_demo_data --password <pass
 
 This creates `owner@rms.demo` (who owns the restaurants), `manager@rms.demo`, `staff@rms.demo` and `customer@rms.demo`, all with that password and already verified. To own the restaurants with your own account instead, pass `--owner-email you@example.com`, and add `--no-team` to skip the extra accounts. You can run the command again safely: it only adds what is missing and never changes your edits, unless you pass `--reset-menus`, which puts the seeded dishes' prices and descriptions back.
 
+Photos are stored in the database, so each environment has its own. To give every contributor the same demo pictures, approved photos are kept in Git under [`backend/domain/restaurants/management/seed_photos/`](backend/domain/restaurants/management/seed_photos/README.md) and the seed command loads them (dishes without one get a generated placeholder). It reports which photos it imported, kept or could not use, never replaces a photo uploaded in the app (unless you pass `--replace-photos`), and runs only with the development or test settings, never in an environment that holds a production configuration.
+
 ## Verification
 
 ```bash
