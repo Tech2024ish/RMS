@@ -4,13 +4,13 @@
  */
 import { currentLocale, translate } from '../i18n/runtime.js'
 
-export let CURRENCY = 'USD'
+export let CURRENCY = 'RWF'
 
 /**
  * The currency amounts are shown in: the selected restaurant's currency in the
  * business workspace, the platform default elsewhere (set from the API).
  */
-let PLATFORM_CURRENCY = 'USD'
+let PLATFORM_CURRENCY = 'RWF'
 const isCode = (code) => typeof code === 'string' && /^[A-Z]{3}$/.test(code)
 export function setCurrency(code) {
   if (isCode(code)) CURRENCY = code
@@ -37,6 +37,11 @@ function cached(kind, options, make) {
 
 function moneyFormat(currency, compact) {
   return cached('money', { currency, compact }, (locale) => {
+    // Rwandan francs read as on local menus: "4,500 Frw", without cents.
+    if (currency === 'RWF') {
+      const number = new Intl.NumberFormat(locale, compact ? { notation: 'compact', maximumFractionDigits: 1 } : { maximumFractionDigits: 0 })
+      return { format: (v) => `${number.format(v)}\u00a0Frw` }
+    }
     try {
       return new Intl.NumberFormat(locale, { style: 'currency', currency, ...(compact ? { notation: 'compact', maximumFractionDigits: 1 } : {}) })
     } catch {

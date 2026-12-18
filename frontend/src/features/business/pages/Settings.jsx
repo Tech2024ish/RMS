@@ -100,12 +100,12 @@ export function RestaurantSettings() {
           <Card title={k('regional')}>
             <SettingRow title={k('currency')} body={k('currencyBody')}>
               <Select
-                value={restaurant.currency ?? 'USD'}
+                value={restaurant.currency ?? 'RWF'}
                 disabled={!owner}
                 onChange={(e) => attempt(() => actions.updateRestaurant(restaurant.id, { currency: e.target.value }), { toast, success: k('currencyUpdated') })}
                 style={{ width: 140 }}
               >
-                {[...new Set([restaurant.currency ?? 'USD', ...CURRENCIES])].map((c) => (
+                {[...new Set([restaurant.currency ?? 'RWF', ...CURRENCIES])].map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
