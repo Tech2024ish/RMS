@@ -50,9 +50,9 @@ if (restaurants.some((r) => r.name === 'Kigali Heights Grill')) {
 const r = await actions.createRestaurant({ name: 'Kigali Heights Grill', description: 'Grilled brochettes, isombe and Rwandan coffee.', address: 'KG 7 Ave, Kigali', phone: '+250 788 000 111', table_count: 6 })
 const rid = r.id
 const menu = {
-  Starters: [['Samosa trio', 'Beef and vegetable', '4.50'], ['Avocado salad', 'Tomato, onion, lime', '5.00']],
-  Mains: [['Goat brochettes', 'With grilled plantain', '12.00'], ['Isombe', 'Cassava leaves, peanut', '9.50'], ['Tilapia', 'Whole grilled, chips', '15.00']],
-  Drinks: [['Rwandan coffee', 'Single origin', '3.00'], ['Passion juice', 'Fresh', '2.50']],
+  Starters: [['Samosa trio', 'Beef and vegetable', '2500'], ['Avocado salad', 'Tomato, onion, lime', '3000']],
+  Mains: [['Goat brochettes', 'With grilled plantain', '5500'], ['Isombe', 'Cassava leaves, peanut', '4000'], ['Tilapia', 'Whole grilled, chips', '10000']],
+  Drinks: [['Rwandan coffee', 'Single origin', '2000'], ['Passion juice', 'Fresh', '1500']],
 }
 const dishes = []
 let position = 0

@@ -34,7 +34,7 @@ class SeedDemoDataTests(TestCase):
         self.assertEqual(grill.memberships.count(), 2)
         self.assertTrue(
             MenuItem.objects.filter(
-                category__restaurant=grill, name="Brochette y'Ihene", price=Decimal("12.00")
+                category__restaurant=grill, name="Brochette y'Ihene", price=Decimal("5500")
             ).exists()
         )
         goat_stock = InventoryMovement.objects.filter(
@@ -45,7 +45,7 @@ class SeedDemoDataTests(TestCase):
     def test_running_twice_adds_nothing_and_keeps_edits(self):
         seed("--password", "seed-pass-123")
         item = MenuItem.objects.get(name="Brochette y'Ihene")
-        item.price = Decimal("13.00")
+        item.price = Decimal("6000")
         item.save()
         counts = (MenuItem.objects.count(), InventoryMovement.objects.count())
 
@@ -53,11 +53,22 @@ class SeedDemoDataTests(TestCase):
 
         self.assertEqual((MenuItem.objects.count(), InventoryMovement.objects.count()), counts)
         item.refresh_from_db()
-        self.assertEqual(item.price, Decimal("13.00"))
+        self.assertEqual(item.price, Decimal("6000"))
 
         seed("--reset-menus")
         item.refresh_from_db()
-        self.assertEqual(item.price, Decimal("12.00"))
+        self.assertEqual(item.price, Decimal("5500"))
+
+    def test_resetting_menus_also_resets_the_currency(self):
+        seed("--password", "seed-pass-123")
+        self.assertEqual(set(Restaurant.objects.values_list("currency", flat=True)), {"RWF"})
+        Restaurant.objects.update(currency="USD")
+
+        seed()
+        self.assertEqual(set(Restaurant.objects.values_list("currency", flat=True)), {"USD"})
+
+        seed("--reset-menus")
+        self.assertEqual(set(Restaurant.objects.values_list("currency", flat=True)), {"RWF"})
 
     def test_can_attach_restaurants_to_an_existing_account(self):
         me = get_user_model().objects.create_user(email="me@example.com", password="x")
