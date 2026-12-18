@@ -256,6 +256,9 @@ export default {
       payment: 'Paiement',
       payAtRestaurant: 'Payer au restaurant',
       payBody: 'Vous payez directement le restaurant. Rien n’est débité en ligne. Le restaurant enregistre votre paiement, visible dans Profil › Historique des paiements.',
+      payMomo: 'Payer maintenant avec MTN MoMo',
+      payMomoBody: 'Après la commande, MTN envoie une demande de paiement au {phone}. Validez-la dans MTN MoMo pour payer.',
+      placeAndPay: 'Commander et payer · {amount}',
       failed: 'Nous n’avons pas pu passer votre commande',
       placing: 'Commande en cours…',
       place: 'Passer la commande · {amount}',
@@ -289,6 +292,18 @@ export default {
       stepHint: { one: 'Encore {count} étape avant de passer la commande.', other: 'Encore {count} étapes avant de passer la commande.' },
     },
     orders: {
+      momo: {
+        title: 'Payer avec MTN MoMo',
+        phone: 'Numéro MoMo',
+        phoneHint: 'MTN envoie la demande de paiement à ce numéro.',
+        pay: 'Payer {amount} avec MoMo',
+        pendingTitle: 'Validez le paiement sur votre téléphone',
+        pendingBody: 'Nous avons envoyé une demande de {amount} au {phone}. Validez-la dans MTN MoMo ; cette page se met à jour toute seule.',
+        paidTitle: 'Payé avec MTN MoMo',
+        paidBody: '{amount} reçus. Le restaurant voit votre commande comme payée.',
+        failedTitle: 'Paiement non effectué',
+        failedBody: 'Le paiement a été refusé ou a expiré. Vous pouvez réessayer.',
+      },
       steps: {
         pending: { title: 'Commande envoyée', body: 'En attente de l’acceptation du restaurant' },
         confirmed: { title: 'Acceptée', body: 'Le restaurant a reçu votre commande' },

@@ -15,7 +15,7 @@ const STEPS = ['how', 'details', 'review']
 export default function Checkout() {
   const checked = useCheckedCart()
   const { cart, restaurant, check } = checked
-  const { db, version, user, actions } = useData()
+  const { db, version, user, actions, platform } = useData()
   const { t, k } = useT('customer.checkout')
   const navigate = useNavigate()
   const toast = useToast()
@@ -26,6 +26,8 @@ export default function Checkout() {
   const [time, setTime] = useState('')
   const [timeTouched, setTimeTouched] = useState(false)
   const [reservationId, setReservationId] = useState(null)
+  const [payWith, setPayWith] = useState('restaurant')
+  const momo = platform.momoEnabled && payWith === 'momo'
   const [error, setError] = useState('')
   const [placing, setPlacing] = useState(false)
   const busy = useRef(false)
@@ -78,6 +80,9 @@ export default function Checkout() {
         }),
       { setErrors: (e) => setError(e.detail ?? Object.values(e)[0]) },
     )
+    // The order stands even if MoMo fails; the guest can retry from the order page. The
+    // request goes out before the cart is cleared, so the empty-cart redirect cannot run first.
+    if (order && momo) await attempt(() => actions.startMomoPayment(order.id, form.values.phone.trim()), { toast })
     busy.current = false
     setPlacing(false)
     if (order) {
@@ -198,9 +203,28 @@ export default function Checkout() {
                 </div>
               </Card>
               <Card title={k('payment')}>
-                <Alert tone="info" title={k('payAtRestaurant')}>
-                  {k('payBody')}
-                </Alert>
+                <div className="stack">
+                  {platform.momoEnabled && (
+                    <SegmentedControl
+                      label={k('payment')}
+                      value={payWith}
+                      onChange={setPayWith}
+                      options={[
+                        { value: 'restaurant', label: k('payAtRestaurant') },
+                        { value: 'momo', label: k('payMomo') },
+                      ]}
+                    />
+                  )}
+                  {momo ? (
+                    <Alert tone="info" title={k('payMomo')}>
+                      {k('payMomoBody', { phone: form.values.phone.trim() })}
+                    </Alert>
+                  ) : (
+                    <Alert tone="info" title={k('payAtRestaurant')}>
+                      {k('payBody')}
+                    </Alert>
+                  )}
+                </div>
               </Card>
             </>
           )}
@@ -234,7 +258,7 @@ export default function Checkout() {
             {step === 2 ? (
               <>
                 <Button block size="lg" loading={placing} disabled={!checked.ready || placing} onClick={place}>
-                  {placing ? k('placing') : k('place', { amount: formatMoney(check.subtotal) })}
+                  {placing ? k('placing') : k(momo ? 'placeAndPay' : 'place', { amount: formatMoney(check.subtotal) })}
                 </Button>
                 <p className="text-xs text-subtle" style={{ marginTop: 12 }}>{k('agree')}</p>
               </>

@@ -66,7 +66,7 @@ export function DataProvider({ children }) {
   const [booting, setBooting] = useState(hasStoredSession)
   const [sessionNotice, setSessionNotice] = useState('')
   /** Platform status from /platform/status/: maintenance message and default currency. */
-  const [platform, setPlatform] = useState({ maintenance: false, message: '', googleClientId: '' })
+  const [platform, setPlatform] = useState({ maintenance: false, message: '', googleClientId: '', momoEnabled: false })
   const apiUserRef = useRef(null)
 
   const refresh = useCallback(() => setVersion((v) => v + 1), [])
@@ -128,7 +128,7 @@ export function DataProvider({ children }) {
     request('GET', '/platform/status/', { auth: false })
       .then((status) => {
         setPlatformCurrency(status.default_currency)
-        setPlatform({ maintenance: status.maintenance, message: status.message, googleClientId: status.google_client_id ?? '' })
+        setPlatform({ maintenance: status.maintenance, message: status.message, googleClientId: status.google_client_id ?? '', momoEnabled: !!status.momo_enabled })
       })
       .catch(() => {})
     return onMaintenance((message) => setPlatform((p) => ({ ...p, maintenance: true, message })))
