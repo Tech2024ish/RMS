@@ -19,7 +19,7 @@ class PlatformSettings(models.Model):
     export_alert_threshold = models.PositiveIntegerField(
         default=50, validators=[MinValueValidator(1), MaxValueValidator(10_000)]
     )
-    default_currency = models.CharField(max_length=3, default="USD")
+    default_currency = models.CharField(max_length=3, default="RWF")
     default_timezone = models.CharField(max_length=64, default="Africa/Kigali")
     updated_at = models.DateTimeField(auto_now=True)
 

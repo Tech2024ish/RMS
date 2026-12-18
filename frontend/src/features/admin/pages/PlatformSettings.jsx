@@ -102,7 +102,7 @@ export function PlatformSettings() {
   )
 }
 
-const CURRENCIES = ['USD', 'RWF', 'EUR', 'GBP', 'KES', 'UGX', 'TZS']
+const CURRENCIES = ['RWF', 'USD', 'EUR', 'GBP', 'KES', 'UGX', 'TZS']
 const TIME_ZONES = ['UTC', 'Africa/Kigali', 'Africa/Nairobi', 'Europe/London', 'Europe/Lisbon', 'America/New_York']
 
 export function SystemPreferences() {
