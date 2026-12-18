@@ -1,5 +1,6 @@
 from decimal import Decimal
 from io import StringIO
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
@@ -13,9 +14,13 @@ from domain.menu.photos import set_item_photo
 from domain.restaurants.management.commands.seed_demo_data import placeholder_photo
 from domain.restaurants.models import Restaurant
 
+COMMAND = "domain.restaurants.management.commands.seed_demo_data"
+
 
 def seed(*args):
-    call_command("seed_demo_data", *args, stdout=StringIO())
+    out = StringIO()
+    call_command("seed_demo_data", *args, stdout=out)
+    return out.getvalue()
 
 
 class SeedDemoDataTests(TestCase):
@@ -69,6 +74,31 @@ class SeedDemoDataTests(TestCase):
 
         seed("--reset-menus")
         self.assertEqual(set(Restaurant.objects.values_list("currency", flat=True)), {"RWF"})
+
+    def test_if_empty_seeds_a_new_database_once(self):
+        seed("--if-empty", "--password", "seed-pass-123")
+        self.assertEqual(Restaurant.objects.count(), 3)
+
+        # Later starts change nothing: a renamed restaurant is not created again.
+        Restaurant.objects.filter(name="Lake Kivu Coffee Corner").update(name="Renamed")
+        out = seed("--if-empty", "--password", "seed-pass-123")
+        self.assertIn("already has data", out)
+        self.assertEqual(Restaurant.objects.count(), 3)
+
+    def test_if_empty_leaves_a_database_with_only_an_account_alone(self):
+        get_user_model().objects.create_user(email="me@example.com", password="x")
+        self.assertIn("already has data", seed("--if-empty", "--password", "seed-pass-123"))
+        self.assertFalse(Restaurant.objects.exists())
+
+    def test_if_empty_without_a_password_is_skipped(self):
+        self.assertIn("RMS_DEMO_PASSWORD", seed("--if-empty", "--password", ""))
+        self.assertFalse(get_user_model().objects.exists())
+
+    def test_if_empty_is_skipped_in_production(self):
+        with patch(f"{COMMAND}.production_reasons", return_value=["production"]):
+            out = seed("--if-empty", "--password", "seed-pass-123")
+        self.assertIn("production", out)
+        self.assertFalse(get_user_model().objects.exists())
 
     def test_can_attach_restaurants_to_an_existing_account(self):
         me = get_user_model().objects.create_user(email="me@example.com", password="x")
