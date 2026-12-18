@@ -16,7 +16,9 @@ For local development, install the `dev` extras and run `python backend/manage.p
 
 ### Sample data
 
-To fill an empty database with three restaurants, their menus, tables, opening hours and stock, run:
+`docker compose up` fills a new, empty database with three restaurants, their menus, tables, opening hours and stock. The demo accounts get the password in `RMS_DEMO_PASSWORD` (in `.env`); leave it empty to start without demo data. A database that already has an account or a restaurant is never touched by this.
+
+To add the demo data to an existing database, run:
 
 ```bash
 docker compose exec web python backend/manage.py seed_demo_data --password <password>

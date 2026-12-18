@@ -21,13 +21,7 @@ npm run build      # production build in dist/
 npm run lint
 ```
 
-Every area (restaurant team `/app`, guests `/eat`, platform console `/admin`) reads and writes through the Django API; nothing is stored as demo data in the browser. Start the backend first (`docker compose up` in the repository root, see [Connecting the API](#connecting-the-api)), then fill an empty database with sample restaurants and accounts:
-
-```bash
-docker compose exec web python backend/manage.py seed_demo_data --password <password>
-```
-
-That creates `owner@rms.demo`, `manager@rms.demo`, `staff@rms.demo` and `customer@rms.demo` with the password you choose (see the root README › Sample data).
+Every area (restaurant team `/app`, guests `/eat`, platform console `/admin`) reads and writes through the Django API; nothing is stored as demo data in the browser. Start the backend first (`docker compose up` in the repository root, see [Connecting the API](#connecting-the-api)). A new, empty database is filled with sample restaurants and the accounts `owner@rms.demo`, `manager@rms.demo`, `staff@rms.demo` and `customer@rms.demo`, with the `RMS_DEMO_PASSWORD` from `.env` (see the root README › Sample data, also for an existing database).
 
 ## Project structure
 

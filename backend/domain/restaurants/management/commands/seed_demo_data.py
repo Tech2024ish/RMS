@@ -22,6 +22,9 @@ seeded restaurants, dishes and stock items they are named after. They go through
 checks and re-encoding as uploads, never replace a photo of the item's own (an upload or a
 linked image; a generated placeholder does not count), and are not written again when they
 are already in place. The command refuses to run against production (see production_reasons).
+
+Docker Compose runs it with --if-empty on every start: a new database gets the demo data
+(when RMS_DEMO_PASSWORD is set), and one with any account or restaurant is left alone.
 """
 
 import os
@@ -485,10 +488,21 @@ class Command(BaseCommand):
             "the environment holds a production configuration (only for a controlled demo "
             "server).",
         )
+        parser.add_argument(
+            "--if-empty",
+            action="store_true",
+            help="Seed only a new database, one without accounts or restaurants. Otherwise, or "
+            "without a password or in production, say why and change nothing (no error).",
+        )
 
-    def handle(self, *args, allow_production, **options):
+    def handle(self, *args, allow_production, if_empty, **options):
         # Checked before the transaction opens, so a refused run never touches the database.
         reasons = production_reasons(str(settings.SETTINGS_MODULE), os.environ)
+        if if_empty:
+            skipped = self._skip_reason(options["password"], bool(reasons and not allow_production))
+            if skipped:
+                self.stdout.write(f"Demo data not added: {skipped}.")
+                return
         if reasons and not allow_production:
             raise CommandError(
                 "seed_demo_data adds demo accounts, restaurants and photos, so it does not run "
@@ -496,6 +510,17 @@ class Command(BaseCommand):
                 "Pass --allow-production only for a controlled demo server."
             )
         self._seed(**options)
+
+    @staticmethod
+    def _skip_reason(password, production) -> str:
+        """Why --if-empty adds nothing; empty when the database is new and can be seeded."""
+        if production:
+            return "this is a production configuration"
+        if get_user_model().objects.exists() or Restaurant.objects.exists():
+            return "the database already has data"
+        if not password:
+            return "set RMS_DEMO_PASSWORD in .env to fill a new database"
+        return ""
 
     @transaction.atomic
     def _seed(
