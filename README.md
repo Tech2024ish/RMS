@@ -57,4 +57,4 @@ Run the image smoke test locally with `docker build -t rms-web:ci . && bash .git
 
 Each domain owns its HTTP boundary, application services, read selectors, and domain-specific policies. Cross-domain infrastructure belongs in `backend/infrastructure`; generic utilities belong in `backend/common`.
 
-See [architecture documentation](docs/architecture/system-overview.md), the [API guide](docs/api/README.md), and the [deployment guide](docs/architecture/deployment.md). Use the [production release checklist](docs/architecture/release-checklist.md) before each release.
+See [architecture documentation](docs/architecture/system-overview.md), the [API guide](docs/api/README.md), the [deployment guide](docs/architecture/deployment.md), and [hosting on Neon, Render and Vercel](docs/architecture/hosting.md). Use the [production release checklist](docs/architecture/release-checklist.md) before each release.

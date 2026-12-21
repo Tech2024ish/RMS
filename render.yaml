@@ -1,0 +1,61 @@
+# Render Blueprint for the API (Dashboard -> New -> Blueprint). The database is on Neon and the
+# frontend on Vercel: see docs/architecture/hosting.md. Values marked `sync: false` are asked for
+# in the dashboard and never stored in Git.
+services:
+  - type: web
+    name: rms-api
+    runtime: docker
+    plan: free
+    region: frankfurt # Same region as the Neon database.
+    branch: main
+    autoDeployTrigger: checksPass
+    dockerfilePath: ./Dockerfile
+    dockerCommand: sh backend/start-server.sh
+    # Does not touch the database, so health checks let Neon go to sleep when nobody visits.
+    healthCheckPath: /health/live
+    envVars:
+      - key: DJANGO_SETTINGS_MODULE
+        value: config.settings.production
+      - key: DJANGO_DEBUG
+        value: "false"
+      # Render ends HTTPS in front of the app and tells it so in X-Forwarded-Proto.
+      - key: DJANGO_TRUST_PROXY_SSL_HEADER
+        value: "true"
+      - key: DJANGO_SECRET_KEY # At least 50 characters.
+        sync: false
+      # Neon, direct connection (the host without "-pooler").
+      - key: DB_ENGINE
+        value: django.db.backends.postgresql
+      - key: POSTGRES_HOST
+        sync: false
+      - key: POSTGRES_PORT
+        value: "5432"
+      - key: POSTGRES_DB
+        sync: false
+      - key: POSTGRES_USER
+        sync: false
+      - key: POSTGRES_PASSWORD
+        sync: false
+      - key: POSTGRES_SSLMODE
+        value: require
+      # The Vercel address, for example https://rms.vercel.app (no slash at the end).
+      - key: DJANGO_CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: RMS_FRONTEND_URL
+        sync: false
+      # Email over HTTPS: free Render services cannot use SMTP.
+      - key: BREVO_API_KEY
+        sync: false
+      - key: DEFAULT_FROM_EMAIL
+        sync: false
+      - key: GOOGLE_OAUTH_CLIENT_IDS
+        sync: false
+      # MTN MoMo sandbox (test payments only).
+      - key: MOMO_SUBSCRIPTION_KEY
+        sync: false
+      - key: MOMO_API_USER
+        sync: false
+      - key: MOMO_API_KEY
+        sync: false
+      - key: MOMO_CURRENCY
+        value: EUR
