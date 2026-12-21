@@ -17,7 +17,7 @@ Production requires a reachable PostgreSQL server and an externally managed envi
 
 Optional settings are `DJANGO_CSRF_TRUSTED_ORIGINS` (comma-separated HTTPS origins), `DJANGO_TRUST_PROXY_SSL_HEADER` (default `false`), `DJANGO_SECURE_HSTS_SECONDS` (default 31536000), `DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS`, `DJANGO_SECURE_HSTS_PRELOAD`, `JWT_ACCESS_TOKEN_LIFETIME_MINUTES`, `JWT_REFRESH_TOKEN_LIFETIME_DAYS`, and `DJANGO_LOG_LEVEL`. Boolean variables accept only `true` or `false`; numeric values are validated at startup. HSTS preload requires subdomain coverage. Enable proxy SSL detection only behind a trusted proxy that overwrites and sanitizes `X-Forwarded-Proto`.
 
-Production settings fail during startup for missing or unsafe required values. Never use `.env.example` values in production. Do not commit `.env` files, credentials, private certificates, or secret keys. Inject configuration through the deployment environment/secret manager; do not pass secrets as Docker build arguments or bake them into an image. Wildcard CORS is not configured: this API has no CORS middleware and grants no cross-origin browser access by default.
+Production settings fail during startup for missing or unsafe required values. Never use `.env.example` values in production. Do not commit `.env` files, credentials, private certificates, or secret keys. Inject configuration through the deployment environment/secret manager; do not pass secrets as Docker build arguments or bake them into an image. Cross-origin browser access is off by default: list the frontend origins in `DJANGO_CORS_ALLOWED_ORIGINS`. For a concrete setup, see [hosting on Neon, Render and Vercel](hosting.md).
 
 ## Image and runtime
 

@@ -162,6 +162,8 @@ globals().update(email_settings(os.environ, fallback_backend=SMTP_BACKEND))
 
 CORS_URLS_REGEX = r"^/api/.*$"
 CORS_ALLOW_CREDENTIALS = False
+# Lets the frontend on another origin read the file name of a CSV download.
+CORS_EXPOSE_HEADERS = ["Content-Disposition"]
 
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(

@@ -1,0 +1,2 @@
+# Scripts run on Linux, so they keep LF endings on Windows checkouts too.
+*.sh text eol=lf
