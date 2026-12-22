@@ -24,11 +24,14 @@ import {
 } from '../../../components/ui'
 import { useWorkspace } from '../../../context/AppContexts'
 import { attempt, useData } from '../../../data/store'
-import { formatDate, formatRelative, fullName } from '../../../utils/format'
+import { formatDate, formatRelative, fullName, isValidDate } from '../../../utils/format'
 import { DAY_MS, useNow } from '../../../utils/useNow'
 import { useT } from '../../../i18n/I18nProvider'
 import { codeLabel } from '../../../i18n/labels'
 import { statusLabel } from '../../../components/ui'
+
+// The owner is not in the members API, so their row (added by loadMembers) has no created_at.
+const memberSince = (m) => (isValidDate(m.created_at) ? formatDate(m.created_at) : '—')
 
 function InviteModal({ open, onClose, rid }) {
   const { actions } = useData()
@@ -165,7 +168,7 @@ export default function Team() {
             { key: 'role', header: k('col.role'), render: (m) => <StatusBadge status={m.role} /> },
             { key: 'status', header: k('col.status'), render: (m) => <StatusBadge status={m.user?.is_active ? 'active' : 'deactivated'} /> },
             { key: 'last', header: k('col.lastActive'), render: (m) => (m.user?.last_login ? formatRelative(m.user.last_login) : t('business.inventory.never')) },
-            { key: 'joined', header: k('col.since'), mobile: false, render: (m) => formatDate(m.created_at) },
+            { key: 'joined', header: k('col.since'), mobile: false, render: memberSince },
             {
               key: 'actions',
               header: <span className="sr-only">{t('business.inventory.col.actions')}</span>,
@@ -209,7 +212,7 @@ export default function Team() {
               items={[
                 [k('col.role'), <StatusBadge key="r" status={member.role} />],
                 [k('account'), <StatusBadge key="s" status={member.user?.is_active ? 'active' : 'deactivated'} />],
-                [k('col.since'), formatDate(member.created_at)],
+                [k('col.since'), memberSince(member)],
                 [k('lastSignIn'), member.user?.last_login ? formatRelative(member.user.last_login) : t('business.inventory.never')],
               ]}
             />

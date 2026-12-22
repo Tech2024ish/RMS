@@ -69,6 +69,9 @@ export function parseDate(value) {
   return new Date(value)
 }
 
+/** False for a missing (null, undefined, "") or unreadable date, which formatDate cannot show. */
+export const isValidDate = (value) => value != null && value !== '' && !Number.isNaN(parseDate(value).getTime())
+
 export const formatDate = (v, opts = { dateStyle: 'medium' }) => dateFormat(opts).format(parseDate(v))
 
 export const formatDateTime = (v) => formatDate(v, { dateStyle: 'medium', timeStyle: 'short' })

@@ -4,6 +4,8 @@ import { useData } from './data/store'
 import { CartProvider, WorkspaceProvider } from './context/AppContexts'
 import { AdminDataScope, CustomerDataScope } from './data/store'
 import { PageLoader } from './components/ui'
+import { ErrorBoundary } from './components/ErrorBoundary'
+import RenderError from './features/shared/RenderError'
 import { useI18n } from './i18n/I18nProvider'
 import { rich } from './i18n/rich'
 import { AUTH_PATHS, HOME, SIGN_IN } from './config/routes'
@@ -102,6 +104,7 @@ function VerifyEmailBanner() {
 
 export default function App() {
   const { t } = useI18n()
+  const { pathname } = useLocation()
   return (
     <>
       <a className="skip-link" href="#main">
@@ -110,46 +113,49 @@ export default function App() {
       <ScrollManager />
       <MaintenanceBanner />
       <VerifyEmailBanner />
-      <Suspense fallback={<PageLoader />}>
-        <Routes>
-          <Route index element={<Marketing />} />
-          <Route path="/design-system" element={<DesignSystem />} />
-          {AUTH_PATHS.map((path) => (
-            <Route key={path} path={path} element={<Auth />} />
-          ))}
-          <Route
-            path="/app/*"
-            element={
-              <RequireExperience experience="business">
-                <WorkspaceProvider>
-                  <Business />
-                </WorkspaceProvider>
-              </RequireExperience>
-            }
-          />
-          <Route
-            path="/eat/*"
-            element={
-              <CartProvider>
-                <CustomerDataScope>
-                  <Customer />
-                </CustomerDataScope>
-              </CartProvider>
-            }
-          />
-          <Route
-            path="/admin/*"
-            element={
-              <RequireExperience experience="admin">
-                <AdminDataScope>
-                  <Admin />
-                </AdminDataScope>
-              </RequireExperience>
-            }
-          />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </Suspense>
+      {/* A screen that fails to render shows RenderError, not a blank app; changing route recovers. */}
+      <ErrorBoundary resetKey={pathname} fallback={({ reset }) => <RenderError onRetry={reset} />}>
+        <Suspense fallback={<PageLoader />}>
+          <Routes>
+            <Route index element={<Marketing />} />
+            <Route path="/design-system" element={<DesignSystem />} />
+            {AUTH_PATHS.map((path) => (
+              <Route key={path} path={path} element={<Auth />} />
+            ))}
+            <Route
+              path="/app/*"
+              element={
+                <RequireExperience experience="business">
+                  <WorkspaceProvider>
+                    <Business />
+                  </WorkspaceProvider>
+                </RequireExperience>
+              }
+            />
+            <Route
+              path="/eat/*"
+              element={
+                <CartProvider>
+                  <CustomerDataScope>
+                    <Customer />
+                  </CustomerDataScope>
+                </CartProvider>
+              }
+            />
+            <Route
+              path="/admin/*"
+              element={
+                <RequireExperience experience="admin">
+                  <AdminDataScope>
+                    <Admin />
+                  </AdminDataScope>
+                </RequireExperience>
+              }
+            />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
+      </ErrorBoundary>
     </>
   )
 }

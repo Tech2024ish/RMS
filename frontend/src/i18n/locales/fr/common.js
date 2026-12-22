@@ -270,6 +270,11 @@ export default {
       body: 'La page que vous cherchez a été déplacée ou n’a jamais existé.',
       home: 'Aller à l’accueil',
     },
+    renderError: {
+      title: 'Un problème est survenu sur cette page',
+      body: 'Nous n’avons pas pu afficher cette page. Réessayez ou revenez à l’accueil.',
+      retry: 'Réessayer',
+    },
   },
   validation: {
     maxLength: { one: 'Utilisez {count} caractère au maximum.', other: 'Utilisez {count} caractères au maximum.' },
