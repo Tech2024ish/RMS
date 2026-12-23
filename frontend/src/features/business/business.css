@@ -18,6 +18,8 @@
 /* ---------------------------------------------------------------- Menu */
 .menu-layout {
   display: grid;
+  /* minmax(0, …) keeps the scrolling category list from widening the page on phones. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 }
 

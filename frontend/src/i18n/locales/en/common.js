@@ -270,6 +270,11 @@ export default {
       body: 'The page you are looking for has moved or never existed.',
       home: 'Go to homepage',
     },
+    renderError: {
+      title: 'Something went wrong on this page',
+      body: 'We couldn’t show this page. Try again, or go back to the homepage.',
+      retry: 'Try again',
+    },
   },
   validation: {
     maxLength: { one: 'Use {count} character or fewer.', other: 'Use {count} characters or fewer.' },

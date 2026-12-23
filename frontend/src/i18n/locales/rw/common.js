@@ -275,6 +275,11 @@ export default {
       body: 'Urupapuro ushaka rwimuwe cyangwa ntirwigeze rubaho.',
       home: 'Jya ku rupapuro rw’ibanze',
     },
+    renderError: {
+      title: 'Habaye ikibazo kuri uru rupapuro',
+      body: 'Ntitwashoboye kwerekana uru rupapuro. Ongera ugerageze, cyangwa usubire ku rupapuro rw’ibanze.',
+      retry: 'Ongera ugerageze',
+    },
   },
   validation: {
     maxLength: { one: 'Koresha inyuguti {count} cyangwa munsi.', other: 'Koresha inyuguti {count} cyangwa munsi.' },
